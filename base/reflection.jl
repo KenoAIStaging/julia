@@ -1025,7 +1025,7 @@ Return the module in which the binding for the variable referenced by `symbol` i
 """
 function which(mdl::Module, symbol::Symbol)
     if !isdefinedglobal(mdl, symbol)
-        error("\"$symbol\" is not defined in module $mdl")
+        throw(ArgumentError("\"$symbol\" is not defined in module $mdl"))
     end
     return binding_module(mdl, symbol)
 end
