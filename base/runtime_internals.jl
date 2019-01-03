@@ -1548,11 +1548,11 @@ function to_tuple_type(@nospecialize(t))
                 p = unwrapva(p)
             end
             if !(isa(p, Core.AnyType) || isa(p, TypeVar))
-                error("argument tuple type must contain only types")
+                throw(ArgumentError("argument tuple type must contain only types"))
             end
         end
     else
-        error("expected tuple type")
+        throw(ArgumentError("expected tuple type"))
     end
     t
 end
