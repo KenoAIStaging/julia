@@ -1065,7 +1065,7 @@ the specified `types`.
 function parentmodule(@nospecialize(f), @nospecialize(types))
     m = methods(f, types)
     if isempty(m)
-        error("no matching methods")
+        throw(ArgumentError("no matching methods"))
     end
     return parentmodule(first(m))
 end
