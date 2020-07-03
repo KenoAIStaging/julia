@@ -92,9 +92,6 @@ end
 (*)(x::P, y::Real) where {P<:Period} = P(value(x) * y)
 (*)(y::Real, x::Period) = x * y
 
-(*)(A::Period, B::AbstractArray) = Broadcast.broadcast_preserving_zero_d(*, A, B)
-(*)(A::AbstractArray, B::Period) = Broadcast.broadcast_preserving_zero_d(*, A, B)
-
 for f in Any[==, isless, /, rem, mod, lcm, gcd]
     op = nameof(f)
     @eval ($op)(x::Period, y::Period) = ($op)(promote(x, y)...)
@@ -345,8 +342,15 @@ Base.convert(::Type{T}, x::CompoundPeriod) where T<:Period =
 (-)(x::CompoundPeriod) = CompoundPeriod(Period[-p for p in x.periods])
 (-)(y::Union{Period, CompoundPeriod}, x::CompoundPeriod) = (-x) + y
 
+(*)(x::CompoundPeriod, y::Real) = CompoundPeriod(x.periods * y)
+(*)(y::Real, x::CompoundPeriod) = x * y
+
+(/)(x::CompoundPeriod, y::Real) = CompoundPeriod(x.periods / y)
+
 GeneralPeriod = Union{Period, CompoundPeriod}
 (+)(x::GeneralPeriod) = x
+(*)(A::GeneralPeriod, B::AbstractArray) = Broadcast.broadcast_preserving_zero_d(*, A, B)
+(*)(A::AbstractArray, B::GeneralPeriod) = B * A
 
 (==)(x::CompoundPeriod, y::Period) = x == CompoundPeriod(y)
 (==)(x::Period, y::CompoundPeriod) = y == x
@@ -377,6 +381,7 @@ end
 
 Base.iszero(x::CompoundPeriod) = isempty(canonicalize(x).periods)
 Base.zero(::Union{CompoundPeriod,Type{CompoundPeriod}}) = CompoundPeriod()
+Base.one(::Union{CompoundPeriod,Type{CompoundPeriod}}) = 1
 
 # Fixed-value Periods (periods corresponding to a well-defined time interval,
 # as opposed to variable calendar intervals like Year).
