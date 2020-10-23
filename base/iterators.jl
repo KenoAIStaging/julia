@@ -336,6 +336,8 @@ setindex!(v::Pairs, value, key) = (values(v)[key] = value; v)
 get(v::Pairs, key, default) = get(values(v), key, default)
 get(f::Base.Callable, v::Pairs, key) = get(f, values(v), key)
 
+Base.map(f, A::Pairs) = collect(Base.Generator(f,A))
+
 # zip
 
 struct Zip{Is<:Tuple}
