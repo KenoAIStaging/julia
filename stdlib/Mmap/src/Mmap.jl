@@ -563,13 +563,8 @@ function mmap(io::IO, ::Type{<:BitArray}, dims::NTuple{N,Integer},
             throw(ArgumentError("the given file does not contain a valid BitArray of size $(join(dims, 'x')) (open with \"r+\" mode to override)"))
         end
     end
-    B = BitArray{N}(undef, ntuple(_->0,Val(N))...)
-    B.chunks = chunks
-    B.len = n
-    if N != 1
-        B.dims = dims
-    end
-    return B
+    _dims = isone(N) ? (0,) : dims
+    return Base.bitarray_internal(Val{N}(), chunks, n, _dims)
 end
 
 # file -> open IOStream

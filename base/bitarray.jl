@@ -22,23 +22,26 @@ the functions [`trues`](@ref) and [`falses`](@ref).
 
 """
 mutable struct BitArray{N} <: AbstractArray{Bool, N}
-    chunks::Vector{UInt64}
+    chunks::Vector{UInt64} # deprecate this in v2: make the fields const annotated
     len::Int
     dims::NTuple{N,Int}
-    function BitArray{N}(::UndefInitializer, dims::Vararg{Int,N}) where N
-        i = 1
-        for d in dims
-            d >= 0 || throw(ArgumentError("dimension size must be ≥ 0, got $d for dimension $i"))
-            i += 1
-        end
-        n = Core.checked_dims(dims...)
-        nc = num_bit_chunks(n)
-        chunks = Vector{UInt64}(undef, nc)
-        nc > 0 && (chunks[end] = UInt64(0))
-        b = new(chunks, n)
-        N != 1 && (b.dims = dims)
-        return b
+
+    # Unexported inner constructor of BitArray
+    global bitarray_internal(::Val{N}, chunks, len, dims) where {N} = new{N}(chunks, len, dims)
+end
+
+function BitArray{N}(::UndefInitializer, dims::Vararg{Int,N}) where N
+    i = 1
+    for d in dims
+        d >= 0 || throw(ArgumentError("dimension size must be ≥ 0, got $d for dimension $i"))
+        i += 1
     end
+    n = Core.checked_dims(dims...)
+    nc = num_bit_chunks(n)
+    chunks = Vector{UInt64}(undef, nc)
+    nc > 0 && (chunks[end] = UInt64(0))
+    _dims = isone(N) ? (0,) : dims
+    return bitarray_internal(Val{N}(), chunks, n, _dims)
 end
 
 # note: the docs for the two signatures are unified, but only
@@ -482,11 +485,8 @@ function _bitreshape(B::BitArray, dims::NTuple{N,Int}) where N
     len = Core.checked_dims(dims...)
     len == length(B) ||
         throw(DimensionMismatch("new dimensions $(dims) must be consistent with array length $(length(B))"))
-    Br = BitArray{N}(undef, ntuple(i->0,Val(N))...)
-    Br.chunks = B.chunks
-    Br.len = len
-    N != 1 && (Br.dims = dims)
-    return Br
+    new_dims = isone(N) ? (0,) : dims
+    return bitarray_internal(Val{N}(), B.chunks, len, new_dims)
 end
 
 ## Constructors ##
