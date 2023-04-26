@@ -177,9 +177,9 @@ end
 
 closed_exception() = InvalidStateException("Channel is closed.", :closed)
 
-isbuffered(c::Channel) = c.sz_max==0 ? false : true
+isbuffered(@nospecialize(c::Channel)) = c.sz_max==0 ? false : true
 
-function check_channel_state(c::Channel)
+function check_channel_state(@nospecialize(c::Channel))
     if !isopen(c)
         # if the monotonic load succeed, now do an acquire fence
         (@atomic :acquire c.state) === :open && concurrency_violation()
@@ -196,8 +196,8 @@ Close a channel. An exception (optionally given by `excp`), is thrown by:
 * [`put!`](@ref) on a closed channel.
 * [`take!`](@ref) and [`fetch`](@ref) on an empty, closed channel.
 """
-close(c::Channel) = close(c, closed_exception()) # nospecialize on default arg seems to confuse makedocs
-function close(c::Channel, @nospecialize(excp::Exception))
+close(@nospecialize(c::Channel)) = close(c, closed_exception()) # nospecialize on default arg seems to confuse makedocs
+function close(@nospecialize(c::Channel), @nospecialize(excp::Exception))
     lock(c)
     try
         c.excp = excp
@@ -250,7 +250,7 @@ julia> isopen(c)
 false
 ```
 """
-function isopen(c::Channel)
+function isopen(@nospecialize(c::Channel))
     # Use acquire here to pair with release store in `close`, so that subsequent `isready` calls
     # are forced to see `isready == true` if they see `isopen == false`. This means users must
     # call `isopen` before `isready` if you are using the race-y APIs (or call `iterate`, which
@@ -326,7 +326,7 @@ Stacktrace:
 [...]
 ```
 """
-function bind(c::Channel, task::Task)
+function bind(@nospecialize(c::Channel), @nospecialize(task::Task))
     # the close hook is cleanup: shield it from the constructing scope's
     # cancellation, so a bound channel is closed (and its blocked users
     # released) even when the scope that bound it is cancelled
@@ -364,7 +364,7 @@ function channeled_tasks(n::Int, funcs...; ctypes=fill(Any,n), csizes=fill(0,n))
     return (chnls, tasks)
 end
 
-function close_chnl_on_taskdone(t::Task, c::Channel)
+function close_chnl_on_taskdone(@nospecialize(task::Task), @nospecialize(c::Channel))
     isopen(c) || return
     lock(c)
     try
@@ -405,7 +405,7 @@ function put!(c::Channel{T}, v; cancel::CancelTokenArg=DEFAULT_CANCEL) where T
 end
 
 # Atomically update channel n_avail, *assuming* we hold the channel lock.
-function _increment_n_avail(c, inc)
+function _increment_n_avail(@nospecialize(c), @nospecialize(inc))
     # We hold the channel lock so it's safe to non-atomically read and
     # increment c.n_avail_items
     newlen = c.n_avail_items + inc
@@ -644,9 +644,9 @@ julia> isready(c)
 true
 ```
 """
-isready(c::Channel) = n_avail(c) > 0
-isempty(c::Channel) = n_avail(c) == 0
-function n_avail(c::Channel)
+isready(@nospecialize(c::Channel)) = n_avail(c) > 0
+isempty(@nospecialize(c::Channel)) = n_avail(c) == 0
+function n_avail(@nospecialize(c::Channel))
     # Lock-free equivalent to `length(c.data) + length(c.cond_put.waitq)`
     @atomic :monotonic c.n_avail_items
 end
@@ -695,10 +695,10 @@ isfull(c::Channel) = n_avail(c) ≥ c.sz_max
 # the `cancel` forward makes the channel operations' preliminary lock
 # acquisitions honor their resolved token (or explicit shield); see
 # lock(::GenericCondition{ReentrantLock})
-lock(c::Channel; cancel::CancelTokenArg=DEFAULT_CANCEL) = lock(c.cond_take; cancel)
-lock(f::F, c::Channel) where {F} = lock(f, c.cond_take)
-unlock(c::Channel) = unlock(c.cond_take)
-trylock(c::Channel) = trylock(c.cond_take)
+lock(@nospecialize(c::Channel); cancel::CancelTokenArg=DEFAULT_CANCEL) = lock(c.cond_take; cancel)
+lock(f::F, @nospecialize(c::Channel)) where {F} = lock(f, c.cond_take)
+unlock(@nospecialize(c::Channel)) = unlock(c.cond_take)
+trylock(@nospecialize(c::Channel)) = trylock(c.cond_take)
 
 """
     wait(c::Channel)
@@ -724,7 +724,7 @@ julia> istaskdone(task)  # task is now unblocked
 true
 ```
 """
-function wait(c::Channel; cancel::CancelTokenArg=DEFAULT_CANCEL)
+function wait(@nospecialize(c::Channel); cancel::CancelTokenArg=DEFAULT_CANCEL)
     cancel = precheck_cancel_arg(cancel)
     isready(c) && return
     lock(c; cancel)
