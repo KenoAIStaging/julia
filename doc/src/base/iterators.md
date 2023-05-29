@@ -24,6 +24,7 @@ Base.Iterators.reverse
 Base.Iterators.only
 Base.Iterators.peel
 Base.Iterators.Stateful
+Base.Iterators.unfold
 ```
 
 User-provided packages in the Julia ecosystem provide iterator-related functionality not offered in `Iterators`. In particular, have a look at [IterTools.jl](https://github.com/JuliaCollections/IterTools.jl).
