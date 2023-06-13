@@ -1087,9 +1087,12 @@ macro nospecializeinfer(ex)
 end
 
 """
-    @propagate_inbounds
+    Base.@propagate_inbounds function f(args...)
+        ...
+    end
+    Base.@propagate_inbounds f(args...) = ...
 
-Tells the compiler to inline a function while retaining the caller's inbounds context.
+Tells the compiler to inline `f` while retaining the caller's inbounds context.
 
 An [`@inbounds`](@ref) block only elides the [`@boundscheck`](@ref) blocks of functions that
 are inlined directly into it, i.e. one level of inlining deep. Marking a function with
