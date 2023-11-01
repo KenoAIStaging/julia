@@ -147,6 +147,8 @@ function Base.show(io::IO, t::Pass)
         # The correct type of exception was thrown
         if t.message_only
             print(io, "\n     Message: ", t.value)
+        elseif t.data === Union{}
+            print(io, "\n  No exception thrown")
         else
             print(io, "\n      Thrown: ", typeof(t.value))
         end
@@ -190,8 +192,11 @@ function Base.show(io::IO, t::Fail)
     printstyled(io, something(extract_file(t.source), "none"), ":", t.source.line, "\n"; bold=true, color=:default)
     print(io, "  Expression: ", t.orig_expr)
     value, data = t.value, t.data
+    if data == "Union{}"
+        data = "No exception thrown"
+    end
     if t.test_type === :test_throws_wrong
-        # An exception was thrown, but it was of the wrong type
+        # An exception was thrown, but it was unexpected or of the wrong type
         if t.message_only
             print(io, "\n    Expected: ", data)
             print(io, "\n     Message: ", value)
@@ -898,10 +903,13 @@ end
     @test_throws exception expr context=ctx
 
 Tests that the expression `expr` throws `exception`.
-The exception may specify either a type,
-a string, regular expression, or list of strings occurring in the displayed error message,
-a matching function,
-or a value (which will be tested for equality by comparing fields).
+The exception must be one of the following:
+
+- a type `T` to test that `typeof(exception) <: T`
+- a string, regular expression, or list of strings occurring in the displayed error message
+- a matching function
+- a value (which will be tested for equality by comparing fields)
+- `Union{}`, which denotes that no error should be thrown
 
 In the two-argument form, `@test_throws exception expr`, the `exception` can be a type or a pattern.
 
@@ -932,6 +940,9 @@ a matching function, or a value.
 
 !!! compat "Julia 1.14"
     The `broken` and `skip` keyword arguments require at least Julia 1.14.
+
+!!! compat "Julia 1.11"
+    Using `@test_throws Union{} expr` to test for no exception requires Julia v1.11 or later.
 
 # Examples
 ```jldoctest
@@ -1060,9 +1071,10 @@ end
 # where error_msg is set if there's an error in the test specification itself.
 function check_exception_match(result::ExecutionResult, @nospecialize(orig_expr), extype, pattern)
     if !isa(result, Threw)
-        # No exception was thrown
+        # No exception was thrown, which is what `Union{}` asks for
+        success = extype === Union{} && pattern === nothing
         extype_display = format_extype_display(extype, pattern)
-        return false, false, nothing, extype_display, nothing
+        return success, false, nothing, extype_display, nothing
     end
 
     exc = result.exception
