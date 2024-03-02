@@ -167,6 +167,10 @@ end
 @test merge((; a = 1), Base.Pairs((; b = 2, c = 3), (:b,))) == (a = 1, b = 2)
 @test merge((; a = 1), Base.pairs((; b = 2, c = 3))) == (a = 1, b = 2, c = 3)
 
+@test mergewith(+, (b=2,), (a=10,)) == (b=2, a=10)
+@test mergewith(+, (a=1, b=2), (a=10,)) == (a=11, b=2)
+@test mergewith((a,b) -> error(), NamedTuple(), NamedTuple()) == NamedTuple()
+
 @test keys((a=1, b=2, c=3)) == (:a, :b, :c)
 @test keys(NamedTuple()) == ()
 @test keys((a=1,)) == (:a,)
