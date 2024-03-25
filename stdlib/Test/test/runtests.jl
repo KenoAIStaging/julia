@@ -118,7 +118,8 @@ end
             "cannot set broken keyword multiple times" => :(@test 1 == 1 broken=true broken=true),
             "cannot set both skip and broken keywords" => :(@test 1 == 1 broken=true skip=true),
             "invalid test macro call: @test_broken 1 == 1 2" => :(@test_broken 1 == 1 2),
-            "@test_throws requires at least 2 arguments" => :(@test_throws ErrorException),
+            "@test_throws requires at least 2 arguments, expected format: `@test_throws exception expr`" =>
+                :(@test_throws ErrorException),
             "@test_throws expects 2 or 3 positional arguments" => :(@test_throws ErrorException 1 2 3),
             "invalid @test_throws call: cannot set both skip and broken keywords" =>
                 :(@test_throws ErrorException f() broken=true skip=true),
@@ -166,6 +167,9 @@ end
         @test_nowarn a = 1
         @test a === 1
     end
+    warn_help = @macroexpand(@test_warn foo)
+    @test warn_help.head == :call
+    @test warn_help.args == [GlobalRef(Test, :error), "Incorrect usage of the `@test_warn` macro, expected format: `@test_warn msg expr`"]
 end
 @testset "@test and elements of an array" begin
     a = Array{Float64, 5}(undef, 2, 2, 2, 2, 2)
