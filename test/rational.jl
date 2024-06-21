@@ -966,3 +966,8 @@ end
         @test which(rationalize, (Type{Union{}}, typeof(x))).sig == Tuple{typeof(rationalize), Type{Union{}}, Vararg}
     end
 end
+
+@testset "iszero for 0//0" begin
+    C = reinterpret(reshape, Rational{Int}, zeros(Int, 2, 2, 2))
+    @test !any(iszero, C)
+end
