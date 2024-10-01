@@ -38,7 +38,10 @@ macro threadcall(f, rettype, argtypes, argvals...)
     args  = [Symbol("arg", i) for i in 1:length(argvals)]
     rootbinds = [:($(roots[i]) = cconvert($(argtypes[i]), $(argvals[i]))) for i in 1:length(argvals)]
     argbinds  = [:($(args[i]) = unsafe_convert($(argtypes[i]), $(roots[i]))) for i in 1:length(argvals)]
-    call = :(result[] = ccall(cfptr, $rettype, ($(argtypes...),), $(args...)))
+    # The worker thread runs Julia code around the call, so the GC has to wait for it. Make
+    # the call `gc_safe`, so that a C function that blocks doesn't hold up a collection.
+    cconv = Expr(:cconv, (:ccall, UInt16(0), true), 0)
+    call = :(result[] = ccall(cfptr, $cconv, $rettype, ($(argtypes...),), $(args...)))
     # keep the cconverted values alive while their C representations are in use
     body = isempty(roots) ? call : :(GC.@preserve $(roots...) $call)
 
