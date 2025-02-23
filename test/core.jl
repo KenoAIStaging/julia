@@ -10267,3 +10267,26 @@ let thk = Meta.lower(@__MODULE__, :(let s = 0; for i in 1:3; s += i; end; s; end
     @test src.ssavaluetypes isa Int
     @test Core.eval(@__MODULE__, thk) == 6
 end
+
+@testset "conflicting promote_rule error" begin
+    struct PromoteA end
+    struct PromoteB end
+    struct PromoteC end
+
+    @testset "error with conflicting promote_rules" begin
+        Base.promote_rule(::Type{PromoteA}, ::Type{PromoteB}) = PromoteA
+        Base.promote_rule(::Type{PromoteB}, ::Type{PromoteA}) = PromoteB
+        @test_throws ArgumentError promote_type(PromoteA, PromoteB)
+        @test_throws ArgumentError promote_type(PromoteB, PromoteA)
+    end
+    @testset "unambiguous cases" begin
+        @test promote_type(PromoteA, PromoteA) == PromoteA
+        @test promote_type(PromoteB, PromoteB) == PromoteB
+
+        Base.promote_rule(::Type{PromoteC}, ::Type{PromoteA}) = PromoteC
+        Base.promote_rule(::Type{PromoteB}, ::Type{PromoteC}) = PromoteC
+
+        @test promote_type(PromoteA, PromoteC) == PromoteC
+        @test promote_type(PromoteC, PromoteB) == PromoteC
+    end
+end
