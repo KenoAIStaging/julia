@@ -2993,3 +2993,9 @@ const EXAMPLE_RANGES = AbstractRange[
         @test try cmp(a, b) catch e; e end == try cmp(collect(a), collect(b)) catch e; e end
     end
 end
+
+@testset "collect with oversized range" begin
+    r = typemin(Int):typemax(Int)
+    @test_throws OverflowError collect(r)
+    @test_throws OverflowError vcat(r)
+end
