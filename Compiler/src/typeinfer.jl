@@ -2797,7 +2797,7 @@ function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim::
     )
 
     codeinfos = []
-    for this_world in reverse!(sort!(worlds))
+    @zone "SYSIMG_INFERENCE" for this_world in reverse!(sort!(worlds))
         workqueue = CompilationQueue(;
             interp = NativeInterpreter(this_world; inf_params, codegen)
         )
