@@ -725,7 +725,7 @@ static int thread0_exit_signo = 0;
 static void jl_exit_thread0_cb(void) JL_CANSAFEPOINT
 {
     jl_gc_enable_from_nonmutator(1);
-    jl_fprint_critical_error(ios_safe_stderr, thread0_exit_signo, 0, NULL, jl_current_task);
+    jl_fprint_critical_error(ios_safe_stderr, thread0_exit_signo, INT_MAX, NULL, jl_current_task);
     jl_atexit_hook(128);
     jl_raise(thread0_exit_signo);
 }

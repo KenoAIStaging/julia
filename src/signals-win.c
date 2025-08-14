@@ -86,7 +86,7 @@ void __cdecl crt_sig_handler(int sig, int num)
         ios_mem(&s, 0);
         if (sig == SIGILL)
             jl_fprint_sigill(&s, &Context);
-        jl_fprint_critical_error(&s, sig, 0, &Context, jl_get_current_task());
+        jl_fprint_critical_error(&s, sig, INT_MAX, &Context, jl_get_current_task());
 
         // First write to stderr
         ios_write_direct(ios_safe_stderr, &s);
@@ -662,7 +662,7 @@ LONG WINAPI jl_exception_handler(struct _EXCEPTION_POINTERS *ExceptionInfo)
     ios_write(&full_error, summary.buf, ios_pos(&summary));
     ios_puts("\nSee Application log in Event Viewer for more information.\n", &summary);
 
-    jl_fprint_critical_error(&full_error, 0, 0, ExceptionInfo->ContextRecord, ct);
+    jl_fprint_critical_error(&full_error, 0, INT_MAX, ExceptionInfo->ContextRecord, ct);
 
     // First print to STDERR
     ios_write_direct(ios_safe_stderr, &full_error);

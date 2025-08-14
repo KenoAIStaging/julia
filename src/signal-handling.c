@@ -1179,7 +1179,7 @@ void jl_fprint_critical_error(ios_t *s, int sig, int si_code, bt_context_t *cont
             sigaddset(&sset, sig);
         pthread_sigmask(SIG_UNBLOCK, &sset, NULL);
 #endif
-        if (si_code)
+        if (si_code != INT_MAX)
             jl_safe_fprintf(s, "\n[%d] signal %d (%d): %s\n", getpid(), sig, si_code, jl_strsignal(sig));
         else
             jl_safe_fprintf(s, "\n[%d] signal %d: %s\n", getpid(), sig, jl_strsignal(sig));
