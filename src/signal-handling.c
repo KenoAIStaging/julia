@@ -1183,6 +1183,10 @@ void jl_fprint_critical_error(ios_t *s, int sig, int si_code, bt_context_t *cont
             jl_safe_fprintf(s, "\n[%d] signal %d (%d): %s\n", getpid(), sig, si_code, jl_strsignal(sig));
         else
             jl_safe_fprintf(s, "\n[%d] signal %d: %s\n", getpid(), sig, jl_strsignal(sig));
+#ifdef _OS_LINUX_
+        if ((sig == SIGBUS || sig == SIGSEGV) && (si_code <= 0))
+            jl_safe_fprintf(s, "signal came from user-land, signal handlers may be mis-configured.\n");
+#endif
         if (sig == SIGQUIT) {
             jl_print_task_backtraces(0);
         }
