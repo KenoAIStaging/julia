@@ -31,7 +31,7 @@ export LogRecord, TestLogger
 
 using Random
 using Random: AbstractRNG, default_rng
-using InteractiveUtils: gen_call_with_extracted_types
+using InteractiveUtils: gen_call_with_extracted_types, normalize_do_expr
 using Base: mapany, quoted, remove_linenums!, typesplit
 using Serialization: Serialization
 using Base.ScopedValues: @with, LazyScopedValue, ScopedValue
@@ -2565,6 +2565,7 @@ function _inferred(ex, mod, allow = :(Union{}))
     if Meta.isexpr(ex, :ref)
         ex = Expr(:call, :getindex, ex.args...)
     end
+    ex = normalize_do_expr(ex)
     Meta.isexpr(ex, :call)|| error("@inferred requires a call expression")
     farg = ex.args[1]
     if is_dotted_operator(farg)
