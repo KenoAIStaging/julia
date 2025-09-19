@@ -134,9 +134,14 @@ const VERSION_REGEX = r"^
     ))
 $"ix
 
-function split_idents(s::AbstractString)
+function try_split_idents(s::AbstractString)
     idents = eachsplit(s, '.')
-    pidents = Union{UInt64,String}[!isempty(ident) && all(isdigit, ident) ? parse(UInt64, ident) : String(ident) for ident in idents]
+    pidents = Union{UInt64,String}[]
+    for ident in idents
+        processed = !isempty(ident) && all(isdigit, ident) ? tryparse(UInt64, ident) : String(ident)
+        isnothing(processed) && return nothing
+        push!(pidents, processed)
+    end
     n = length(pidents)
     n == 1 && return (pidents[1],)
     n == 2 && return (pidents[1], pidents[2])
@@ -152,7 +157,7 @@ function is_version_idents(s::AbstractString)
     return true
 end
 
-# Accepts the same strings as `VERSION_REGEX`, without needing PCRE
+# Accepts the same strings as `VERSION_REGEX`, without needing PCRE, except those with numbers that are too large
 function tryparse(::Type{VersionNumber}, v::AbstractString)
     v == "∞" && return typemax(VersionNumber)
     s = String(v)::String
@@ -174,7 +179,8 @@ function tryparse(::Type{VersionNumber}, v::AbstractString)
         if isempty(build_str)
             build = ("",)
         elseif is_version_idents(build_str)
-            build = split_idents(build_str)
+            build = try_split_idents(build_str)
+            isnothing(build) && return nothing
         else
             return nothing
         end
@@ -191,9 +197,12 @@ function tryparse(::Type{VersionNumber}, v::AbstractString)
     if length(numbers) > 3 || any(isempty, numbers)
         return nothing
     end
-    major = parse(VInt, numbers[1])
-    minor = length(numbers) >= 2 ? parse(VInt, numbers[2]) : VInt(0)
-    patch = length(numbers) >= 3 ? parse(VInt, numbers[3]) : VInt(0)
+    major = tryparse(VInt, numbers[1])
+    isnothing(major) && return nothing
+    minor = length(numbers) >= 2 ? tryparse(VInt, numbers[2]) : VInt(0)
+    isnothing(minor) && return nothing
+    patch = length(numbers) >= 3 ? tryparse(VInt, numbers[3]) : VInt(0)
+    isnothing(patch) && return nothing
 
     # Pre-release: a lone `-`, a `-` followed by identifiers, or identifiers starting with a letter
     prerelease = ()
@@ -206,7 +215,8 @@ function tryparse(::Type{VersionNumber}, v::AbstractString)
             return nothing
         end
         is_version_idents(prerelease_str) || return nothing
-        prerelease = split_idents(prerelease_str)
+        prerelease = try_split_idents(prerelease_str)
+        isnothing(prerelease) && return nothing
     end
 
     return VersionNumber(major, minor, patch, prerelease::VerTuple, build::VerTuple)
