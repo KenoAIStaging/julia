@@ -25,8 +25,6 @@ mutable struct Options
     auto_indent_bracketed_paste::Bool # set to true if terminal knows paste mode
     # cancel auto-indent when next character is entered within this time frame :
     auto_indent_time_threshold::Float64
-    # refresh after time delay
-    auto_refresh_time_delay::Float64
     hint_tab_completes::Bool
     auto_insert_closing_bracket::Bool # automatically insert closing brackets, quotes, etc.
     style_input::Bool # enable syntax highlighting for input
@@ -50,7 +48,6 @@ Options(;
         auto_indent_tmp_off = false,
         auto_indent_bracketed_paste = false,
         auto_indent_time_threshold = 0.005,
-        auto_refresh_time_delay = 0.0, # this no longer seems beneficial
         hint_tab_completes = true,
         auto_insert_closing_bracket = false,
         style_input = true,
@@ -62,7 +59,7 @@ Options(;
                     beep_colors, beep_use_current,
                     backspace_align, backspace_adjust, confirm_exit,
                     auto_indent, auto_indent_tmp_off, auto_indent_bracketed_paste,
-                    auto_indent_time_threshold, auto_refresh_time_delay,
+                    auto_indent_time_threshold,
                     hint_tab_completes, auto_insert_closing_bracket, style_input, semantic_prompts,
                     iocontext)
 
