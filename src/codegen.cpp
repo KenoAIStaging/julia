@@ -10451,8 +10451,6 @@ static jl_llvm_functions_t
                     func = debuginfo->def; // this is inlined
                 struct jl_codeloc_t lineidx = jl_uncompress1_codeloc(debuginfo, pc);
                 size_t i = lineidx.loc;
-                if (i < 0) // pc out of range: broken debuginfo?
-                    return false;
                 if (i == 0 && lineidx.to == 0) // no update
                     return false;
                 if (pc > 0 && jl_is_debuginfo(debuginfo->linetable)) {
