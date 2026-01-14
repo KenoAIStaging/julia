@@ -193,6 +193,8 @@ end
     for platform in platforms
         @test platform_name(P("x86_64", platform)) == platform
     end
+    # `validate_strict=false` with unrecognized OS/arch
+    @test platform_name(Platform("x86", "winnt")) == "winnt"
 
     # Test `arch()`
     arch_names = ("x86_64", "i686", "powerpc64le", "armv7l", "armv6l", "aarch64")
@@ -761,4 +763,10 @@ end
     @test_throws ArgumentError Platform("wasm32", "linux"; validate_strict = true)
     @test_throws ArgumentError Platform("x86_64", "wasi"; validate_strict = true)
     @test_throws ArgumentError Platform("wasm32", "wasi"; libc = "musl", validate_strict = true)
+end
+
+@testset "Platform printing" begin
+    # Unrecognized OS without strict validation
+    weirdos = Platform("x86", "winnt")
+    @test sprint(show, MIME("text/plain"), weirdos) == "winnt x86"
 end
