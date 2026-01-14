@@ -766,6 +766,18 @@ end
 end
 
 @testset "Platform printing" begin
+    # No additional tags
+    p = Platform("x86_64", "macOS")
+    @test sprint(show, p) == "Platform(\"x86_64\", \"macos\")"
+    @test sprint(show, MIME("text/plain"), p) == "macOS x86_64"
+    # One additional tag
+    p = Platform("aarch64", "freebsd"; os_version="14.3")
+    @test sprint(show, p) == "Platform(\"aarch64\", \"freebsd\"; os_version=\"14.3.0\")"
+    @test sprint(show, MIME("text/plain"), p) == "FreeBSD aarch64 {os_version=14.3.0}"
+    # Multiple tags; ensure they appear in sorted order for consistency/stability
+    p = Platform("armv7l", "linux"; libc="musl", libgfortran_version=v"3", cxxstring_abi="cxx11")
+    @test sprint(show, p) == "Platform(\"armv7l\", \"linux\"; call_abi=\"eabihf\", cxxlib=\"libstdcxx\", cxxstring_abi=\"cxx11\", libc=\"musl\", libgfortran_version=\"3.0.0\")"
+    @test sprint(show, MIME("text/plain"), p) == "Linux armv7l {call_abi=eabihf, cxxlib=libstdcxx, cxxstring_abi=cxx11, libc=musl, libgfortran_version=3.0.0}"
     # Unrecognized OS without strict validation
     weirdos = Platform("x86", "winnt")
     @test sprint(show, MIME("text/plain"), weirdos) == "winnt x86"
