@@ -152,8 +152,9 @@ function define_default_editors()
     define_editor("gedit") do cmd, path, line, column
         `$cmd +$line:$column $path`
     end
-    define_editor(["micro", "kak"]; wait=true) do cmd, path, line, _column
-        `$cmd +$line $path`
+    define_editor(["micro", "kak"]; wait=true) do cmd, path, line, column
+        # micro ignores "+line:column" if column == 0
+        iszero(column) ? `$cmd +$line $path` : `$cmd +$line:$column $path`
     end
     define_editor(["hx", "helix"]; wait=true) do cmd, path, line, column
         `$cmd $path:$line:$column`
