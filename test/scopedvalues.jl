@@ -318,3 +318,7 @@ end
         """
     @test readchomp(`$(Base.julia_cmd()) --startup-file=no -e $script`) == "true true"
 end
+
+@testset "ScopedValues docstrings" begin
+    @test isempty(Docs.undocumented_names(Base.ScopedValues))
+end
