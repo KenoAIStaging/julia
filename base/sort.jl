@@ -841,7 +841,7 @@ const InsertionSort = InsertionSortAlg()
 """
     SMALL_ALGORITHM
 
-Default sorting algorithm for small arrays.
+Default sorting algorithm for sufficiently small arrays.
 
 This is an alias for a simple low-overhead algorithm that does not scale well
 to large arrays, unlike high-overhead recursive algorithms used for larger arrays.
@@ -1608,6 +1608,12 @@ _sort!(v::AbstractVector, ::Union{DefaultStable, DefaultUnstable}, o::Ordering, 
     _sort!(v, _DEFAULT_ALGORITHMS_FOR_VECTORS, o, kw)
 
 const SMALL_THRESHOLD  = 20
+@doc """
+    SMALL_THRESHOLD::Integer
+
+Base-case cutoff (currently $SMALL_THRESHOLD) for recursive sorting algorithms, below which
+[`SMALL_ALGORITHM`](@ref) is used.
+""" SMALL_THRESHOLD
 
 function Base.show(io::IO, alg::Algorithm)
     print_tree(io, alg, 0)
