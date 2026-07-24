@@ -924,7 +924,7 @@ end
 # Returns true if the graph became empty (caller should return early).
 function filter_dep_graph!(direct_deps, pkg_names, ext_to_parent, requested_pkgids, triggered_exts::Bool,
                            unforced::Set{PkgId}=Set{PkgId}())
-    isempty(pkg_names) && return false
+    isempty(pkg_names) && isempty(requested_pkgids) && return false
     keep = Set{PkgId}()
     for dep_pkgid in keys(direct_deps)
         if dep_pkgid.name in pkg_names
@@ -2820,7 +2820,8 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                         explain_reasons!(s, request.reasons)
                     end
                 end
-                new_pkg_names = String[pkg isa PkgId ? pkg.name : pkg for pkg in request.pkgs]
+                # Ids are resolved by identity; no names needed (see `do_precompile`).
+                new_pkg_names = request.pkgs isa Vector{String} ? copy(request.pkgs) : String[]
                 new_dd = new_graph.direct_deps
                 new_unforced = Set{PkgId}()
                 filter_dep_graph!(new_dd, new_pkg_names, new_graph.ext_to_parent, req_pkgids, !request._from_loading, new_unforced)
@@ -3154,7 +3155,9 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
                         force_stdlibs::Bool,
                         work_channel::Channel{PrecompileRequest})
     requested_pkgs = copy(pkgs)
-    pkg_names = pkgs isa Vector{String} ? copy(pkgs) : String[pkg.name for pkg in pkgs]
+    # A `Vector{PkgId}` request is resolved purely by identity (`requested_pkgids`);
+    # names are only used to filter and report the `Vector{String}` path.
+    pkg_names = pkgs isa Vector{String} ? copy(pkgs) : String[]
     if pkgs isa Vector{PkgId}
         requested_pkgids = copy(pkgs)
     else
@@ -3225,6 +3228,9 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
 
     circular_deps = detect_circular_deps!(graph.direct_deps, graph.serial_deps, was_processed, io, graph.ext_to_parent)
 
+    # `pkg_names` is empty for a `Vector{PkgId}` request, so the graph is filtered by
+    # identity via `requested_pkgids`. Matching on name would be incorrect when two
+    # packages with different UUIDs share the same name.
     unforced = Set{PkgId}()
     if filter_dep_graph!(graph.direct_deps, pkg_names, graph.ext_to_parent, requested_pkgids, !_from_loading, unforced)
         @lock BG BG.result = ""
