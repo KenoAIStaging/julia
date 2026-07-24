@@ -653,24 +653,6 @@ function __finish_build()
     nothing
 end
 
-## postoutput: register post output hooks ##
-## like atexit but runs after any requested output.
-## any hooks saved in the sysimage are cleared in Base._start
-const postoutput_hooks = Callable[]
-
-postoutput(f::Function) = (pushfirst!(postoutput_hooks, f); nothing)
-
-function _postoutput()
-    while !isempty(postoutput_hooks)
-        f = popfirst!(postoutput_hooks)
-        try
-            f()
-        catch ex
-            invokelatest(show_hook_error, ex, catch_backtrace())
-        end
-    end
-end
-
 ## hook for disabling threaded libraries ##
 
 library_threading_enabled::Bool = true

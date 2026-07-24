@@ -1,5 +1,9 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
+# clear any hooks that the compiler image saved for its own output: this build
+# stage has no `Base._start` to do it (see the definition in client.jl)
+empty!(Base.postoutput_hooks)
+
 Base.include("Base.jl") # finish populating Base (currently just has the Compiler)
 
 # Set up Main module by importing from Base
@@ -139,5 +143,14 @@ let
 end
 
 @eval Base BUILDROOT = ""
+
+println("Outputting sysimage file...")
+let pre_output_time = time_ns()
+    Base.postoutput() do
+        output_time = time_ns() - pre_output_time
+        print(Core.stdout, "Output ────── "); Base.time_print(Core.stdout, output_time); println(Core.stdout)
+    end
+end
+
 Base.Compiler.set_typeinf_world!()
 end
