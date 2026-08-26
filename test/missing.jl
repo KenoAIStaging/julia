@@ -80,13 +80,23 @@ end
     @test isapprox(missing, 1.0, atol=1e-6) === missing
     @test isapprox(1.0, missing, rtol=1e-6) === missing
 
-    # Only Base's methods: earlier tests on this worker may have added their own (arrayops'
-    # totally_not_five26034) or loaded stdlibs that do
-    let ms = collect(methods(isequal, Tuple{Any,Any})),
+    @testset "isequal always infers as Bool" begin
+        # Only Base's methods: earlier tests on this worker may have added their own (arrayops'
+        # totally_not_five26034) or loaded stdlibs that do
+        ms = collect(methods(isequal, Tuple{Any,Any}))
         rts = Base.return_types(isequal, Tuple{Any,Any})
-        @test all(zip(ms, rts)) do (m, rt)
+        good = all(zip(ms, rts)) do (m, rt)
             Base.moduleroot(parentmodule(m)) !== Base || rt === Bool
         end
+        if !good
+            # Print some info to make the test failure easier to debug
+            for (m, rt) in zip(ms, rts)
+                if Base.moduleroot(parentmodule(m)) === Base && rt !== Bool
+                    @info "A method of isequal does not infer as Bool" m rt
+                end
+            end
+        end
+        @test good
     end
 end
 
