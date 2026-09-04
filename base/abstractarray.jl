@@ -1062,7 +1062,8 @@ julia> y
 function copyto!(dest::AbstractArray, src::AbstractArray)
     @_propagate_inbounds_meta
     isempty(src) && return dest
-    @boundscheck length(src) <= length(dest) || throw_boundserror(dest, LinearIndices(src))
+    @boundscheck length(src) <= length(dest) ||
+        throw_boundserror(dest, range(first(LinearIndices(dest)); length=Int(length(src))))
     src′ = unalias(dest, src)
     if dest isa BitArray
         # avoid ambiguities with other copyto!(::AbstractArray, ::SourceArray) methods
@@ -1074,7 +1075,8 @@ end
 function copyto!(deststyle::IndexStyle, dest::AbstractArray, srcstyle::IndexStyle, src::AbstractArray)
     @_propagate_inbounds_meta
     isempty(src) && return dest
-    @boundscheck length(src) <= length(dest) || throw_boundserror(dest, LinearIndices(src))
+    @boundscheck length(src) <= length(dest) ||
+        throw_boundserror(dest, range(first(LinearIndices(dest)); length=Int(length(src))))
     src′ = unalias(dest, src)
     copyto_unaliased!(deststyle, dest, srcstyle, src′)
 end
