@@ -102,6 +102,10 @@ New library functions
 * `filterfirst(f, itr)` returns the first element of `itr` for which `f` returns `true` ([#60913]).
 * `growat!(a::Vector, i, delta)` grows `a` by `delta` uninitialized elements inserted at index `i` ([#63573]).
 * `pkgrevision(m::Module)` returns the git revision a package was added at, as recorded in the manifest, without going through `Pkg.dependencies()` ([#64100]).
+* `asinpi(x)`, `acospi(x)`, `atanpi(y)` and `atanpi(y, x)` compute the inverse trigonometric functions
+  in half-turns, that is `asin(x)/pi` and so on, but accurate to under one ulp where that quotient
+  reaches nearly two. They complete the `sinpi`/`cospi`/`tanpi` family and correspond to the C23 and
+  IEEE 754-2019 operations of the same names ([#63031]).
 
 New library features
 --------------------
