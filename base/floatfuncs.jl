@@ -397,6 +397,24 @@ end
     return Txy, T(xy-Txy)
 end
 
+# two-sqrt: returns (hi, lo) with hi + lo ≈ √x to about twice the working
+# precision for finite x > 0 when residuals do not underflow.
+@assume_effects :consistent @inline function two_sqrt(x::T) where {T<:IEEEFloat}
+    s = Core.Intrinsics.sqrt_llvm(x)
+    # Writing √x = s + e gives x - s² = 2s*e + e².
+    # Since s is the rounded square root, |e|/s is small. Dropping e² gives
+    # the correction (x - s²)/(2s), which differs from e by e²/(2s)
+    # in exact arithmetic, a second-order error in e/s relative to s.
+    # Recover x - s² with an FMA or a split product, not a rounded square alone.
+    # Unlike two_mul, this is an approximation: it omits e² and rounds the division.
+    if Core.Intrinsics.have_fma(T)
+        return s, fma_float(-s, s, x)/(2*s)
+    else
+        s², s²err = two_mul(s, s)
+        return s, ((x - s²) - s²err)/(2*s)
+    end
+end
+
 # Error of `r = abhi + c` plus `ablo`, rounded to odd. Rounding to odd (rather than
 # nearest) makes `r + fma_correction(...)` round correctly to nearest, since rounding
 # `s` to nearest could land on a tie of `r + s` whose direction depends on the lost bits.
