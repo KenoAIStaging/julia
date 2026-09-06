@@ -324,31 +324,16 @@ arc_q(t::Float32) = @horner(t, 1.0f0, -7.0662963390f-01)
 
 
 @inline function asin_kernel(t::Float64, x::Float64)
-    # we use that for 1/2 <= x < 1 we have
-    #     asin(x) = pi/2-2*asin(sqrt((1-x)/2))
-    # Let y = (1-x), z = y/2, s := sqrt(z), and pio2_hi+pio2_lo=pi/2;
-    # then for x>0.98
-    #     asin(x) = pi/2 - 2*(s+s*z*R(z))
-    #         = pio2_hi - (2*(s+s*z*R(z)) - pio2_lo)
-    # For x<=0.98, let pio4_hi = pio2_hi/2, then
-    #     f = hi part of s;
-    #     c = sqrt(z) - f = (z-f*f)/(s+f)     ...f+c=sqrt(z)
-    #  and
-    #     asin(x) = pi/2 - 2*(s+s*z*R(z))
-    #         = pio4_hi+(pio4-2s)-(2s*z*R(z)-pio2_lo)
-    #         = pio4_hi+(pio4-2f)-(2s*z*R(z)-(pio2_lo+2c))
+    # for 1/2 <= |x| < 1 we have asin(|x|) = π/2 - 2asin(√t), t = (1-|x|)/2.
+    # two_sqrt gives √t = s + e, so 2asin(√t) = 2*(s + e + s*R(t)) up to the
+    # dropped e*R(t), and the π/2 is subtracted as a double-double.
+    pio2_hi = 1.57079632679489655800e+00
     pio2_lo = 6.12323399573676603587e-17
-    s = sqrt_llvm(t)
-    tRt = arc_tRt(t)
-    if abs(x) >= 0.975 # |x| > 0.975
-        return flipsign(pi/2 - (2.0*(s + s*tRt) - pio2_lo), x)
-    else
-        s0 = reinterpret(Float64, (reinterpret(UInt64, s) >> 32) << 32)
-        c = (t - s0*s0)/(s + s0)
-        p = 2.0*s*tRt - (pio2_lo - 2.0*c)
-        q = pi/4 - 2.0*s0
-        return flipsign(pi/4 - (p-q), x)
-    end
+    s, e = two_sqrt(t)
+    whi = 2.0*s
+    wlo = muladd(s, arc_tRt(t), e)
+    r = pio2_hi - whi
+    return flipsign(r + (((pio2_hi - r) - whi) + muladd(-2.0, wlo, pio2_lo)), x)
 end
 @inline function asin_kernel(t::Float32, x::Float32)
     s = sqrt_llvm(Float64(t))
@@ -596,8 +581,6 @@ PIO2_HI(::Type{Float64}) = 1.57079632679489655800e+00
 PIO2_LO(::Type{Float64}) = 6.12323399573676603587e-17
 ACOS_PI(::Type{Float32}) = 3.1415925026f+00
 ACOS_PI(::Type{Float64}) = 3.14159265358979311600e+00
-@inline ACOS_CORRECT_LOWWORD(::Type{Float32}, x) = reinterpret(Float32, (reinterpret(UInt32, x) & 0xfffff000))
-@inline ACOS_CORRECT_LOWWORD(::Type{Float64}, x) = reinterpret(Float64, (reinterpret(UInt64, x) >> 32) << 32)
 
 @noinline acos_domain_error(x) = throw(DomainError(x, "acos(x) not defined for |x| > 1"))
 function acos(x::T) where T <: Union{Float32, Float64}
@@ -615,10 +598,9 @@ function acos(x::T) where T <: Union{Float32, Float64}
     # 3) For x > 0.5
     #     acos(x) = pi/2 - (pi/2 - 2asin(sqrt((1 - x)/2)))
     #        = 2asin(sqrt((1 - x)/2))
-    #        = 2s + 2s*z*R(z)     ...z=(1 - x)/2, s=sqrt(z)
-    #        = 2f + (2c + 2s*z*R(z))
-    #    where f=hi part of s, and c = (z - f*f)/(s + f) is the correction term
-    #    for f so that f + c ~ sqrt(z).
+    #        ≈ 2*(s + e + s*z*R(z))     ...z=(1 - x)/2, s+e=sqrt(z)
+    #    where s+e is the two_sqrt splitting of sqrt(z), which carries about
+    #    twice the working precision. The dropped term is e*z*R(z).
 
     # Special cases:
     #    4) if x is NaN, return x itself;
@@ -638,20 +620,12 @@ function acos(x::T) where T <: Union{Float32, Float64}
     end
     z = (T(1.0) - absx)*T(0.5)
     zRz = arc_tRt(z)
-    s = sqrt_llvm(z)
+    s, e = two_sqrt(z)
     if x < T(0.0) # see 2) above
-        return ACOS_PI(T) - T(2.0)*(s + (zRz*s - PIO2_LO(T)))
+        return ACOS_PI(T) - T(2.0)*(s + (zRz*s + (e - PIO2_LO(T))))
     else # see 3) above
-        # if x > 0.5 we have
-        # acos(x) = pi/2 - (pi/2 - 2asin(sqrt((1-x)/2)))
-        #         = 2asin(sqrt((1-x)/2))
-        #         = 2s + 2s*z*R(z)    ...z=(1-x)/2, s=sqrt(z)
-        #         = 2f + (2c + 2s*z*R(z))
-        # where f=hi part of s, and c = (z-f*f)/(s+f) is the correction term
-        # for f so that f+c ~ sqrt(z).
-        df = ACOS_CORRECT_LOWWORD(T, s)
-        c  = (z - df*df)/(s + df)
-        return T(2.0)*(df + (zRz*s + c))
+        # √z = s + e, so acos(x) = 2asin(√z) = 2*(s + e + s*R(z)) for x > 0.5
+        return T(2.0)*(s + muladd(zRz, s, e))
     end
 end
 
