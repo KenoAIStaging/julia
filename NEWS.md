@@ -103,8 +103,8 @@ New library functions
 * `growat!(a::Vector, i, delta)` grows `a` by `delta` uninitialized elements inserted at index `i` ([#63573]).
 * `pkgrevision(m::Module)` returns the git revision a package was added at, as recorded in the manifest, without going through `Pkg.dependencies()` ([#64100]).
 * `asinpi(x)`, `acospi(x)`, `atanpi(y)` and `atanpi(y, x)` compute the inverse trigonometric functions
-  in half-turns, that is `asin(x)/pi` and so on, but accurate to under one ulp where that quotient
-  reaches nearly two. They complete the `sinpi`/`cospi`/`tanpi` family and correspond to the C23 and
+  in half-turns with improved accuracy compared to dividing the corresponding radian results by `pi`.
+  They complete the `sinpi`/`cospi`/`tanpi` family and correspond to the C23 and
   IEEE 754-2019 operations of the same names ([#63031]).
 
 New library features
@@ -131,6 +131,8 @@ New library features
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
+* `Float64` implementations of `asin`, `acos`, and two-argument `atan` have improved accuracy.
+  Changes to `atan` performance depend on the input distribution ([#63031]).
 
 Standard library changes
 ------------------------

@@ -397,6 +397,23 @@ end
     return Txy, T(xy-Txy)
 end
 
+"""
+    product_residual(quotient::Float64, denominator::Float64, numerator::Float64)
+
+Compute the compensated residual `numerator - quotient*denominator` for finite operands.
+
+The caller must scale operands to avoid overflow and loss of product residuals to underflow.
+"""
+@inline function product_residual(quotient::Float64, denominator::Float64, numerator::Float64)
+    if Core.Intrinsics.have_fma(Float64)
+        return fma(-quotient, denominator, numerator)
+    end
+    # The fallback uses two_mul and two subtractions, rather than a fully fused operation.
+    # When numerator - product_hi is exact, an exact product split gives a single rounding.
+    product_hi, product_lo = two_mul(quotient, denominator)
+    return (numerator - product_hi) - product_lo
+end
+
 # two-sqrt: returns (hi, lo) with hi + lo ≈ √x to about twice the working
 # precision for finite x > 0 when residuals do not underflow.
 @assume_effects :consistent @inline function two_sqrt(x::T) where {T<:IEEEFloat}
