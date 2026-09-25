@@ -338,7 +338,7 @@ end
 @inline function asin_kernel(t::Float32, x::Float32)
     s = sqrt_llvm(Float64(t))
     tRt = arc_tRt(t) # rational approximation
-    flipsign(Float32(pi/2 - 2*(s + s*tRt)), x)
+    flipsign(Float32(muladd(-2.0, muladd(s, tRt, s), pi/2)), x)
 end
 
 @noinline asin_domain_error(x) = throw(DomainError(x, "asin(x) is not defined for |x| > 1."))
@@ -360,8 +360,8 @@ function asin(x::T) where T<:Union{Float32, Float64}
         # arc_tRt(0) is 0, so tiny |x| returns x unchanged
         return muladd(x, arc_tRt(x*x), x)
     end
-    # else 1/2 <= |x| < 1
-    t = (T(1.0) - absx)/2
+    # else 1/2 <= |x| < 1, where (1 - |x|)/2 is exact, fused or not
+    t = muladd(T(-0.5), absx, T(0.5))
     return asin_kernel(t, x)
 end
 
@@ -775,13 +775,14 @@ function acos(x::T) where T <: Union{Float32, Float64}
         acos_domain_error(x) # see 5) above
     elseif absx < T(1.0)/2 # see 1) above
         # tiny |x| collapses this to pi/2
-        return PIO2_HI(T) - (x - (PIO2_LO(T) - x*arc_tRt(x*x)))
+        correction = muladd(-x, arc_tRt(x*x), PIO2_LO(T))
+        return PIO2_HI(T) - (x - correction)
     end
-    z = (T(1.0) - absx)*T(0.5)
+    z = muladd(T(-0.5), absx, T(0.5))
     zRz = arc_tRt(z)
     s, e = two_sqrt(z)
     if x < T(0.0) # see 2) above
-        return ACOS_PI(T) - T(2.0)*(s + (zRz*s + (e - PIO2_LO(T))))
+        return muladd(T(-2.0), s + (zRz*s + (e - PIO2_LO(T))), ACOS_PI(T))
     else # see 3) above
         # With √z ≈ s + e, acos(x) = 2asin(√z) ≈ 2*(s + e + s*R(z)) for x > 0.5.
         return T(2.0)*(s + muladd(zRz, s, e))
@@ -806,9 +807,6 @@ const ATANPI_3_O_2_HI = 0.3128329581890012      # (atan(1.5)/π).hi
 const ATANPI_3_O_2_LO = -1.4076885713501453e-17 # (atan(1.5)/π).lo
 # atan(1.0)/π and atan(Inf)/π are exactly 0.25 and 0.5
 
-# Conservative input cutoff for avoiding underflow in split-product residuals.
-const DIVPI_SMALL_X = ldexp(floatmin(Float64), precision(Float64) + 1)
-
 """
     divpi(x)
 
@@ -817,10 +815,7 @@ Compute `x/π` using compensated multiplication by a split `1/π`.
 Correct rounding is not guaranteed.
 """
 @inline function divpi(x::Float64)
-    Core.Intrinsics.have_fma(Float64) && return fma(x, INV_PI_HI, x*INV_PI_LO)
-    abs(x) < DIVPI_SMALL_X && return fma(x, INV_PI_HI, x*INV_PI_LO)
-    hi, lo = two_mul(x, INV_PI_HI)
-    return hi + muladd(x, INV_PI_LO, lo)
+    return fma(x, INV_PI_HI, x*INV_PI_LO)
 end
 
 """
@@ -831,13 +826,8 @@ Compute `(x + x*t)/π` using compensated multiplication by a split `1/π`, for `
 Correct rounding is not guaranteed.
 """
 @inline function scale_divpi(x::Float64, t::Float64)
-    # x*INV_PI_HI has to reach the addition unrounded, which is what the outer
-    # fma gives. Hardware without an fma recovers the low word instead.
-    Core.Intrinsics.have_fma(Float64) &&
-        return fma(x, INV_PI_HI, x*fma(t, INV_PI_HI, INV_PI_LO))
-    abs(x) < DIVPI_SMALL_X && return fma(x, INV_PI_HI, x*fma(t, INV_PI_HI, INV_PI_LO))
-    hi, lo = two_mul(x, INV_PI_HI)
-    return hi + muladd(hi, t, muladd(x, INV_PI_LO, lo))
+    # x*INV_PI_HI has to reach the addition unrounded, which is why the outer fma is used.
+    return fma(x, INV_PI_HI, x*muladd(t, INV_PI_HI, INV_PI_LO))
 end
 
 """
@@ -894,8 +884,8 @@ function asinpi(x::Float64)
         # asin(x)/π = (x/π)*(1 + x²R(x²))
         return scale_divpi(x, arc_tRt(x*x))
     end
-    # else 1/2 <= |x| < 1, where asin(|x|)/π = 1/2 - acos(|x|)/π
-    hi, lo = acospi_kernel((1.0 - absx)/2)
+    # else 1/2 <= |x| < 1, where asin(|x|)/π = 1/2 - acos(|x|)/π and (1 - |x|)/2 is exact
+    hi, lo = acospi_kernel(muladd(-0.5, absx, 0.5))
     r, rlo = fast_two_diff(0.5, hi)
     return copysign(r + (rlo - lo), x)
 end
@@ -938,7 +928,7 @@ function acospi(x::Float64)
         r, rlo = fast_two_diff(0.5, hi)
         return r + (rlo - a)
     end
-    hi, lo = acospi_kernel((1.0 - absx)/2)
+    hi, lo = acospi_kernel(muladd(-0.5, absx, 0.5))
     x > 0.0 && return hi + lo
     # acos(x)/π = 1 - acos(|x|)/π for x < 0
     r, rlo = fast_two_diff(1.0, hi)
