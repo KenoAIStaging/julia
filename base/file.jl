@@ -1290,8 +1290,10 @@ Base.eltype(::Type{DirEntryIterator{T}}) where {T} = T
 function _eachentry_read!(it::DirEntryIterator)
     _eachentry_open!(it)
     name = ccall(:jl_uv_fs_readdir1, Any, (Ptr{Cvoid}, Ptr{Cint}), it.uvdir, it.status)::Union{Nothing, String}
-    if name === nothing && it.status[] < 0
-        err = it.status[]
+    err = it.status[]
+    # Reading a directory that was removed after it was opened can fail with ENOENT
+    # (e.g. on FreeBSD) rather than reading as empty; treat it as the end of the listing.
+    if name === nothing && err < 0 && err != Base.UV_ENOENT
         close(it)
         uv_error("eachentry($(repr(it.dir)))", err)
     end
