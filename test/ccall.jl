@@ -2605,3 +2605,9 @@ vararg_sret() = @ccall libccalltest.test_va_sret(1.5::Cdouble; 2::Cint)::LargeVa
         @test occursin(r"call void \(ptr, double, \.\.\.\)", ir)
     end
 end
+
+@testset "@ccallable rejects non-method definitions" begin
+    for ex in (:(function f end), :(f = 1), :(f::Int = 1))
+        @test_throws "expected method definition in @ccallable" Base.expand_ccallable(nothing, :Int, ex)
+    end
+end
