@@ -99,6 +99,11 @@ using Random
 @test tryparse(VersionNumber, "1.\u0662+1") === nothing
 @test tryparse(VersionNumber, "é+") === nothing
 @test_throws ArgumentError VersionNumber("1.0-α+1")
+@test tryparse(VersionNumber, "99999999999.2.3") === nothing
+@test tryparse(VersionNumber, "1.99999999999.3") === nothing
+@test tryparse(VersionNumber, "1.2.3-99999999999999999999") === nothing
+@test tryparse(VersionNumber, "1.2.3+99999999999999999999") === nothing
+@test_throws ArgumentError parse(VersionNumber, "99999999999.2.3")
 
 # show
 io = IOBuffer()
