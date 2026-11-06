@@ -2334,9 +2334,10 @@ static void update_max_args(jl_value_t *type)
     size_t na = jl_nparams(type);
     if (jl_va_tuple_kind((jl_datatype_t*)type) == JL_VARARG_UNBOUND)
         na--;
-    // update occurs inside global writelock
-    if (na > jl_atomic_load_relaxed(&tn->max_args))
-        jl_atomic_store_relaxed(&tn->max_args, na);
+    // methods of different tables are added under different locks
+    int32_t old = jl_atomic_load_relaxed(&tn->max_args);
+    while ((int32_t)na > old && !jl_atomic_cmpswap_relaxed(&tn->max_args, &old, (int32_t)na))
+        ;
 }
 
 jl_array_t *_jl_debug_method_invalidation JL_GLOBALLY_ROOTED = NULL;
@@ -3995,8 +3996,7 @@ void jl_method_table_activate_with_record(jl_method_t *method, jl_array_t *recor
     // conversions, here; narrowing by jl_method_table_disable).
     JL_LOCK(&mt->cache->writelock);
     jl_typemap_insert(&mt->defs, (jl_value_t*)mt, newentry, 0);
-    if (mt == jl_method_table)
-        update_max_args(method->sig);
+    update_max_args(method->sig);
     JL_UNLOCK(&mt->cache->writelock);
     jl_atomic_store_relaxed(&method->dispatch_status, env.dispatch_bits); // TODO: this should be sequenced fully after the world counter store
     jl_gc_write_atomic(method, method->interferences, jl_genericmemory_t, interferences, release);
