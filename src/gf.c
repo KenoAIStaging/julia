@@ -3039,15 +3039,19 @@ void jl_method_table_invalidate_deferred(jl_array_t *deferred, size_t max_world)
     if (n == 0)
         return;
     jl_value_t *const *pairs = jl_array_ptr_data(deferred);
-    jl_methcache_t *mc = jl_method_table->cache;
-    JL_LOCK(&mc->writelock);
     for (i = 0; i < n; i = j) {
         jl_value_t *type = pairs[2 * i + 1];
-        for (j = i + 1; j < n && pairs[2 * j + 1] == type; j++)
+        // the dispatch cache to flush is the one of the method's own table, which is the table
+        // of the methods it shadows; methods of two tables may have the same signature object
+        jl_methtable_t *mt = jl_method_get_table(((jl_method_instance_t*)pairs[2 * i])->def.method);
+        for (j = i + 1; j < n && pairs[2 * j + 1] == type &&
+                        jl_method_get_table(((jl_method_instance_t*)pairs[2 * j])->def.method) == mt; j++)
             ;
+        jl_methcache_t *mc = mt->cache;
+        JL_LOCK(&mc->writelock);
         invalidate_mt_cache_shadowed(mc, type, &pairs[2 * i], j - i, 2, max_world);
+        JL_UNLOCK(&mc->writelock);
     }
-    JL_UNLOCK(&mc->writelock);
 }
 
 struct disable_mt_env {
@@ -3967,11 +3971,18 @@ void jl_method_table_activate_with_record(jl_method_t *method, jl_array_t *recor
 
     // the method joins the contributors of its typenames as it is activated
     contributor_tag_method(mt, method, contributor_tag_for(method));
+    // missing-method backedges are kept by the global table for insertions into every table
     jl_methcache_t *mc = jl_method_table->cache;
     JL_LOCK(&mc->writelock);
     struct _typename_invalidate_backedge typename_env = {type, &isect, &isect2, d, n, max_world, env.invalidated};
     invalidate_missing_backedges(&typename_env);
     env.invalidated |= typename_env.invalidated;
+    // the dispatch cache to flush is the one of the method's own table
+    if (mt->cache != mc) {
+        JL_UNLOCK(&mc->writelock);
+        mc = mt->cache;
+        JL_LOCK(&mc->writelock);
+    }
     if (oldmi && jl_array_nrows(oldmi)) {
         if (deferred) {
             for (size_t i = 0, l = jl_array_nrows(oldmi); i < l; i++) {
