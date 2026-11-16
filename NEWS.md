@@ -127,6 +127,9 @@ New library features
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
+* `sum` and `prod` of complex numbers with small integer components (such as `Complex{Int8}`)
+  now widen them to `Int` or `UInt`, as they already do for real small integers, instead of
+  silently overflowing ([#15523]).
 
 Standard library changes
 ------------------------
