@@ -836,6 +836,25 @@ function build_dep_graph(env::ExplicitEnv, manifest::Bool, _from_loading::Bool, 
     # consider exts of project deps to be project deps so that errors are reported
     append!(project_deps, keys(filter(d -> last(d) in project_deps, ext_to_parent)))
 
+    serial_deps = PkgId[]
+    if _from_loading
+        for pkgid in requested_pkgids
+            pkgid === nothing && continue
+            if !haskey(direct_deps, pkgid)
+                @debug "precompile: package `$(pkgid)` is outside of the environment, so adding as single package serial job"
+                direct_deps[pkgid] = PkgId[]
+                push!(project_deps, pkgid)
+                push!(serial_deps, pkgid)
+            end
+        end
+        # The loader takes each dependency of a package from another environment from the
+        # first environment that has it, so some of them can be nodes of this graph. The
+        # package's freshness depends on theirs, so it must wait for them to be processed.
+        # This comes before the extension edges below, so that the package also waits for
+        # the extensions its dependencies load.
+        isempty(serial_deps) || add_serial_dep_edges!(direct_deps, serial_deps)
+    end
+
     # An extension effectively depends on another extension if it has a strict superset of its triggers
     for ext_a in keys(ext_to_parent)
         for ext_b in keys(ext_to_parent)
@@ -881,20 +900,38 @@ function build_dep_graph(env::ExplicitEnv, manifest::Bool, _from_loading::Bool, 
         end
     end
 
-    serial_deps = PkgId[]
-    if _from_loading
-        for pkgid in requested_pkgids
-            pkgid === nothing && continue
-            if !haskey(direct_deps, pkgid)
-                @debug "precompile: package `$(pkgid)` is outside of the environment, so adding as single package serial job"
-                direct_deps[pkgid] = PkgId[]
-                push!(project_deps, pkgid)
-                push!(serial_deps, pkgid)
-            end
+    return (; direct_deps, ext_to_parent, parent_to_exts, triggers, loadable, extensions, project_deps, serial_deps)
+end
+
+# Add edges from each package outside of the environment to the graph's nodes that it
+# reaches through the dependencies recorded in its own environment.
+function add_serial_dep_edges!(direct_deps::Dict{PkgId, Vector{PkgId}}, serial_deps::Vector{PkgId})
+    nodes = Dict{UUID, PkgId}(pkg.uuid => pkg for pkg in keys(direct_deps) if pkg.uuid !== nothing)
+    for pkg in serial_deps
+        stacked = stacked_env_deps(pkg)
+        stacked === nothing && continue
+        deps = direct_deps[pkg]
+        for uuid in stacked.uuids
+            dep = get(nodes, uuid, nothing)
+            dep === nothing || push!(deps, dep)
         end
     end
+    return direct_deps
+end
 
-    return (; direct_deps, ext_to_parent, parent_to_exts, triggers, loadable, extensions, project_deps, serial_deps)
+# The environment that a package from a later environment in the load path is found in,
+# and the UUIDs of the packages it reaches there, not counting itself. `nothing` if that
+# environment has no project file.
+function stacked_env_deps(pkg::PkgId)
+    pkg.uuid === nothing && return nothing
+    located = @lock Base.require_lock Base._locate_package(Base.current_env_stack(), pkg)
+    located === nothing && return nothing
+    penv = located.env
+    penv isa ExplicitEnv || return nothing
+    uuids = Set{UUID}()
+    _collect_reachable!(uuids, penv.deps, pkg.uuid)
+    delete!(uuids, pkg.uuid)
+    return (; penv, uuids)
 end
 
 # Detect circular dependencies and notify their Events so waiting tasks can skip them.
@@ -2117,16 +2154,12 @@ end
 function stacked_version_conflicts(s::PrecompileSession, pkgs)
     found = Dict{String, Tuple{Set{String}, Set{String}}}()
     for pkg in pkgs
-        (pkg in s.serial_deps && pkg.uuid !== nothing) || continue
-        located = @lock Base.require_lock Base._locate_package(Base.current_env_stack(), pkg)
-        located === nothing && continue
-        penv = located.env
-        penv isa ExplicitEnv || continue
+        pkg in s.serial_deps || continue
+        stacked = stacked_env_deps(pkg)
+        stacked === nothing && continue
+        (; penv, uuids) = stacked
         project_file = penv.path
-        uuids = Set{UUID}()
-        _collect_reachable!(uuids, penv.deps, pkg.uuid)
         for uuid in uuids
-            uuid == pkg.uuid && continue
             dep = PkgId(uuid, get(penv.names, uuid, ""))
             Base.in_sysimage(dep) && continue
             spec = @lock Base.require_lock Base._locate_package(penv, dep)
