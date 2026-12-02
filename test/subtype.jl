@@ -3675,6 +3675,49 @@ let Y = (Val{Tuple{Vararg{T,N}} where T} where N)
     @test !(Val{Tuple{Any,Any}} <: (Val{Tuple{T,T,Vararg{T,N}} where T} where N))
     @test !((Pair{Tuple{Any,Any},S} where S) <: (Pair{Tuple{Vararg{T,N}} where T,S} where {N,S}))
 end
+# while a variable bound outside of the parameter is used invariantly there
+@test Val{Tuple{Any,Any}} <: (Val{Tuple{T,T}} where T)
+@test !(Val{Tuple{Any,Any}} <: Val{Tuple{T,T} where T})
+@test Ref{Tuple{Number,Number}} <: (Ref{Tuple{T,T}} where T)
+@test !(Ref{Tuple{Number,Any,Any}} <: (Ref{Tuple{S,T,T} where T} where S))
+@test Ref{Tuple{Any,Vararg{Any}}} <: (Ref{Tuple{T,Vararg{T}}} where T)
+@test !(Ref{Tuple{Any,Vararg{Any}}} <: Ref{Tuple{T,Vararg{T}} where T})
+
+# the occurrences of a variable in the bound of an existential variable count
+# as that bound has them, whatever is around the bounded variable
+let Y = Ref{S} where {T,S<:Tuple{T,T}}
+    @test !(Ref{Tuple{Number,Number}} <: Y)
+    @test Ref{Tuple{Int,Int}} <: Y
+    @test !((Ref{S} where S<:Tuple{Number,Number}) <: Y)
+    @test (Ref{S} where S<:Tuple{Int,Int}) <: Y
+    @test Ref{Tuple{Ref{Number},Ref{Number}}} <: (Ref{S} where {T,S<:Tuple{Ref{T},Ref{T}}})
+end
+
+# the parameters of an invariant constructor have to be equal below a Tuple
+# too, and are not split over a Union
+@testintersect(Tuple{Int}, Tuple{Number}, Tuple{Int})
+@testintersect(Ref{Tuple{Int}}, Ref{Tuple{Number}}, Union{})
+@testintersect(Ref{Tuple{T}} where T, Ref{Tuple{Number}}, Ref{Tuple{Number}})
+@testintersect(Tuple{Vararg{Int}}, Tuple{Vararg{Number}}, Tuple{Vararg{Int}})
+@testintersect(Ref{Tuple{Vararg{Int}}}, Ref{Tuple{Vararg{Number}}}, Union{})
+@testintersect(Ref{Tuple{Vararg{T}}} where T, Ref{Tuple{Vararg{Number}}}, Ref{Tuple{Vararg{Number}}})
+@testintersect(Ref{Union{Int,String}}, Ref{Union{Int,Float64}}, Union{})
+@testintersect(Ref{Union{Int,T}} where T, Ref{Union{Int,String}}, Ref{Union{Int,String}})
+
+# a match in an invariant parameter determines a variable, below a Tuple too;
+# an inequality with the bound of another variable does not
+let
+    _, E = intersection_env(Ref{Tuple{Number}}, Ref{Tuple{T}} where T)
+    @test E[1] === Number
+    _, E = intersection_env(Tuple{Ref{Ref{Real}},Real}, Tuple{Ref{S},T} where {T,S<:Ref{T}})
+    @test E[1] === Real && E[2] === Ref{Real}
+    _, E = intersection_env(Tuple{Ref{Real},Number}, Tuple{Ref{S},T} where {T,S<:T})
+    @test E[2] === Real
+    @test E[1] isa Core.SimpleVector && (E[1][1]::TypeVar).lb !== E[1][1].ub
+end
+sparam_above_bound(::Ref{S}, ::T) where {T,S<:T} = T
+@test sparam_above_bound(Ref{Real}(1), 1) === Real
+@test sparam_above_bound(Ref{Real}(1), Complex(1,1)) == Union{Complex{Int},Real}
 
 # issue #63037
 @testintersect(
