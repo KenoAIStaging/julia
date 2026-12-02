@@ -4878,6 +4878,67 @@ static int check_unsat_bound(jl_value_t *t, jl_tvar_t *v, jl_stenv_t *e) JL_NOTS
 
 static int intersect_var_ccheck_in_env(jl_value_t *xlb, jl_value_t *xub, jl_value_t *ylb, jl_value_t *yub, jl_stenv_t *e, int flip) JL_CANSAFEPOINT;
 
+// `b == a` for a variable `b` of the environment and a type `a` that are the
+// parameters of an invariant constructor: `b` takes `a`, or what its bounds
+// leave of `a`, as its value.
+static jl_value_t *intersect_var_invariant(jl_tvar_t *b, jl_varbinding_t *bb, jl_value_t *a, jl_stenv_t *e, int8_t R) JL_CANSAFEPOINT
+{
+    jl_value_t *ub = NULL;
+    JL_GC_PUSH1(&ub);
+    if (!jl_has_free_typevars(a)) {
+        if (R) flip_offset(e);
+        int ccheck = intersect_var_ccheck_in_env(bb->lb, bb->ub, a, a, e, !R);
+        if (R) flip_offset(e);
+        if (!ccheck) {
+            JL_GC_POP();
+            return jl_bottom_type;
+        }
+        ub = a;
+    }
+    else {
+        if (jl_subtype(a, bb->ub)) {
+            ub = a;
+        }
+        else {
+            int old_triangular = e->triangular;
+            // Memorize the side we meet the triangular intersection on.
+            e->triangular = R + 1;
+            ub = R ? intersect_aside(a, bb->ub, e, bb->depth0) : intersect_aside(bb->ub, a, e, bb->depth0);
+            e->triangular = old_triangular;
+        }
+        jl_savedenv_t se;
+        save_env(e, &se, 1);
+        int issub = subtype_in_env_existential(bb->lb, ub, e);
+        restore_env(e, &se, 1);
+        free_env(&se);
+        if (!issub) {
+            JL_GC_POP();
+            return jl_bottom_type;
+        }
+    }
+    if (ub != (jl_value_t*)b) {
+        if (jl_has_free_typevars(ub)) {
+            if (check_unsat_bound(ub, b, e)) {
+                JL_GC_POP();
+                return jl_bottom_type;
+            }
+            if (reachable_var(ub, b, e)) {
+                JL_GC_POP();
+                return a;
+            }
+        }
+        bb->ub = ub;
+        if ((jl_is_uniontype(ub) && !jl_is_uniontype(a)) ||
+            (jl_is_unionall(ub) && !jl_is_unionall(a)))
+            ub = (jl_value_t*)b;
+        else
+            bb->lb = ub;
+    }
+    JL_GC_POP();
+    return ub;
+}
+
+// `b ∩ a` for a variable `b`. Inside an invariant parameter that is `b == a`.
 static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int8_t R) JL_CANSAFEPOINT
 {
     int innervar = 0;
@@ -4901,62 +4962,8 @@ static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int
         return R ? intersect(a, bb->lb, e) : intersect(bb->lb, a, e);
     if (!jl_is_type(a) && !jl_is_typevar(a))
         return set_var_to_const(bb, a, e, R);
-    if (in_invariant_param(e)) {
-        // `b == a`
-        jl_value_t *ub = NULL;
-        JL_GC_PUSH1(&ub);
-        if (!jl_has_free_typevars(a)) {
-            if (R) flip_offset(e);
-            int ccheck = intersect_var_ccheck_in_env(bb->lb, bb->ub, a, a, e, !R);
-            if (R) flip_offset(e);
-            if (!ccheck) {
-                JL_GC_POP();
-                return jl_bottom_type;
-            }
-            ub = a;
-        }
-        else {
-            if (jl_subtype(a, bb->ub)) {
-                ub = a;
-            }
-            else {
-                int old_triangular = e->triangular;
-                // Memorize the side we meet the triangular intersection on.
-                e->triangular = R + 1;
-                ub = R ? intersect_aside(a, bb->ub, e, bb->depth0) : intersect_aside(bb->ub, a, e, bb->depth0);
-                e->triangular = old_triangular;
-            }
-            jl_savedenv_t se;
-            save_env(e, &se, 1);
-            int issub = subtype_in_env_existential(bb->lb, ub, e);
-            restore_env(e, &se, 1);
-            free_env(&se);
-            if (!issub) {
-                JL_GC_POP();
-                return jl_bottom_type;
-            }
-        }
-        if (ub != (jl_value_t*)b) {
-            if (jl_has_free_typevars(ub)) {
-                if (check_unsat_bound(ub, b, e)) {
-                    JL_GC_POP();
-                    return jl_bottom_type;
-                }
-                if (reachable_var(ub, b, e)) {
-                    JL_GC_POP();
-                    return a;
-                }
-            }
-            bb->ub = ub;
-            if ((jl_is_uniontype(ub) && !jl_is_uniontype(a)) ||
-                (jl_is_unionall(ub) && !jl_is_unionall(a)))
-                ub = (jl_value_t*)b;
-            else
-                bb->lb = ub;
-        }
-        JL_GC_POP();
-        return ub;
-    }
+    if (in_invariant_param(e))
+        return intersect_var_invariant(b, bb, a, e, R);
     jl_typeenv_t frame = { b, a, e->intersecting };
     e->intersecting = &frame;
     jl_value_t *ub = R ? intersect_aside(a, bb->ub, e, bb->depth0) : intersect_aside(bb->ub, a, e, bb->depth0);
@@ -6268,6 +6275,130 @@ static int var_always_occurs_as_parameter(jl_value_t *t, jl_tvar_t *var, int par
     return 0;
 }
 
+// `x == y` for two variables that are the parameters of an invariant
+// constructor: `x` is set equal to `y`, which takes the bounds of both. If both
+// are bound in the environment, `y` is the outer one (`R`: they were swapped).
+static jl_value_t *intersect_vars_invariant(jl_value_t *x, jl_value_t *y, jl_varbinding_t *xx, jl_varbinding_t *yy,
+                                            int xinner, int yinner, int R, jl_stenv_t *e) JL_CANSAFEPOINT
+{
+    jl_value_t *xlb = xx ? xx->lb : xinner ? ((jl_tvar_t*)x)->lb : x;
+    jl_value_t *xub = xx ? xx->ub : xinner ? ((jl_tvar_t*)x)->ub : x;
+    jl_value_t *ylb = yy ? yy->lb : yinner ? ((jl_tvar_t*)y)->lb : y;
+    jl_value_t *yub = yy ? yy->ub : yinner ? ((jl_tvar_t*)y)->ub : y;
+    if (xx && yy && xx->depth0 != yy->depth0) {
+        record_var_occurrence(xx, e);
+        record_var_occurrence(yy, e);
+        return subtype_in_env(yy->ub, yy->lb, e) ? y : jl_bottom_type;
+    }
+    if (xub == xlb && jl_is_typevar(xub) && xub != x) {
+        record_var_occurrence(xx, e);
+        if (y == xub) {
+            record_var_occurrence(yy, e);
+            return y;
+        }
+        if (R) flip_offset(e);
+        jl_value_t *res = intersect(xub, y, e);
+        if (R) flip_offset(e);
+        return res;
+    }
+    if (yub == ylb && jl_is_typevar(yub) && yub != y) {
+        record_var_occurrence(yy, e);
+        if (R) flip_offset(e);
+        jl_value_t *res = intersect(x, yub, e);
+        if (R) flip_offset(e);
+        return res;
+    }
+    record_var_occurrence(xx, e);
+    record_var_occurrence(yy, e);
+    int xoffset = R ? -e->Loffset : e->Loffset;
+    if (!jl_is_type(ylb) && !jl_is_typevar(ylb)) {
+        if (xx)
+            return set_var_to_const(xx, ylb, e, R);
+        if ((xlb == jl_bottom_type && xub == (jl_value_t*)jl_any_type) || jl_egal(xlb, ylb)) {
+            if (xoffset == 0)
+                return ylb;
+            else if (jl_is_long(ylb)) {
+                if (xoffset > 0)
+                    return ylb;
+                else
+                    return jl_box_long(jl_unbox_long(ylb) + xoffset);
+            }
+        }
+        return jl_bottom_type;
+    }
+    if (!jl_is_type(xlb) && !jl_is_typevar(xlb)) {
+        if (yy)
+            return set_var_to_const(yy, xlb, e, !R);
+        if (ylb == jl_bottom_type && yub == (jl_value_t*)jl_any_type) {
+            if (xoffset == 0)
+                return xlb;
+            else if (jl_is_long(xlb)) {
+                if (xoffset < 0)
+                    return xlb;
+                else
+                    return jl_box_long(jl_unbox_long(ylb) - xoffset);
+            }
+        }
+        return jl_bottom_type;
+    }
+    int ccheck;
+    if (R) flip_offset(e);
+    if (xlb == xub && ylb == yub &&
+        jl_has_typevar(xlb, (jl_tvar_t *)y) &&
+        jl_has_typevar(ylb, (jl_tvar_t *)x)) {
+        // special case for e.g.
+        // 1) Val{Y}<:X<:Val{Y} && Val{X}<:Y<:Val{X}
+        // 2) Y<:X<:Y && Val{X}<:Y<:Val{X} => Val{Y}<:Y<:Val{Y}
+        ccheck = 0;
+    }
+    else if (var_always_occurs_as_parameter(xub, (jl_tvar_t*)y, 0) ||
+             var_always_occurs_as_parameter(yub, (jl_tvar_t*)x, 0)) {
+        // special case for X<:Val{Y} ∩ Y
+        ccheck = 0;
+    }
+    else if (yub == xub ||
+        (subtype_by_bounds(xlb, yub, e) && subtype_by_bounds(ylb, xub, e))) {
+        ccheck = 1;
+    }
+    else {
+        // try many subtype check to avoid false `Union{}`
+        ccheck = intersect_var_ccheck_in_env(xlb, xub, ylb, yub, e, R);
+    }
+    if (R) flip_offset(e);
+    if (!ccheck)
+        return jl_bottom_type;
+    if ((has_typevar_via_env(xub, (jl_tvar_t*)y, e) || has_typevar_via_env(xub, (jl_tvar_t*)x, e)) &&
+        (has_typevar_via_env(yub, (jl_tvar_t*)x, e) || has_typevar_via_env(yub, (jl_tvar_t*)y, e))) {
+        // TODO: This doesn't make much sense.
+        // circular constraint. the result will be Bottom, but in the meantime
+        // we need to avoid computing intersect(xub, yub) since it won't terminate.
+        return y;
+    }
+    jl_value_t *ub=NULL, *lb=NULL;
+    JL_GC_PUSH2(&lb, &ub);
+    int d = xx ? xx->depth0 : yy ? yy->depth0 : 0;
+    ub = R ? intersect_aside(yub, xub, e, d) : intersect_aside(xub, yub, e, d);
+    if (reachable_var(xlb, (jl_tvar_t*)y, e))
+        lb = ylb;
+    else
+        lb = simple_join(xlb, ylb);
+    if (yy && xoffset == 0) {
+        yy->lb = lb;
+        if (!reachable_var(ub, (jl_tvar_t*)y, e))
+            yy->ub = ub;
+        assert(yy->ub != y);
+        assert(yy->lb != y);
+    }
+    if (xx && xoffset == 0 && !reachable_var(y, (jl_tvar_t*)x, e)) {
+        xx->lb = y;
+        xx->ub = y;
+        assert(xx->ub != x);
+    }
+    JL_GC_POP();
+    // Here we always return the shorter `Vararg`'s length.
+    return xoffset < 0 ? x : y;
+}
+
 // The intersection of `x` and `y` at the current comparison. Inside an
 // invariant parameter that is not their overlap but a type equal to both, so
 // two variables are identified, a variable takes the other side as its value
@@ -6298,124 +6429,8 @@ static jl_value_t *intersect(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
                 tvb = xx; xx = yy; yy = tvb;
                 R = 1;
             }
-            if (invariant) {
-                jl_value_t *xlb = xx ? xx->lb : xinner ? ((jl_tvar_t*)x)->lb : x;
-                jl_value_t *xub = xx ? xx->ub : xinner ? ((jl_tvar_t*)x)->ub : x;
-                jl_value_t *ylb = yy ? yy->lb : yinner ? ((jl_tvar_t*)y)->lb : y;
-                jl_value_t *yub = yy ? yy->ub : yinner ? ((jl_tvar_t*)y)->ub : y;
-                if (xx && yy && xx->depth0 != yy->depth0) {
-                    record_var_occurrence(xx, e);
-                    record_var_occurrence(yy, e);
-                    return subtype_in_env(yy->ub, yy->lb, e) ? y : jl_bottom_type;
-                }
-                if (xub == xlb && jl_is_typevar(xub) && xub != x) {
-                    record_var_occurrence(xx, e);
-                    if (y == xub) {
-                        record_var_occurrence(yy, e);
-                        return y;
-                    }
-                    if (R) flip_offset(e);
-                    jl_value_t *res = intersect(xub, y, e);
-                    if (R) flip_offset(e);
-                    return res;
-                }
-                if (yub == ylb && jl_is_typevar(yub) && yub != y) {
-                    record_var_occurrence(yy, e);
-                    if (R) flip_offset(e);
-                    jl_value_t *res = intersect(x, yub, e);
-                    if (R) flip_offset(e);
-                    return res;
-                }
-                record_var_occurrence(xx, e);
-                record_var_occurrence(yy, e);
-                int xoffset = R ? -e->Loffset : e->Loffset;
-                if (!jl_is_type(ylb) && !jl_is_typevar(ylb)) {
-                    if (xx)
-                        return set_var_to_const(xx, ylb, e, R);
-                    if ((xlb == jl_bottom_type && xub == (jl_value_t*)jl_any_type) || jl_egal(xlb, ylb)) {
-                        if (xoffset == 0)
-                            return ylb;
-                        else if (jl_is_long(ylb)) {
-                            if (xoffset > 0)
-                                return ylb;
-                            else
-                                return jl_box_long(jl_unbox_long(ylb) + xoffset);
-                        }
-                    }
-                    return jl_bottom_type;
-                }
-                if (!jl_is_type(xlb) && !jl_is_typevar(xlb)) {
-                    if (yy)
-                        return set_var_to_const(yy, xlb, e, !R);
-                    if (ylb == jl_bottom_type && yub == (jl_value_t*)jl_any_type) {
-                        if (xoffset == 0)
-                            return xlb;
-                        else if (jl_is_long(xlb)) {
-                            if (xoffset < 0)
-                                return xlb;
-                            else
-                                return jl_box_long(jl_unbox_long(ylb) - xoffset);
-                        }
-                    }
-                    return jl_bottom_type;
-                }
-                int ccheck;
-                if (R) flip_offset(e);
-                if (xlb == xub && ylb == yub &&
-                    jl_has_typevar(xlb, (jl_tvar_t *)y) &&
-                    jl_has_typevar(ylb, (jl_tvar_t *)x)) {
-                    // special case for e.g.
-                    // 1) Val{Y}<:X<:Val{Y} && Val{X}<:Y<:Val{X}
-                    // 2) Y<:X<:Y && Val{X}<:Y<:Val{X} => Val{Y}<:Y<:Val{Y}
-                    ccheck = 0;
-                }
-                else if (var_always_occurs_as_parameter(xub, (jl_tvar_t*)y, 0) ||
-                         var_always_occurs_as_parameter(yub, (jl_tvar_t*)x, 0)) {
-                    // special case for X<:Val{Y} ∩ Y
-                    ccheck = 0;
-                }
-                else if (yub == xub ||
-                    (subtype_by_bounds(xlb, yub, e) && subtype_by_bounds(ylb, xub, e))) {
-                    ccheck = 1;
-                }
-                else {
-                    // try many subtype check to avoid false `Union{}`
-                    ccheck = intersect_var_ccheck_in_env(xlb, xub, ylb, yub, e, R);
-                }
-                if (R) flip_offset(e);
-                if (!ccheck)
-                    return jl_bottom_type;
-                if ((has_typevar_via_env(xub, (jl_tvar_t*)y, e) || has_typevar_via_env(xub, (jl_tvar_t*)x, e)) &&
-                    (has_typevar_via_env(yub, (jl_tvar_t*)x, e) || has_typevar_via_env(yub, (jl_tvar_t*)y, e))) {
-                    // TODO: This doesn't make much sense.
-                    // circular constraint. the result will be Bottom, but in the meantime
-                    // we need to avoid computing intersect(xub, yub) since it won't terminate.
-                    return y;
-                }
-                jl_value_t *ub=NULL, *lb=NULL;
-                JL_GC_PUSH2(&lb, &ub);
-                int d = xx ? xx->depth0 : yy ? yy->depth0 : 0;
-                ub = R ? intersect_aside(yub, xub, e, d) : intersect_aside(xub, yub, e, d);
-                if (reachable_var(xlb, (jl_tvar_t*)y, e))
-                    lb = ylb;
-                else
-                    lb = simple_join(xlb, ylb);
-                if (yy && xoffset == 0) {
-                    yy->lb = lb;
-                    if (!reachable_var(ub, (jl_tvar_t*)y, e))
-                        yy->ub = ub;
-                    assert(yy->ub != y);
-                    assert(yy->lb != y);
-                }
-                if (xx && xoffset == 0 && !reachable_var(y, (jl_tvar_t*)x, e)) {
-                    xx->lb = y;
-                    xx->ub = y;
-                    assert(xx->ub != x);
-                }
-                JL_GC_POP();
-                // Here we always return the shorter `Vararg`'s length.
-                return xoffset < 0 ? x : y;
-            }
+            if (invariant)
+                return intersect_vars_invariant(x, y, xx, yy, xinner, yinner, R, e);
             assert(e->Loffset == 0);
             record_var_occurrence(xx, e);
             record_var_occurrence(yy, e);
