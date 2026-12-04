@@ -60,8 +60,7 @@ declare void @julia.object_write_barrier({}*, ...)
 
 declare {}*** @julia.get_pgcstack()
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}**, i64, {} addrspace(10)*) #1
+declare noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}**, i64, {} addrspace(10)*)
 
 ; Function Attrs: argmemonly nofree nosync nounwind willreturn
 declare void @llvm.lifetime.start.p0i8(i64 immarg, i8* nocapture) #2
@@ -72,11 +71,9 @@ declare void @llvm.lifetime.end.p0i8(i64 immarg, i8* nocapture) #2
 ; Function Attrs: inaccessiblemem_or_argmemonly
 declare void @ijl_gc_queue_root({} addrspace(10)*) #3
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @ijl_gc_small_alloc(i8*, i32, i32, i8*) #1
+declare noalias nonnull {} addrspace(10)* @ijl_gc_small_alloc(i8*, i32, i32, i8*)
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @ijl_gc_big_alloc(i8*, i64) #1
+declare noalias nonnull {} addrspace(10)* @ijl_gc_big_alloc(i8*, i64)
 
 ; COM: escape to make it easy to find
 declare nonnull {} addrspace(10)* @escape({} addrspace(10)*)
@@ -85,7 +82,6 @@ declare nonnull {} addrspace(10)* @escape({} addrspace(10)*)
 declare nonnull {}* @julia.pointer_from_objref({} addrspace(11)*)
 
 attributes #0 = { "probe-stack"="inline-asm" }
-attributes #1 = { allocsize(1) }
 attributes #2 = { argmemonly nofree nosync nounwind willreturn }
 attributes #3 = { inaccessiblemem_or_argmemonly }
 

@@ -427,7 +427,7 @@ declare nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_box_int64(i64 
 ; Function Attrs: memory(argmem: readwrite, inaccessiblemem: readwrite)
 declare void @julia.safepoint(ptr) #3
 
-; Function Attrs: mustprogress nounwind willreturn allockind("alloc") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite)
+; Function Attrs: mustprogress nounwind willreturn allockind("alloc") memory(argmem: read, inaccessiblemem: readwrite)
 declare noalias nonnull ptr addrspace(10) @julia.gc_alloc_obj(ptr, i64, ptr addrspace(10)) #4
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
@@ -448,13 +448,13 @@ declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) #6
 declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture) #6
 
 attributes #0 = { "probe-stack"="inline-asm" }
-attributes #1 = { nounwind willreturn allockind("alloc,zeroed") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
+attributes #1 = { nounwind willreturn allockind("alloc,zeroed") memory(argmem: read, inaccessiblemem: readwrite) }
 attributes #2 = { mustprogress nounwind willreturn memory(inaccessiblemem: readwrite) }
 attributes #3 = { memory(argmem: readwrite, inaccessiblemem: readwrite) }
-attributes #4 = { mustprogress nounwind willreturn allockind("alloc") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
+attributes #4 = { mustprogress nounwind willreturn allockind("alloc") memory(argmem: read, inaccessiblemem: readwrite) }
 attributes #5 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
 attributes #6 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
-attributes #7 = { nounwind willreturn allockind("alloc,uninitialized") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
+attributes #7 = { nounwind willreturn allockind("alloc,uninitialized") memory(argmem: read, inaccessiblemem: readwrite) }
 attributes #8 = { nounwind willreturn memory(inaccessiblemem: readwrite) }
 
 !llvm.module.flags = !{!1, !2, !3}

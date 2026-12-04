@@ -195,7 +195,7 @@ L22:                                              ; preds = %L4, %L22
 
   ; OPAQUE: %value_phi5 = phi i64 [ 1, %L4 ], [ %5, %L22 ]
   ; OPAQUE-NEXT %4 = bitcast ptr addrspace(10) %3 to ptr addrspace(10)
-  %3 = call noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}** nonnull %current_task1, i64 8, {} addrspace(10)* @tag) #1
+  %3 = call noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}** nonnull %current_task1, i64 8, {} addrspace(10)* @tag)
   %4 = bitcast {} addrspace(10)* %3 to i64 addrspace(10)*
   store i64 %value_phi5, i64 addrspace(10)* %4, align 8, !tbaa !2
   %.not = icmp eq i64 %value_phi5, %0
@@ -226,8 +226,7 @@ return:
   ret {} addrspace(10)* %alloc
 }
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}**, i64, {} addrspace(10)*) #1
+declare noalias nonnull {} addrspace(10)* @julia.gc_alloc_obj({}**, i64, {} addrspace(10)*)
 
 ; Function Attrs: argmemonly nofree nosync nounwind willreturn
 declare void @llvm.lifetime.start.p0i8(i64 immarg, i8* nocapture) #2
@@ -238,14 +237,11 @@ declare void @llvm.lifetime.end.p0i8(i64 immarg, i8* nocapture) #2
 ; Function Attrs: inaccessiblemem_or_argmemonly
 declare void @ijl_gc_queue_root({} addrspace(10)*) #3
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @ijl_gc_small_alloc(i8*, i32, i32, i8*) #1
+declare noalias nonnull {} addrspace(10)* @ijl_gc_small_alloc(i8*, i32, i32, i8*)
 
-; Function Attrs: allocsize(1)
-declare noalias nonnull {} addrspace(10)* @ijl_gc_big_alloc(i8*, i64) #1
+declare noalias nonnull {} addrspace(10)* @ijl_gc_big_alloc(i8*, i64)
 
 attributes #0 = { "probe-stack"="inline-asm" }
-attributes #1 = { allocsize(1) }
 attributes #2 = { argmemonly nofree nosync nounwind willreturn }
 attributes #3 = { inaccessiblemem_or_argmemonly }
 
