@@ -494,6 +494,73 @@ let test_code =
     @test success(pipeline(`$(Base.julia_cmd()) -e $test_code`; stderr))
 end
 
+# Cached code can read a name that a module of another image imports implicitly. While the
+# scan of its method is deferred, nothing has looked the name up in that module, so its
+# binding has no partition and no backedges. Every change to what the name resolves to must
+# invalidate the code all the same.
+for (change, expected) in (("redefine", "3"), ("delete", ":undefined"), ("unexport", ":undefined"),
+                           ("using", ":undefined"), ("export", ":undefined"))
+    test_code =
+        """
+        using Test
+        include("precompile_utils.jl")
+
+        precompile_test_harness("deferred binding backedges, implicit import changed by $change") do load_path
+            write(joinpath(load_path, "ImportedNameA.jl"),
+                  "module ImportedNameA
+                     export imported_name
+                     const imported_name = 1
+                   end")
+            # A second export of the name makes it ambiguous in a module using both.
+            write(joinpath(load_path, "ImportedNameB.jl"),
+                  "module ImportedNameB
+                     $(change == "using" ? "export imported_name" : "")
+                     const imported_name = 2
+                   end")
+            write(joinpath(load_path, "ImportedNameOwner.jl"),
+                  "module ImportedNameOwner
+                     using ImportedNameA
+                     $(change == "export" ? "using" : "import") ImportedNameB
+                   end")
+            Base.compilecache(Base.PkgId("ImportedNameOwner"))
+            write(joinpath(load_path, "ImportedNameReader.jl"),
+                  "module ImportedNameReader
+                     import ImportedNameOwner
+                     @eval read_name() = \\\$(GlobalRef(ImportedNameOwner, :imported_name))
+                     precompile(read_name, ())
+                   end")
+            Base.compilecache(Base.PkgId("ImportedNameReader"))
+            owner = Base.require(Main, :ImportedNameOwner)
+            reader = Base.require(Main, :ImportedNameReader)
+            invokelatest() do
+                a, b = owner.ImportedNameA, owner.ImportedNameB
+                lookup(f) = try f() catch err; err isa UndefVarError ? :undefined : rethrow() end
+                ci = check_presence(Base.method_instance(reader.read_name, ()), nothing)
+                @test ci isa Core.CodeInstance
+                @test invokelatest(reader.read_name) == 1
+                world = Base.get_world_counter()
+                if "$change" == "redefine"
+                    Core.eval(a, :(const imported_name = 3))
+                elseif "$change" == "delete"
+                    Base.delete_binding(a, :imported_name)
+                elseif "$change" == "unexport"
+                    Base.set_binding_visibility!(a, :imported_name, :none)
+                elseif "$change" == "using"
+                    Core.eval(owner, :(using .ImportedNameB))
+                else
+                    Core.eval(b, :(export imported_name))
+                end
+                @test ci.max_world <= world
+                @test lookup(() -> invokelatest(reader.read_name)) === $expected
+                @test lookup(() -> Core.eval(owner, :imported_name)) === $expected
+            end
+        end
+
+        finish_precompile_test!()
+        """
+    @test success(pipeline(`$(Base.julia_cmd()) -e $test_code`; stderr))
+end
+
 # Code cached in one image for the methods of another must be invalidated, before its
 # first call, when a dependency binding or a directly referenced `Main` binding changes.
 # The scans belong to the image that defines the methods: its load defers the one of
