@@ -419,6 +419,148 @@ let test_code =
     @test success(pipeline(`$(Base.julia_cmd()) -e $test_code`; stderr))
 end
 
+# Adding a `using` to an image module can make a name resolve that nothing has looked up
+# yet: a deferred scan creates no binding, so there is no partition to replace. It must
+# still count as a replacement in that image, so that an image loaded afterwards that
+# reads the name is fully validated instead of having its scan deferred. The exporter is
+# imported beforehand so that the runtime change only adds a `using`. With
+# `cached_consumer`, the consumer loaded first has cached code for the read, so the
+# binding exists, without a partition, when the `using` is added.
+for cached_consumer in (false, true)
+    test_code =
+        """
+        using Test
+        include("precompile_utils.jl")
+
+        precompile_test_harness("deferred binding backedges after using (cached=$cached_consumer)") do load_path
+            write(joinpath(load_path, "DeferredUsingExporter.jl"),
+                  "module DeferredUsingExporter
+                     export later_value
+                     const later_value = 7
+                   end")
+            write(joinpath(load_path, "DeferredUsingOwner.jl"),
+                  "module DeferredUsingOwner
+                     import DeferredUsingExporter
+                   end")
+            Base.compilecache(Base.PkgId("DeferredUsingOwner"))
+            for name in ("DeferredUsingBefore", "DeferredUsingAfter")
+                precompile_statement = $cached_consumer || name == "DeferredUsingAfter" ?
+                                       "precompile(read_value, ())" : ""
+                write(joinpath(load_path, name * ".jl"),
+                      "module \$name
+                         import DeferredUsingOwner
+                         @eval read_value() = \\\$(GlobalRef(DeferredUsingOwner, :later_value))
+                         \$precompile_statement
+                       end")
+                Base.compilecache(Base.PkgId(name))
+            end
+            write(joinpath(load_path, "DeferredUsingUnrelated.jl"),
+                  "module DeferredUsingUnrelated
+                     f() = sin(1.0)
+                   end")
+            Base.compilecache(Base.PkgId("DeferredUsingUnrelated"))
+            owner = Base.require(Main, :DeferredUsingOwner)
+            before = Base.require(Main, :DeferredUsingBefore)
+            unrelated = Base.require(Main, :DeferredUsingUnrelated)
+            invokelatest() do
+                RU = Base.Compiler.ReinferUtils
+                unreplaced(m) = RU.image_deps_unreplaced(RU.external_blob_index(m))
+                has_binding(m, name) = ccall(:jl_get_module_binding_or_nothing, Any,
+                                             (Any, Any), m, name) !== nothing
+                @test unreplaced(owner)
+                @test unreplaced(before)
+                @test unreplaced(unrelated)
+                if $cached_consumer
+                    before_ci = check_presence(Base.method_instance(before.read_value, ()), nothing)
+                    @test before_ci isa Core.CodeInstance
+                    @test RU.external_blob_index(before_ci) == RU.external_blob_index(before)
+                else
+                    @test !has_binding(owner, :later_value)
+                end
+                Core.eval(owner, :(using .DeferredUsingExporter))
+                @test !unreplaced(owner)
+                @test !unreplaced(before)
+                @test unreplaced(unrelated)
+                # These reads come out right however the images were validated: the name
+                # was undefined when the cached code was compiled, so that code looks it
+                # up at run time.
+                @test invokelatest(before.read_value) == 7
+                after = Base.require(Main, :DeferredUsingAfter)
+                @test !unreplaced(after)
+                @test invokelatest(after.read_value) == 7
+                # Replacing the binding the name now resolves to installs the scan still
+                # pending for `before` and must invalidate the code compiled for both
+                # readers. Had the scan of `after` been deferred as well, installing it
+                # here would fail its consistency check.
+                Core.eval(owner.DeferredUsingExporter, :(const later_value = 8))
+                @test invokelatest(before.read_value) == 8
+                @test invokelatest(after.read_value) == 8
+            end
+        end
+
+        finish_precompile_test!()
+        """
+    @test success(pipeline(`$(Base.julia_cmd()) -e $test_code`; stderr))
+end
+
+# Cached code for earlier-image methods must invalidate before its first call when
+# a dependency binding or a directly referenced Main binding changes. Change Main
+# first so a dependency replacement cannot install a missing Main edge for us.
+let test_code =
+    """
+    using Test
+    include("precompile_utils.jl")
+
+    precompile_test_harness("deferred backedges for earlier methods and Main") do load_path
+        write(joinpath(load_path, "DeferredBackedgesSource.jl"),
+              "module DeferredBackedgesSource
+                 const value = 1
+               end")
+        Base.compilecache(Base.PkgId("DeferredBackedgesSource"))
+        write(joinpath(load_path, "DeferredBackedgesEarlier.jl"),
+              "module DeferredBackedgesEarlier
+                 import DeferredBackedgesSource
+                 @eval read_source() = \\\$(GlobalRef(DeferredBackedgesSource, :value))
+                 @eval read_main() = \\\$(GlobalRef(Main, :deferred_backedges_main_value))
+               end")
+        Base.compilecache(Base.PkgId("DeferredBackedgesEarlier"))
+        write(joinpath(load_path, "DeferredBackedgesLater.jl"),
+              "module DeferredBackedgesLater
+                 import DeferredBackedgesEarlier
+                 precompile(DeferredBackedgesEarlier.read_source, ())
+                 precompile(DeferredBackedgesEarlier.read_main, ())
+               end")
+        Base.compilecache(Base.PkgId("DeferredBackedgesLater"))
+        @eval using DeferredBackedgesSource, DeferredBackedgesEarlier, DeferredBackedgesLater
+        invokelatest() do
+            RU = Base.Compiler.ReinferUtils
+            @test RU.image_deps_unreplaced(RU.external_blob_index(DeferredBackedgesLater))
+            source_ci = check_presence(Base.method_instance(DeferredBackedgesEarlier.read_source, ()), nothing)
+            main_ci = check_presence(Base.method_instance(DeferredBackedgesEarlier.read_main, ()), nothing)
+            @test source_ci isa Core.CodeInstance
+            @test main_ci isa Core.CodeInstance
+            for ci in (source_ci, main_ci)
+                @test RU.external_blob_index(ci) == RU.external_blob_index(DeferredBackedgesLater)
+                @test RU.external_blob_index(Base.get_ci_mi(ci).def) == RU.external_blob_index(DeferredBackedgesEarlier)
+            end
+            @test !isdefined(Main, :deferred_backedges_main_value)
+            main_world = Base.get_world_counter()
+            Core.eval(Main, :(const deferred_backedges_main_value = 7))
+            @test main_ci.max_world <= main_world
+            @test source_ci.max_world == typemax(UInt)
+            source_world = Base.get_world_counter()
+            Core.eval(DeferredBackedgesSource, :(const value = 2))
+            @test source_ci.max_world <= source_world
+            @test invokelatest(DeferredBackedgesEarlier.read_source) === 2
+            @test invokelatest(DeferredBackedgesEarlier.read_main) === 7
+        end
+    end
+
+    finish_precompile_test!()
+    """
+    @test success(pipeline(`$(Base.julia_cmd()) -e $test_code`; stderr))
+end
+
 # Test the binding-partition machinery across the precompile boundary: cached code
 # whose resolved global reads froze a binding partition must revalidate at load across
 # a flag-only (`export`) partition flip, and must be invalidated when its binding is
