@@ -125,6 +125,9 @@ Standard library changes
 
 #### Test
 
+* The new `@test_nothrow expr` macro tests that `expr` does not throw an exception, and
+  `@test_nothrow extype expr` that it does not throw an exception of type `extype` ([#18780]).
+
 #### TOML
 
 #### UUIDs

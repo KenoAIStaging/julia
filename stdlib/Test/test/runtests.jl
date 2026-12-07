@@ -116,6 +116,12 @@ end
             "@test_throws expects 2 or 3 positional arguments" => :(@test_throws ErrorException 1 2 3),
             "invalid @test_throws call: cannot set both skip and broken keywords" =>
                 :(@test_throws ErrorException f() broken=true skip=true),
+            "@test_nothrow expects 1 or 2 positional arguments" => :(@test_nothrow),
+            "@test_nothrow expects 1 or 2 positional arguments" => :(@test_nothrow ErrorException f() g()),
+            "invalid @test_nothrow call: cannot set both skip and broken keywords" =>
+                :(@test_nothrow f() broken=true skip=true),
+            "invalid @test_nothrow call: cannot set broken keyword multiple times" =>
+                :(@test_nothrow f() broken=true broken=true),
             "invalid @test_warn call: expected keyword argument, got foo" => :(@test_warn "x" f() foo),
             "Expected function call, begin/end block or for loop as argument to @testset" => :(@testset 1),
             "Malformed `let` expression is given" => :(@testset let x; end),
@@ -262,6 +268,131 @@ end
         @test length(fails) == 1
         @test fails[1] isa Test.Fail
         @test fails[1].context == "\"extra info\""
+    end
+end
+
+@testset "@test_nothrow" begin
+    @test_nothrow 1 + 1
+    @test_nothrow nothing
+    @test_nothrow (x = 1; x + 1)
+    @test_nothrow MethodError sqrt(2.0)
+    @test_nothrow Union{MethodError, DomainError} sqrt(2.0)
+    @test_nothrow 1 + 1 broken=false
+    @test_nothrow MethodError sqrt(2.0) skip=false
+    @test_nothrow 1 + 1 context="extra info"
+
+    let results = @testset NoThrowTestSet begin
+            @test_nothrow 1 + 1
+            @test_nothrow ArgumentError sqrt(4)
+        end
+        @test length(results) == 2
+        @test all(r -> r isa Test.Pass && r.test_type === :test_nothrow, results)
+        @test sprint(show, results[1]) == "Test Passed"
+    end
+
+    # the expression is evaluated exactly once
+    let n = Ref(0)
+        @test_nothrow n[] += 1
+        @test n[] == 1
+        @test_nothrow ArgumentError n[] += 1
+        @test n[] == 2
+    end
+
+    # an exception of type `extype` (`Any` in the one-argument form) fails the test
+    let fails = @testset NoThrowTestSet begin
+            # 1 - any exception
+            @test_nothrow error("boom")
+            # 2 - a thrown value that is not an `Exception`
+            @test_nothrow throw(1)
+            # 3 - `Any` is the same as the one-argument form
+            @test_nothrow Any error("boom")
+            # 4, 5 - an exception of type `extype`
+            @test_nothrow ArgumentError throw(ArgumentError("bad"))
+            @test_nothrow Union{ArgumentError, DomainError} sqrt(-1.0)
+            # 6 - with context
+            @test_nothrow sqrt(-1.0) context="extra info"
+        end
+        @test length(fails) == 6
+        @test all(f -> f isa Test.Fail && f.test_type === :test_nothrow, fails)
+
+        let fail = fails[1], str = sprint(show, fail)
+            @test fail.orig_expr == "error(\"boom\")"
+            @test fail.data == "no exception"
+            @test fail.value == "ErrorException"
+            @test occursin("boom", fail.backtrace)
+            @test occursin("Expression: error(\"boom\")", str)
+            @test occursin("Expected: no exception\n", str)
+            @test occursin("Thrown: ErrorException\n", str)
+            @test occursin("boom", str)
+            @test occursin("Stacktrace:", str)
+            @test !occursin("Context:", str)
+        end
+        @test fails[2].data == "no exception"
+        @test fails[2].value == string(Int)
+        @test fails[3].data == "no exception"
+        @test fails[4].data == "no exception of type ArgumentError"
+        @test fails[4].value == "ArgumentError"
+        @test occursin("Expected: no exception of type ArgumentError", sprint(show, fails[4]))
+        @test fails[5].data == "no exception of type Union{ArgumentError, DomainError}"
+        @test fails[5].value == "DomainError"
+        @test fails[6].context == "\"extra info\""
+        @test occursin("Context: \"extra info\"", sprint(show, fails[6]))
+    end
+
+    # in the two-argument form, an exception of another type is an error
+    let errors = @testset NoThrowTestSet begin
+            @test_nothrow MethodError error("boom")
+            @test_nothrow MethodError error("boom") context="extra info"
+            @test_nothrow Union{} error("boom")
+        end
+        @test length(errors) == 3
+        @test all(e -> e isa Test.Error && e.test_type === :test_error, errors)
+        str = sprint(show, errors[1])
+        @test occursin("Test threw exception", str)
+        @test occursin("Expression: error(\"boom\")", str)
+        @test occursin("boom", str)
+        @test errors[2].context == "\"extra info\""
+    end
+
+    # broken and skip
+    let n = Ref(0)
+        results = @testset NoThrowTestSet begin
+            @test_nothrow error("boom") broken=true
+            @test_nothrow MethodError error("boom") broken=true
+            @test_nothrow MethodError throw(MethodError(+, ())) broken=true
+            @test_nothrow 1 + 1 broken=true
+            @test_nothrow 1 + 1 broken=true context="extra info"
+            @test_nothrow (n[] += 1; error("boom")) skip=true
+            @test_nothrow MethodError (n[] += 1; error("boom")) skip=true
+        end
+        @test length(results) == 7
+        @test all(r -> r isa Test.Broken && r.test_type === :test_nothrow, results[1:3])
+        @test all(r -> r isa Test.Error && r.test_type === :test_unbroken, results[4:5])
+        @test results[5].context == "\"extra info\""
+        @test all(r -> r isa Test.Broken && r.test_type === :skipped, results[6:7])
+        @test n[] == 0
+    end
+
+    # an interrupt is not a test result
+    @test_throws InterruptException @test_nothrow throw(InterruptException())
+    @test_throws InterruptException @test_nothrow InterruptException throw(InterruptException())
+
+    # `extype` must be a type
+    @test_throws "@test_nothrow expects an exception type, got \"boom\"" @test_nothrow "boom" 1 + 1
+    @test_throws ArgumentError @test_nothrow "boom" error("boom")
+
+    # in a `@testset let`, the failure keeps the backtrace of the exception
+    let fails = @testset NoThrowTestSet begin
+            @testset let x = 1
+                @test_nothrow error("boom $x")
+            end
+        end
+        @test length(fails) == 1
+        fail = fails[1]
+        @test fail isa Test.Fail
+        @test fail.context == "x = 1"
+        @test occursin("boom 1", fail.backtrace)
+        @test occursin("Stacktrace:", sprint(show, fail))
     end
 end
 
@@ -1184,13 +1315,17 @@ end
     @testset begin
         @test 1==2
         @test_throws MethodError 1
+        @test_nothrow error("boom")
     end
     """)
     local msg = read(pipeline(ignorestatus(`$(Base.julia_cmd()) --startup-file=no --color=no $f`), stderr=devnull), String)
     @test !occursin("do_test(", msg)
+    @test !occursin("do_test_throws(", msg)
+    @test !occursin("do_test_nothrow(", msg)
     @test !occursin("include(", msg)
     @test occursin("at " * f * ":3", msg)
     @test occursin("at " * f * ":4", msg)
+    @test occursin("at " * f * ":5", msg)
     rm(f; force=true)
 end
 

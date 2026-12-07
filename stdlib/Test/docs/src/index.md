@@ -26,11 +26,12 @@ to ensure your code still works after you make changes, and can be used when dev
 of specifying the behaviors your code should have when complete. You may also want to look at the
 documentation for [adding tests to your Julia Package](https://pkgdocs.julialang.org/dev/creating-packages/#adding-tests-to-packages).
 
-Simple unit testing can be performed with the `@test` and `@test_throws` macros:
+Simple unit testing can be performed with the `@test`, `@test_throws` and `@test_nothrow` macros:
 
 ```@docs
 Test.@test
 Test.@test_throws
+Test.@test_nothrow
 ```
 
 For example, suppose we want to check our new function `foo(x)` works as expected:
@@ -91,6 +92,14 @@ to check that this occurs:
 julia> @test_throws MethodError foo(:cat)
 Test Passed
       Thrown: MethodError
+```
+
+If an expression should run without throwing an exception, and its value is not what the test
+is about, then `@test_nothrow` states this:
+
+```jldoctest testfoo
+julia> @test_nothrow foo(1:3)
+Test Passed
 ```
 
 ## Working with Test Sets
