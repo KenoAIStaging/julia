@@ -150,6 +150,7 @@ JL_DLLEXPORT void jl_init_options(void) JL_NOTSAFEPOINT
                         JL_OPTIONS_WARN_SCOPE_ON,  // ambiguous scope warning
                         0, // image-codegen
                         0, // rr-detach
+                        0, // rr-split
                         0, // strip-metadata
                         0, // strip-ir
                         0, // permalloc_pkgimg
@@ -439,6 +440,7 @@ JL_DLLEXPORT void jl_parse_opts(int *argcp, char ***argvp)
            opt_bug_report,
            opt_image_codegen,
            opt_rr_detach,
+           opt_rr_split,
            opt_strip_metadata,
            opt_strip_ir,
            opt_heap_size_hint,
@@ -516,6 +518,7 @@ JL_DLLEXPORT void jl_parse_opts(int *argcp, char ***argvp)
         { "lisp",            no_argument,       0, 1 },
         { "image-codegen",   no_argument,       0, opt_image_codegen },
         { "rr-detach",       no_argument,       0, opt_rr_detach },
+        { "rr-split",        no_argument,       0, opt_rr_split },
         { "strip-metadata",  no_argument,       0, opt_strip_metadata },
         { "strip-ir",        no_argument,       0, opt_strip_ir },
         { "permalloc-pkgimg",required_argument, 0, opt_permalloc_pkgimg },
@@ -537,6 +540,8 @@ JL_DLLEXPORT void jl_parse_opts(int *argcp, char ***argvp)
 
     int ncmds = 0;
     const char **cmds = NULL;
+    int nrr_split_args = 0;
+    int *rr_split_args = NULL;
     int codecov = JL_LOG_NONE;
     int malloclog = JL_LOG_NONE;
     int argc = *argcp;
@@ -1051,6 +1056,12 @@ restart_switch:
         case opt_rr_detach:
             jl_options.rr_detach = 1;
             break;
+        case opt_rr_split:
+            jl_options.rr_split = 1;
+            // Remember where it is, to drop it from argv below.
+            rr_split_args = (int*)realloc_s(rr_split_args, (nrr_split_args + 1) * sizeof(int));
+            rr_split_args[nrr_split_args++] = lastind;
+            break;
         case opt_strip_metadata:
             jl_options.strip_metadata = 1;
             break;
@@ -1188,6 +1199,16 @@ restart_switch:
             "WARNING: --compress-sysimage=yes is unsupported when emitting non-split .ji; disabling.\n");
         jl_options.compress_sysimage = 0;
     }
+    // --rr-split asks us to re-execute ourselves in an rr recording of our own
+    // (see jl_repl_entrypoint). Drop it from argv, so that we pass the other
+    // arguments on, but don't split again.
+    for (int i = nrr_split_args - 1; i >= 0; i--) {
+        int idx = rr_split_args[i];
+        memmove(&argv[idx], &argv[idx + 1], (*argcp - idx - 1) * sizeof(char*));
+        argv[--(*argcp)] = NULL;
+        optind--;
+    }
+    free(rr_split_args);
     int proc_args = *argcp < optind ? *argcp : optind;
     *argvp += proc_args;
     *argcp -= proc_args;

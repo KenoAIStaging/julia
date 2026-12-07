@@ -3946,12 +3946,17 @@ function create_expr_cache(pkg::PkgId, input::PkgLoadSpec, output::String, outpu
         push!(opts, "--trace-compile-timing")
     end
 
+    # When running under `rr`, `--rr-split` makes the worker record itself into
+    # an rr trace of its own, in parallel with ours, rather than into our trace,
+    # where it would only run while we (and every other worker) don't.
+    # Without `rr`, it does nothing.
     cmd = `$(julia_cmd(;cpu_target)::Cmd)
            $(flags)
            $(opts)
            --output-incremental=yes
            --startup-file=no --history-file=no --warn-overwrite=yes
            $(have_color === nothing ? "--color=auto" : have_color ? "--color=yes" : "--color=no")
+           --rr-split
            -`
     cmd = addenv(cmd, "OPENBLAS_NUM_THREADS" => 1, "JULIA_NUM_THREADS" => 1,
                  # don't let the worker outlive us if we get killed

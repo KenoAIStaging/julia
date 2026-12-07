@@ -1087,13 +1087,24 @@ static void lock_low32(void) JL_NOTSAFEPOINT
 }
 
 #ifdef _OS_LINUX_
-static void rr_detach_teleport(void) JL_NOTSAFEPOINT {
 #define RR_CALL_BASE 1000
 #define SYS_rrcall_detach_teleport (RR_CALL_BASE + 9)
+#define SYS_rrcall_split_exec (RR_CALL_BASE + 14)
+
+static void rr_detach_teleport(void) JL_NOTSAFEPOINT {
     int err = syscall(SYS_rrcall_detach_teleport, 0, 0, 0, 0, 0, 0);
     if (err < 0 || jl_running_under_rr(1)) {
         jl_error("Failed to detach from rr session");
     }
+}
+
+// Like execv("/proc/self/exe", argv), except that rr records the new process
+// image in a trace of its own, which it records in parallel with the current
+// one. This only returns if that failed (e.g. because this rr is too old to
+// support it), in which case we simply stay in the current recording.
+static void rr_split_exec(char **argv) JL_NOTSAFEPOINT {
+    extern char **environ;
+    syscall(SYS_rrcall_split_exec, "/proc/self/exe", argv, environ, 0, 0, 0);
 }
 #endif
 
@@ -1116,8 +1127,9 @@ static void exit_with_parent(void) JL_NOTSAFEPOINT
     // don't pass the request on to our own children
     uv_os_unsetenv("JULIA_EXIT_WITH_PARENT_PID");
 #ifndef _OS_WINDOWS_
-    // detaching from rr re-executes us under another parent
-    if (!valid || (jl_options.rr_detach && jl_running_under_rr(0)))
+    // detaching from rr, or splitting off into an rr recording of our own,
+    // re-executes us under another parent
+    if (!valid || ((jl_options.rr_detach || jl_options.rr_split) && jl_running_under_rr(0)))
         return;
     jl_exit_with_parent((pid_t)parent);
     // the parent may have exited before we started watching it
@@ -1170,6 +1182,16 @@ JL_DLLEXPORT int jl_repl_entrypoint(int argc, char *argv[]) JL_CANSAFEPOINT_ENTE
         execv("/proc/self/exe", argv);
 #endif
         jl_error("Failed to self-execute");
+    }
+
+    // The parent process requested that rr record us in a trace of our own,
+    // so that we don't share the parent's recording, where only one process
+    // at a time can run. jl_parse_opts removed --rr-split from argv, so the
+    // re-executed process doesn't split again.
+    if (jl_options.rr_split && jl_running_under_rr(0)) {
+#ifdef _OS_LINUX_
+        rr_split_exec(argv);
+#endif
     }
 
     JL_IMAGE_SEARCH rel = jl_options.image_file_specified ? JL_IMAGE_CWD : JL_IMAGE_JULIA_HOME;

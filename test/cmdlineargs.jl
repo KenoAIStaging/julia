@@ -1981,6 +1981,22 @@ end
     end
 end
 
+@testset "--rr-split" begin
+    # Under rr, --rr-split re-executes julia in an rr recording of its own
+    # (without --rr-split); otherwise it does nothing. Either way, the program
+    # (and its arguments) run as usual, here reading the program from stdin,
+    # like precompile workers do.
+    cmd = `$(Base.julia_cmd()) --startup-file=no --rr-split - --rr-split foo`
+    io = IOBuffer()
+    open(cmd, io; write=true) do proc
+        write(proc, "foreach(println, ARGS)")
+    end
+    @test readlines(seekstart(io)) == ["--rr-split", "foo"]
+    if ccall(:jl_running_under_rr, Cint, (Cint,), 0) == 0
+        @test readchomp(`$(Base.julia_cmd()) --startup-file=no --rr-split -e 'print(Base.JLOptions().rr_split)'`) == "1"
+    end
+end
+
 # FIXME: Issue #57103: MMTK currently does not use --heap-size-hint since it only
 # supports setting up a hard limit unlike the Stock GC
 # which takes it as a soft limit. For now, we skip the tests below for MMTk
