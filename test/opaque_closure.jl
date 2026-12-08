@@ -509,3 +509,15 @@ end
     @test_throws ErrorException Base.Experimental.generate_opaque_closure(
         Tuple{Int}, Union{}, Vector{tv}, ci, 1, false; isinferred=false, do_compile=true)
 end
+
+# compiled code must reject free typevars like the runtime does, even when the
+# upper bound matches the inferred return type
+const oc_free_tv = TypeVar(:T)
+@eval oc_free_tv_lb() = $(Expr(:opaque_closure, Tuple{}, Vector{oc_free_tv}, Vector, true,
+    :(() -> Base.inferencebarrier(Int[])::Vector)))
+@eval oc_free_tv_argt() = $(Expr(:opaque_closure, Tuple{Vector{oc_free_tv}}, Union{}, Int, true,
+    :(x -> 1)))
+@testset "free typevars are rejected in compiled code" begin
+    @test_throws "return type may not contain free typevars" oc_free_tv_lb()
+    @test_throws "argument tuple may not contain free typevars" oc_free_tv_argt()
+end
