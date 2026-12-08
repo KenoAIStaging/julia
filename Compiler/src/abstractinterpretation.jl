@@ -3623,7 +3623,14 @@ function abstract_eval_splatnew(interp::AbstractInterpreter, e::Expr, sstate::St
     else
         rt = refine_partial_type(rt)
     end
-    consistent = !ismutabletype(rt) ? ALWAYS_TRUE : CONSISTENT_IF_NOTRETURNED
+    if isa(ut, DataType) && !isabstracttype(ut)
+        # mutable allocation isn't `:consistent`, but we still have a chance that
+        # return type information later refines the `:consistent`-cy of the method
+        consistent = ismutabletype(ut) ? CONSISTENT_IF_NOTRETURNED : ALWAYS_TRUE
+    else
+        # the allocated type isn't known precisely, so it may be mutable
+        consistent = ALWAYS_FALSE
+    end
     effects = Effects(EFFECTS_TOTAL; consistent, nothrow)
     return RTEffects(rt, Any, effects)
 end

@@ -1013,6 +1013,21 @@ let S = (NewTypeEqRep{T} where Int<:T<:Int)
     @test !Compiler.is_nothrow(Base.infer_effects(apply_union_typeeq_rep, (Type{NewTypeEqRep{Int}}, Int); optimize=true))
 end
 
+# Test that :splatnew of an imprecisely known type is not `:consistent`, since the allocated
+# type may be mutable
+mutable struct SplatNewMutA; x::Int; end
+mutable struct SplatNewMutB; x::Int; end
+struct SplatNewImm; x::Int; end
+@eval Base.@nospecializeinfer splatnew_datatype(@nospecialize(T::DataType), args::Tuple) =
+    $(Expr(:splatnew, :T, :args))
+@eval splatnew_mutunion(b::Bool, args::Tuple) = $(Expr(:splatnew, :(b ? SplatNewMutA : SplatNewMutB), :args))
+@eval splatnew_imm(args::Tuple) = $(Expr(:splatnew, :SplatNewImm, :args))
+splatnew_mutunion_egal() = splatnew_mutunion(true, (1,)) === splatnew_mutunion(true, (1,))
+@test !Compiler.is_consistent(Base.infer_effects(splatnew_datatype, (DataType, Tuple{Int})))
+@test !Compiler.is_consistent(Base.infer_effects(splatnew_mutunion, (Bool, Tuple{Int})))
+@test Compiler.is_consistent(Base.infer_effects(splatnew_imm, (Tuple{Int},)))
+@test !splatnew_mutunion_egal()
+
 @test Compiler.is_foldable_nothrow(Base.infer_effects(typejoin, ()))
 
 # nothrow-ness of subtyping operations
