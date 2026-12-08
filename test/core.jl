@@ -8995,6 +8995,13 @@ let widen_diagonal(x::UnionAll) = Base.rewrap_unionall(Base.widen_diagonal(Base.
     @test Union{Tuple{T}, Tuple{T,Int}} where {T} === widen_diagonal(Union{Tuple{T}, Tuple{T,Int}} where {T})
     @test Tuple === widen_diagonal(Union{Tuple{Vararg{S}}, Tuple{Vararg{T}}} where {S, T})
     @test Tuple{Vararg{Val{<:Set}}} == widen_diagonal(Tuple{Vararg{T}} where T<:Val{<:Set})
+    # a var bounded by `Union{}` may stand for another such var, so it is not widened to `Union{}`
+    @test (Tuple{Vararg{Tuple{S}}} where S<:Union{}) <: widen_diagonal(Tuple{Vararg{Tuple{T}}} where T<:Union{})
+    @test (Tuple{Vararg{S}} where S<:Union{}) <: widen_diagonal(Tuple{Vararg{T}} where T<:Union{})
+    @test (Tuple{Vector{S2},S1,Vararg{S1}} where {S1<:Union{}, S2<:S1}) <:
+          widen_diagonal(Tuple{Vector{T2},T1,Vararg{T1}} where {T1<:Union{}, T2<:T1})
+    # a var substituted under a `Vararg` must not become diagonal
+    @test Tuple{Vararg{Tuple{Integer}}} <: widen_diagonal(Tuple{Vararg{Tuple{T2}}} where {T1, T2<:T1})
 end
 
 # Test try/catch/else ordering

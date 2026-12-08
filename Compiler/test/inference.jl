@@ -7683,6 +7683,24 @@ let x = 1, _Any = Any
     @test foo27031() == "OK"
 end
 
+# unwrapping a `Type` whose diagonal var has upper bound `Union{}` must neither throw nor
+# widen that var to `Union{}`
+struct DiagBottomHolder
+    t1::Type{Tuple{Vararg{Tuple{T}}}} where T<:Union{}
+    t2::Type{Tuple{Vararg{T}}} where T<:Union{}
+end
+isa_diag_bottom(h::DiagBottomHolder, @nospecialize(x)) = x isa h.t1
+subtype_diag_bottom(h::DiagBottomHolder) = h.t2 <: Tuple{}
+@test Base.return_types(isa_diag_bottom, (DiagBottomHolder, Any)) == Any[Bool]
+let h = DiagBottomHolder(Tuple{Vararg{Tuple{S}}} where S<:Union{}, Tuple{Vararg{S}} where S<:Union{})
+    @test subtype_diag_bottom(h) === false
+end
+
+# a `Type` whose diagonal var is widened to its upper bound has no exact instance type
+issub_diag_widened(@nospecialize(t::Type{Tuple{Vararg{T}}} where T<:Integer)) = t <: Tuple{Vararg{Int}}
+@test !fully_eliminated(issub_diag_widened, (Type{Tuple{Vararg{T}}} where T<:Integer,))
+@test issub_diag_widened(Tuple{Vararg{Int}})
+
 # Issue #51927
 let apply_type_tfunc = Compiler.apply_type_tfunc
     𝕃 = Compiler.fallback_lattice

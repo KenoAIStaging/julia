@@ -6968,11 +6968,12 @@ static void check_diagonal(jl_value_t *t, jl_varbinding_t *troot, jl_param_pos_t
 static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, int widen2ub) JL_CANSAFEPOINT
 {
     if (jl_is_typevar(type)) {
-        int concretekind = widen2ub > 1 ? 0 : 1;
         jl_varbinding_t *v = troot;
         for (; v != NULL; v = v->prev) {
+            // in the bound of a var widened under a `Vararg` (`widen2ub > 1`), also widen the vars
+            // that occur once or not at all, since they would become diagonal under the `Vararg`
             if (v->occurs_inv == 0 &&
-                cov_count(v) > concretekind &&
+                (widen2ub > 1 || cov_count(v) > 1) &&
                 v->var == (jl_tvar_t *)type)
                 break;
         }
@@ -6980,6 +6981,11 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
             if (widen2ub) {
                 jl_value_t *ub = ((jl_tvar_t *)type)->ub;
                 type = insert_nondiagonal(ub, troot, 2);
+                // `Union{}` is not a valid widening: it would build `Tuple{Union{}}` or drop the
+                // `Vararg`, and the var may stand for a var of the instance bounded by `Union{}`,
+                // which subtyping does not treat as `Union{}`
+                if (type == jl_bottom_type)
+                    type = (jl_value_t*)jl_any_type;
             }
             else {
                 // we must replace each covariant occurrence of newvar with a different newvar2<:newvar (diagonal rule)
