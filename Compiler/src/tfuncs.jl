@@ -2537,6 +2537,12 @@ end
 
 @nospecs function opaque_closure_tfunc(𝕃::AbstractLattice, arg, lb, ub, source, env::Vector{Any}, mi::MethodInstance)
     argt, argt_exact = instanceof_tfunc(arg)
+    # the runtime throws unless the argument type is a tuple type without free type
+    # variables, so an inexact upper bound on it can be intersected with `Tuple`
+    argt_exact || (argt = typeintersect(argt, Tuple))
+    if argt === Bottom || (argt_exact && (has_free_typevars(argt) || !(argt <: Tuple)))
+        return Bottom
+    end
     lbt, lb_exact = instanceof_tfunc(lb)
     if !lb_exact
         lbt = Union{}

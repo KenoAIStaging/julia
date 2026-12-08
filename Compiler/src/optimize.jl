@@ -485,9 +485,11 @@ function stmt_effect_flags(𝕃ₒ::AbstractLattice, @nospecialize(stmt), @nospe
         elseif head === :new_opaque_closure
             length(args) < 4 && return (false, false, false)
             typ = argextype(args[1], src)
-            typ, isexact = instanceof_tfunc(typ, true)
-            isexact || return (false, false, false)
-            ⊑(𝕃ₒ, typ, Tuple) || return (false, false, false)
+            typ, isexact, _, istype = instanceof_tfunc(typ, true)
+            (isexact && istype) || return (false, false, false)
+            # the runtime requires a tuple `DataType` without free type variables
+            (isa(typ, DataType) && typ.name === Tuple.name) || return (false, false, false)
+            has_free_typevars(typ) && return (false, false, false)
             rt_lb = argextype(args[2], src)
             rt_ub = argextype(args[3], src)
             source = argextype(args[5], src)

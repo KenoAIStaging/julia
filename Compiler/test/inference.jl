@@ -7983,6 +7983,28 @@ oc_exct_2() = Base.Experimental.@opaque Tuple{Number}->Number (x) -> '1'
     oc_exct_2()(x)
 end == TypeError
 
+# creating an opaque closure throws unless its argument type is a tuple type without free
+# type variables: inference should neither crash nor remove the throwing statement
+struct OCInvalidArgtBox{T}; x::T; end
+struct OCInvalidArgtHolder{T}; t::Type{T}; end
+let TV = TypeVar(:T)
+    @eval oc_invalid_argt_1() = $(Expr(:opaque_closure, OCInvalidArgtBox{Union{}}, Any, Any, true, :((x...)->1)))
+    @eval oc_invalid_argt_2() = $(Expr(:opaque_closure, Tuple{TV}, Any, Any, true, :((x...)->1)))
+end
+@eval oc_invalid_argt_3(h::OCInvalidArgtHolder) = $(Expr(:opaque_closure, :(h.t), Any, Any, true, :((x...)->1)))
+@eval oc_invalid_argt_4() = ($(Expr(:opaque_closure, Union{}, Any, Any, true, :((x...)->1))); nothing)
+@eval oc_invalid_argt_5() = ($(Expr(:opaque_closure, Tuple{T} where T, Any, Any, true, :((x...)->1))); nothing)
+@eval oc_invalid_argt_6(a) = $(Expr(:opaque_closure, :a, Any, Any, true, :((x...)->1)))
+@eval oc_invalid_argt_7(c::Bool) = ($(Expr(:opaque_closure, :(c ? Tuple{Int} : nothing), Any, Any, true, :((x...)->1))); nothing)
+@test Base.infer_return_type(oc_invalid_argt_1, ()) === Union{}
+@test Base.infer_return_type(oc_invalid_argt_2, ()) === Union{}
+@test Base.infer_return_type(oc_invalid_argt_3, (OCInvalidArgtHolder{OCInvalidArgtBox{Union{}}},)) === Union{}
+@test Base.infer_return_type(oc_invalid_argt_4, ()) === Union{}
+@test !Compiler.is_nothrow(Base.infer_effects(oc_invalid_argt_4, ()))
+@test any(@nospecialize(x) -> isexpr(x, :new_opaque_closure), get_code(oc_invalid_argt_5, ()))
+@test Base.infer_return_type(oc_invalid_argt_6, (Type{<:OCInvalidArgtBox{Union{}}},)) === Union{}
+@test any(@nospecialize(x) -> isexpr(x, :new_opaque_closure), get_code(oc_invalid_argt_7, (Bool,)))
+
 # nothrow modeling for `invoke` calls
 f_invoke_nothrow(::Number) = :number
 f_invoke_nothrow(::Int) = :int
