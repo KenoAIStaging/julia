@@ -660,6 +660,25 @@ jl_module_t *jl_new_module_(jl_sym_t *name, jl_module_t *parent, uint32_t editio
 }
 
 
+// Policy check (like method overwriting during precompilation, see gf.c): refuse to
+// redefine a binding that holds the module it defined, e.g. by a second `module`
+// expression of the same name, which is most likely a duplicate `include`. This does not
+// apply to explicit binding changes such as `Base.delete_binding`.
+static void check_precompile_module_redefinition(jl_binding_t *b, jl_binding_partition_t *bpart) JL_CANSAFEPOINT
+{
+    if (!(jl_options.incremental && jl_generating_output()))
+        return;
+    jl_module_t *m = b->globalref->mod;
+    jl_sym_t *var = b->globalref->name;
+    jl_module_t *child = (jl_module_t*)bpart->restriction;
+    if (!child || !jl_is_module(child) || child == m || child->parent != m || child->name != var)
+        return;
+    jl_printf(JL_STDERR, "ERROR: Redefining module `%s.%s` is not permitted during Module precompilation "
+              "(check for duplicate calls to `include`). Use `__precompile__(false)` to opt-out of precompilation.\n",
+              jl_symbol_name(m->name), jl_symbol_name(var));
+    jl_throw(jl_precompilable_error);
+}
+
 // Precondition: world_counter_lock is held
 JL_DLLEXPORT jl_binding_partition_t *jl_declare_constant_val3(
     jl_binding_t *b, jl_module_t *mod, jl_sym_t *var, jl_value_t *val,
@@ -685,6 +704,7 @@ JL_DLLEXPORT jl_binding_partition_t *jl_declare_constant_val3(
                 new_bpart = bpart;
                 break;
             }
+            check_precompile_module_redefinition(b, bpart);
         } else if (jl_bkind_is_some_explicit_import(kind)) {
             jl_errorf("cannot declare %s.%s constant; it was already declared as an import",
                       jl_symbol_name(mod->name), jl_symbol_name(var));

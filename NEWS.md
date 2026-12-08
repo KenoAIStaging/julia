@@ -13,6 +13,9 @@ Language changes
   no longer found as `Project.toml`, and a file `mylongpackage.jl` no longer as the entry point of
   `MyLongPackage`. Shorter names were already checked this way, as are all names on macOS.
 * `Slices` exposes `dataids` of its parent array to properly identify aliasing in broadcasting ([#49182]).
+* Redefining a module during incremental precompilation, e.g. by defining a submodule twice, is an
+  error again, as it was before Julia 1.12. As with method overwriting, the package is then not
+  precompiled ([#65562]).
 * The classification of operators that printing uses (`Base.isoperator`, `Base.operator_precedence`
   etc.) comes from JuliaSyntax, and `Base.operator_precedence` returns its precedence levels, which
   are those of before for all operators except `.`, whose precedence is now `18` rather than `17`.

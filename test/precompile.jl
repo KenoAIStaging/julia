@@ -3185,6 +3185,72 @@ precompile_test_harness("BindingReplaceDisallow") do load_path
     end
 end
 
+# Like method overwriting, redefining a module is not permitted during precompilation
+# (#65562), but explicitly deleting its binding first is
+precompile_test_harness("ModuleRedefineDisallow") do load_path
+    write(joinpath(load_path, "ModuleRedefineDisallow.jl"),
+        """
+        module ModuleRedefineDisallow
+            module Sub
+                f() = sin
+            end
+            const redefined = try
+                Core.eval(@__MODULE__, :(module Sub end))
+            catch ex
+                ex isa Core.PrecompilableError || rethrow()
+                ex
+            end
+            const replaced = try
+                Core.eval(@__MODULE__, :(const Sub = 1))
+            catch ex
+                ex isa Core.PrecompilableError || rethrow()
+                ex
+            end
+            # Changes that keep the module bound to its name are fine
+            export Sub
+            const Alias = Sub
+            # Deleting the binding explicitly allows defining the name again
+            module Del
+                const x = 1
+            end
+            const OldDel = Del
+            Base.delete_binding(@__MODULE__, :Del)
+            module Del
+                const x = 2
+            end
+        end
+        """)
+    err = IOBuffer()
+    Base.compilecache(Base.PkgId("ModuleRedefineDisallow"), err)
+    @test count("ERROR: Redefining module `ModuleRedefineDisallow.Sub` is not permitted", String(take!(err))) == 2
+    @eval using ModuleRedefineDisallow
+    invokelatest() do
+        M = ModuleRedefineDisallow
+        @test M.redefined isa Core.PrecompilableError
+        @test M.replaced isa Core.PrecompilableError
+        @test M.Sub isa Module && parentmodule(M.Sub) === M
+        @test M.Sub.f() === sin
+        @test M.Alias === M.Sub
+        @test Base.isexported(M, :Sub)
+        @test M.OldDel.x == 1
+        @test M.Del.x == 2
+    end
+
+    # Uncaught, the package is not precompiled, as with `__precompile__(false)`
+    write(joinpath(load_path, "ModuleRedefineUncaught.jl"),
+        """
+        module ModuleRedefineUncaught
+            module Sub
+                g() = sin
+            end
+            module Sub
+            end
+        end
+        """)
+    @test Base.compilecache(Base.PkgId("ModuleRedefineUncaught"), err) isa Base.PrecompilableError
+    @test occursin("ERROR: Redefining module `ModuleRedefineUncaught.Sub` is not permitted", String(take!(err)))
+end
+
 precompile_test_harness("MainImportDisallow") do load_path
     write(joinpath(load_path, "MainImportDisallow.jl"),
         """
