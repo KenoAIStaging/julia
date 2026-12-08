@@ -9231,4 +9231,50 @@ apply_empty_vararg_callee(xs...) = length(xs)
 apply_empty_vararg(t) = apply_empty_vararg_callee((t...)...)
 @test Base.infer_return_type(apply_empty_vararg, (Tuple{Vararg{Tuple{}}},)) == Int
 
+# `Core.apply_type(Tuple, ...)` returns a tuple `DataType`, so `invoke`, `Core._hasmethod` and
+# `:new_opaque_closure` may rely on the form of a signature built by it, even from a parameter
+# that is only known up to type equality and may thus be a `Union` or `UnionAll` rep (#61323)
+struct TupleDefHolder{T}
+    t::Type{T}
+end
+tuple_def_target(x) = 1
+tuple_def_target(x::Ref{Int}) = 3
+tuple_def_target(x::Base.RefValue{Int}) = 5
+invoke_tuple_def(h::TupleDefHolder, x) = invoke(tuple_def_target, Tuple{h.t}, x)
+hasmethod_tuple_def(h::TupleDefHolder) = Core._hasmethod(Tuple{typeof(tuple_def_target), h.t})
+hasmethod2_tuple_def(h::TupleDefHolder) = Core._hasmethod(tuple_def_target, Tuple{h.t})
+oc_tuple_def(h::TupleDefHolder) = (Base.Experimental.@opaque Tuple{h.t}->Any (y) -> y; nothing)
+# but the closure must still match the arity of its method and have closed return type bounds
+oc_vararg_tuple_def(h::TupleDefHolder) = (Base.Experimental.@opaque Tuple{Vararg{h.t}}->Any (y) -> y; nothing)
+oc_vararg_const_def() = (Base.Experimental.@opaque Tuple{Vararg{Int}}->Any (y) -> y; nothing)
+oc_rt_tuple_def(h::TupleDefHolder, tv) = (Base.Experimental.@opaque Tuple{h.t}->Vector{tv} (y) -> y; nothing)
+# and `Core.apply_type(Union, T)` returns `T` itself
+invoke_union_def(h::TupleDefHolder, x::Float64) = invoke(sin, Core.apply_type(Union, h.t), x)
+@testset "signatures built by `Core.apply_type(Tuple, ...)`" begin
+    # `== Ref{Int}`, and its tuple type is not `=== Tuple{Ref{Int}}`
+    rep = Ref{T} where Int<:T<:(Union{A, B} where {A<:Int, B<:Int})
+    h = TupleDefHolder{Ref{Int}}(Base.inferencebarrier(rep))
+    let src = code_typed1(invoke_tuple_def, (TupleDefHolder{Ref{Int}}, Base.RefValue{Int}))
+        @test !any(iscall((src, invoke)), src.code)
+    end
+    @test invoke_tuple_def(h, Ref(1)) === 3
+    for f in (hasmethod_tuple_def, hasmethod2_tuple_def)
+        @test Compiler.is_foldable(Base.infer_effects(f, (TupleDefHolder{Ref{Int}},)))
+        @test f(h) === true
+    end
+    @test !any(x -> isexpr(x, :new_opaque_closure), get_code(oc_tuple_def, (TupleDefHolder{Int},)))
+    hint = TupleDefHolder{Int}(Int)
+    for (f, args, tt) in Any[(oc_vararg_tuple_def, (hint,), (TupleDefHolder{Int},)),
+                             (oc_vararg_const_def, (), ()),
+                             (oc_rt_tuple_def, (hint, TypeVar(:T)), (TupleDefHolder{Int}, Any))]
+        @test any(x -> isexpr(x, :new_opaque_closure), get_code(f, tt))
+        @test_throws ErrorException f(map(Base.inferencebarrier, args)...)
+    end
+    sigrep = Union{Tuple{U}, Tuple{V}} where {U<:Float64, V<:Float64}
+    let src = code_typed1(invoke_union_def, (TupleDefHolder{Tuple{Float64}}, Float64))
+        @test any(iscall((src, invoke)), src.code)
+    end
+    @test_throws TypeError invoke_union_def(TupleDefHolder{Tuple{Float64}}(sigrep), 1.0)
+end
+
 end # module inference

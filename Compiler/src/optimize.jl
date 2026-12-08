@@ -386,6 +386,29 @@ function apply_type_unionall_def(@nospecialize(Targ), src::Union{IRCode,Incremen
     return stmt::Expr, body, tvars
 end
 
+# Whether `x` is defined by a `Core.apply_type` call with the constant head `Tuple`, which returns
+# a tuple `DataType` (or throws), even though the type of its result may be a `Type{T}` that a
+# `UnionAll` or `Union` rep that is only `==` to `T` also has (#61323).
+function is_tuple_apply_type_def(@nospecialize(x), src::Union{IRCode,IncrementalCompact})
+    isa(x, SSAValue) || return false
+    stmt = src[x][:stmt]
+    is_known_call(stmt, Core.apply_type, src) || return false
+    length(stmt.args) ≥ 2 || return false
+    tc = argextype(stmt.args[2], src)
+    return isa(tc, Const) && tc.val === Tuple
+end
+
+# Whether the tuple type `argt` matches the arity of the opaque closure method `source`,
+# as `new_opaque_closure` requires (see `jl_is_valid_oc_argtype`).
+function is_valid_oc_argtype(argt::DataType, source::Method)
+    nparams = length(argt.parameters)
+    isva = isvatuple(argt)
+    if !source.isva
+        (isva || nparams + 1 > source.nargs) && return false
+    end
+    return nparams + 1 - isva ≥ source.nargs - source.isva
+end
+
 function new_expr_effect_flags(𝕃ₒ::AbstractLattice, args::Vector{Any}, src::Union{IRCode,IncrementalCompact}, pattern_match=nothing)
     Targ = args[1]
     atyp = argextype(Targ, src)
@@ -491,17 +514,22 @@ function stmt_effect_flags(𝕃ₒ::AbstractLattice, @nospecialize(stmt), @nospe
             typ = argextype(args[1], src)
             # the runtime throws unless the value is a tuple `DataType` without free type variables:
             # this is about the type object itself, not its instances, and a `Type{T}`-typed value
-            # is not enough, since it may be a `UnionAll` rep that is only `==` to `T` (#61323)
-            widenconst(typ) <: DataType || return (false, false, false)
+            # is not enough, since it may be a `UnionAll` rep that is only `==` to `T` (#61323),
+            # unless it is the result of `Core.apply_type(Tuple, ...)`
+            (widenconst(typ) <: DataType || is_tuple_apply_type_def(args[1], src)) ||
+                return (false, false, false)
             typ = known_exact_type(instanceof_tfunc(typ))
             typ === nothing && return (false, false, false)
             (⊑(𝕃ₒ, typ, Tuple) && !has_free_typevars(typ)) || return (false, false, false)
-            rt_lb = argextype(args[2], src)
-            rt_ub = argextype(args[3], src)
-            source = argextype(args[5], src)
-            if !(⊑(𝕃ₒ, rt_lb, Type) && ⊑(𝕃ₒ, rt_ub, Type) && ⊑(𝕃ₒ, source, Method))
-                return (false, false, false)
+            # it also throws unless the return type bounds are types without free type variables
+            for i = 2:3
+                rt = known_exact_type(instanceof_tfunc(argextype(args[i], src)))
+                (rt !== nothing && !has_free_typevars(rt)) || return (false, false, false)
             end
+            # and unless the argument types match the arity of the method
+            source = argextype(args[5], src)
+            (isa(source, Const) && isa(source.val, Method)) || return (false, false, false)
+            (isa(typ, DataType) && is_valid_oc_argtype(typ, source.val)) || return (false, false, false)
             return (false, true, true)
         elseif head === :inbounds
             return (true, true, true)

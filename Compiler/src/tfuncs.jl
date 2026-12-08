@@ -4086,7 +4086,7 @@ end
 add_tfunc(applicable, 1, INT_INF, @nospecs((𝕃::AbstractLattice, f, args...)->Bool), 40)
 
 # a simplified model of abstract_invoke for Core._hasmethod
-function _hasmethod_tfunc(interp::AbstractInterpreter, argtypes::Vector{Any}, sv::AbsIntState)
+function _hasmethod_tfunc(interp::AbstractInterpreter, (; fargs, argtypes)::ArgInfo, si::StmtInfo, sv::AbsIntState)
     if length(argtypes) == 3 && !isvarargtype(argtypes[3])
         ft′ = argtype_by_index(argtypes, 2)
         ft = widenconst(ft′)
@@ -4108,10 +4108,11 @@ function _hasmethod_tfunc(interp::AbstractInterpreter, argtypes::Vector{Any}, sv
     # throw, but `Core._hasmethod(tt)` return `false`. The same holds for a value that does not have
     # the form of `types` checked below, which is known only if it is that object or a `DataType`:
     # e.g. a value of type `Type{Tuple{Int}}` may be a `Union` or `UnionAll` rep that is only `==`
-    # to `Tuple{Int}` (#61323).
+    # to `Tuple{Int}` (#61323), unless it is the result of `Core.apply_type(Tuple, ...)`.
     types = known_exact_type(typeinfo)
     types === nothing && return CallMeta(Bool, Any, Effects(), NoCallInfo())
-    (isa(typeargt, Const) || widenconst(typeargt) <: DataType) || return CallMeta(Bool, Any, Effects(), NoCallInfo())
+    (isa(typeargt, Const) || widenconst(typeargt) <: DataType ||
+     is_tuple_apply_type_arg(interp, fargs, typeidx, si, sv)) || return CallMeta(Bool, Any, Effects(), NoCallInfo())
     unwrapped = unwrap_unionall(types)
     if !(unwrapped isa DataType && unwrapped.name === Tuple.name)
         # `Core._hasmethod(tt)` returns `false`, and `Core._hasmethod(f, t)` throws, except for

@@ -2541,6 +2541,31 @@ function invoke_ci_argtypes_valid(@nospecialize(argtype), ci::CodeInstance)
     return !isa(defdef, Method) || argtype <: defdef.sig
 end
 
+# Whether the `i`-th argument of the call being inferred is defined by a `Core.apply_type` call
+# with the constant head `Tuple`, which returns a tuple `DataType` (or throws), even though the
+# type of its result may be a `Type{T}` that a `UnionAll` or `Union` rep that is only `==` to `T`
+# also has (#61323), e.g. when a parameter is only known up to type equality.
+function is_tuple_apply_type_arg(interp::AbstractInterpreter, fargs::Union{Nothing,Vector{Any}},
+                                 i::Int, si::StmtInfo, sv::AbsIntState)
+    (fargs === nothing || i > length(fargs)) && return false
+    x = fargs[i]
+    isa(x, SSAValue) || return false
+    sv isa IRInterpretationState && return is_tuple_apply_type_def(x, sv.ir)
+    sv isa InferenceState || return false
+    stmt = sv.src.code[x.id]
+    (isexpr(stmt, :call) && length(stmt.args) ≥ 2) || return false
+    # The defining statement dominates this one, so its callee and head evaluate to the same
+    # values here, except for local variables, which may have been reassigned since, and for
+    # globals after a `:latestworld` between the two, which evaluate to `Any` here.
+    sstate = StatementState(nothing, si.saw_latestworld)
+    for (arg, val) in ((stmt.args[1], Core.apply_type), (stmt.args[2], Tuple))
+        isa(arg, Union{Expr,SlotNumber,Argument}) && return false
+        t = abstract_eval_special_value(interp, arg, sstate, sv).rt
+        (isa(t, Const) && t.val === val) || return false
+    end
+    return true
+end
+
 function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
     argtypes = arginfo.argtypes
     ft′ = argtype_by_index(argtypes, 2)
@@ -2598,10 +2623,13 @@ function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::Stmt
         # The signature is only exact conditional on `types` being a type at all, and the value has
         # the form of `candidates.upper` checked below only if it is known to be that object or a
         # `DataType`: e.g. a value of type `Type{Tuple{Int}}` may be a `Union` or `UnionAll` rep
-        # that is only `==` to `Tuple{Int}` (#61323). Otherwise `invoke` may throw a `TypeError`,
-        # which the `fully_covers` of the match accounts for below.
+        # that is only `==` to `Tuple{Int}` (#61323), unless it is the result of
+        # `Core.apply_type(Tuple, ...)`. Otherwise `invoke` may throw a `TypeError`, which the
+        # `fully_covers` of the match accounts for below.
         typesarg = types
-        types_may_be_invalid = typeinfo.may_be_nontype || !(isa(typesarg, Const) || widenconst(typesarg) <: DataType)
+        types_may_be_invalid = typeinfo.may_be_nontype ||
+            !(isa(typesarg, Const) || widenconst(typesarg) <: DataType ||
+              is_tuple_apply_type_arg(interp, arginfo.fargs, 3, si, sv))
         # the raw signature type (`Union{}` and `Type{1}` are not tuple types and throw below)
         types = candidates.upper
         unwrapped = unwrap_unionall(types)
@@ -3181,7 +3209,7 @@ function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
         end
     elseif f === Core._hasmethod
         return Future{CallMeta}(call, interp, sv) do call, interp, sv
-            return _hasmethod_tfunc(interp, argtypes, sv)
+            return _hasmethod_tfunc(interp, arginfo, si, sv)
         end
     end
     return call
