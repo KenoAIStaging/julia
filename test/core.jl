@@ -8995,6 +8995,29 @@ let widen_diagonal(x::UnionAll) = Base.rewrap_unionall(Base.widen_diagonal(Base.
     @test Union{Tuple{T}, Tuple{T,Int}} where {T} === widen_diagonal(Union{Tuple{T}, Tuple{T,Int}} where {T})
     @test Tuple === widen_diagonal(Union{Tuple{Vararg{S}}, Tuple{Vararg{T}}} where {S, T})
     @test Tuple{Vararg{Val{<:Set}}} == widen_diagonal(Tuple{Vararg{T}} where T<:Val{<:Set})
+    # a var bounded by `Union{}` may stand for another such var, so it is not widened to `Union{}`
+    @test (Tuple{Vararg{Tuple{S}}} where S<:Union{}) <: widen_diagonal(Tuple{Vararg{Tuple{T}}} where T<:Union{})
+    @test (Tuple{Vararg{S}} where S<:Union{}) <: widen_diagonal(Tuple{Vararg{T}} where T<:Union{})
+    @test (Tuple{Vector{S2},S1,Vararg{S1}} where {S1<:Union{}, S2<:S1}) <:
+          widen_diagonal(Tuple{Vector{T2},T1,Vararg{T1}} where {T1<:Union{}, T2<:T1})
+    # a var substituted under a `Vararg` must not become diagonal
+    @test Tuple{Vararg{Tuple{Integer}}} <: widen_diagonal(Tuple{Vararg{Tuple{T2}}} where {T1, T2<:T1})
+    # nor be widened inside `Type{...}`, which is invariant
+    @test Tuple{Int,Int,Vararg{Type{Int}}} <: widen_diagonal(Tuple{T1,T1,Vararg{T2}} where {T1, T2<:Type{T1}})
+    @test Tuple{Int,Int,Vararg{Type{Int}}} <: widen_diagonal(Tuple{T1,T1,Vararg{T3}} where {T1, T2<:Type{T1}, T3<:T2})
+    @test (Tuple{S1,S1,Vararg{Type{Union{}}}} where S1<:Union{}) <:
+          widen_diagonal(Tuple{T1,T1,Vararg{T2}} where {T1<:Union{}, T2<:Type{T1}})
+    # the widening must be kept when it absorbs the var of an inner `UnionAll`
+    @test Tuple <: widen_diagonal(Tuple{Vararg{Union{Vector{S}, T} where S}} where T)
+    @test Tuple{Vararg{Union{Vector{S}, Int, Val{1}} where S}} <:
+          widen_diagonal(Tuple{Vararg{Union{Vector{S}, T2} where S}} where {T1, T2<:Union{Int, T1}})
+    # nor make another var diagonal by absorbing its only invariant occurrence
+    @test Tuple{Integer, Integer, Tuple{Vararg{Union{Int, Vector{Integer}}}}} <:
+          widen_diagonal(Tuple{T1, T1, Tuple{Vararg{Union{Vector{T1}, T2}}}} where {T1, T2})
+    @test Tuple{Integer, Integer, Tuple{Vararg{Union{Int, Vector{S}, Vector{Integer}} where S}}} <:
+          widen_diagonal(Tuple{T1, T1, Tuple{Vararg{Union{Vector{S}, Vector{T1}, T2} where S}}} where {T1, T2})
+    @test Tuple{Integer, Integer, Tuple{Vararg{Union{Int, Vector{Integer}}}}} <:
+          widen_diagonal(Tuple{T1, T1, Tuple{Vararg{Union{Vector{T1}, T2}}}} where {T1, T3, T2<:T3})
 end
 
 # Test try/catch/else ordering

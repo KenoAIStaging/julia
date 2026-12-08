@@ -6968,11 +6968,12 @@ static void check_diagonal(jl_value_t *t, jl_varbinding_t *troot, jl_param_pos_t
 static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, int widen2ub) JL_CANSAFEPOINT
 {
     if (jl_is_typevar(type)) {
-        int concretekind = widen2ub > 1 ? 0 : 1;
         jl_varbinding_t *v = troot;
         for (; v != NULL; v = v->prev) {
+            // in the bound of a var widened under a `Vararg` (`widen2ub > 1`), also widen the vars
+            // that occur once or not at all, since they would become diagonal under the `Vararg`
             if (v->occurs_inv == 0 &&
-                cov_count(v) > concretekind &&
+                (widen2ub > 1 || cov_count(v) > 1) &&
                 v->var == (jl_tvar_t *)type)
                 break;
         }
@@ -6980,6 +6981,11 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
             if (widen2ub) {
                 jl_value_t *ub = ((jl_tvar_t *)type)->ub;
                 type = insert_nondiagonal(ub, troot, 2);
+                // `Union{}` is not a valid widening: it would build `Tuple{Union{}}` or drop the
+                // `Vararg`, and the var may stand for a var of the instance bounded by `Union{}`,
+                // which subtyping does not treat as `Union{}`
+                if (type == jl_bottom_type)
+                    type = (jl_value_t*)jl_any_type;
             }
             else {
                 // we must replace each covariant occurrence of newvar with a different newvar2<:newvar (diagonal rule)
@@ -7021,6 +7027,10 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
                 type = jl_type_unionall((jl_tvar_t*)newvar, newbody);
             }
         }
+        else {
+            // the var no longer occurs once the body is widened (e.g. `Vector{S}` absorbed by `Any`)
+            type = newbody;
+        }
         JL_GC_POP();
     }
     else if (jl_is_uniontype(type)) {
@@ -7048,25 +7058,8 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
             JL_GC_POP();
         }
     }
-    else if (jl_is_typeeq(type)) {
-        jl_value_t *T = jl_typeeq_T(type);
-        jl_value_t *newT = insert_nondiagonal(T, troot, 1);
-        if (T != newT) {
-            JL_GC_PUSH1(&newT);
-            type = (jl_value_t*)jl_wrap_Type(newT);
-            JL_GC_POP();
-        }
-    }
-    else if (jl_is_typeegal(type)) {
-        // a no-op for closed `T`; kept parallel to the `TypeEq` case
-        jl_value_t *T = jl_typeegal_T(type);
-        jl_value_t *newT = insert_nondiagonal(T, troot, 1);
-        if (T != newT) {
-            JL_GC_PUSH1(&newT);
-            type = jl_wrap_TypeEgal(newT);
-            JL_GC_POP();
-        }
-    }
+    // `Type{T}` and `Core.TypeEgal{T}` are invariant in `T`, so a var in `T` is not diagonal and
+    // must not be replaced by its upper bound (which may happen in the bound of a widened var)
     else if (jl_is_datatype(type)) {
         if (jl_is_tuple_type(type)) {
             jl_svec_t *newparams = NULL;
@@ -7090,13 +7083,29 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
 }
 
 static jl_value_t *_widen_diagonal(jl_value_t *t, jl_varbinding_t *troot) JL_CANSAFEPOINT {
-    check_diagonal(t, troot, PARAM_NONE);
-    int any_concrete = 0;
+    // Widening may drop the only invariant occurrence of another var (e.g. when an arm of a union
+    // or the body of an inner `UnionAll` is absorbed by `Any`), which then becomes diagonal, so
+    // widen again until no var is diagonal. That takes at most one more round per var.
+    int rounds = 1;
     for (jl_varbinding_t *v = troot; v != NULL; v = v->prev)
-        any_concrete |= cov_count(v) > 1 && v->occurs_inv == 0;
-    if (!any_concrete)
-        return t; // no diagonal
-    return insert_nondiagonal(t, troot, 0);
+        rounds++;
+    JL_GC_PUSH1(&t);
+    while (rounds-- > 0) {
+        for (jl_varbinding_t *v = troot; v != NULL; v = v->prev)
+            v->occurs_inv = v->occurs_cov = v->cov_diag = 0;
+        check_diagonal(t, troot, PARAM_NONE);
+        int any_concrete = 0;
+        for (jl_varbinding_t *v = troot; v != NULL; v = v->prev)
+            any_concrete |= cov_count(v) > 1 && v->occurs_inv == 0;
+        if (!any_concrete)
+            break; // no diagonal
+        jl_value_t *nt = insert_nondiagonal(t, troot, 0);
+        if (nt == t)
+            break; // nothing that can be widened, so another round would not change it either
+        t = nt;
+    }
+    JL_GC_POP();
+    return t;
 }
 
 static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding_t *troot) JL_CANSAFEPOINT
