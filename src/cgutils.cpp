@@ -4919,14 +4919,9 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
         return strctinfo;
     }
     else {
-        // 0 fields, ghost or primitive type
-        if (jl_datatype_nbits(sty) == 0)
-            return ghostValue(ctx, sty);
-        // n.b. this is not valid IR form to construct a primitive type (use bitcast for example)
-        bool isboxed;
-        Type *lt = julia_type_to_llvm(ctx, ty, &isboxed);
-        assert(!isboxed);
-        return mark_julia_type(ctx, ctx.builder.CreateFreeze(PoisonValue::get(lt)), false, ty);
+        // 0 fields, ghost type (`new` of a primitive type throws, see `jl_is_generic_new_type`)
+        assert(jl_datatype_nbits(sty) == 0);
+        return ghostValue(ctx, sty);
     }
 }
 

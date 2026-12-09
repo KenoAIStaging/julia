@@ -1711,8 +1711,7 @@ JL_DLLEXPORT jl_value_t *jl_box_bool(int8_t x)
 
 // struct constructors --------------------------------------------------------
 
-// can the generic struct constructors (`new`) allocate an instance of `type`?
-// (the conditions of `jl_is_generic_new_type`)
+// can the generic struct constructors allocate an instance of `type`?
 static void check_new_struct_type(jl_datatype_t *type)
 {
     if (!jl_is_datatype(type) || !type->isconcretetype || type->layout == NULL)
@@ -1722,6 +1721,17 @@ static void check_new_struct_type(jl_datatype_t *type)
         jl_errorf("new: %s has hidden fields and can only be allocated by the runtime",
                   jl_symbol_name(type->name->name));
     assert(!jl_is_layout_opaque(type->layout));
+}
+
+// can `new` (`jl_new_structv` and `jl_new_structt`) allocate an instance of `type`?
+// (the conditions of `jl_is_generic_new_type`)
+static void check_new_expr_type(jl_datatype_t *type)
+{
+    check_new_struct_type(type);
+    // `new` has no way to set the bits of a primitive type, which would be left uninitialized
+    if (type->isprimitivetype)
+        jl_errorf("new: %s is a primitive type and cannot be allocated with `new`",
+                  jl_symbol_name(type->name->name));
 }
 
 JL_DLLEXPORT jl_value_t *jl_new_struct(jl_datatype_t *type, ...) JL_ROOTED_VARARGS
@@ -1749,7 +1759,7 @@ JL_DLLEXPORT jl_value_t *jl_new_struct(jl_datatype_t *type, ...) JL_ROOTED_VARAR
 JL_DLLEXPORT jl_value_t *jl_new_structv(jl_datatype_t *type, jl_value_t **args, uint32_t na)
 {
     jl_task_t *ct = jl_current_task;
-    check_new_struct_type(type);
+    check_new_expr_type(type);
     size_t nf = jl_datatype_nfields(type);
     if (nf - type->name->n_uninitialized > na || na > nf)
         jl_error("invalid struct allocation");
@@ -1784,9 +1794,10 @@ JL_DLLEXPORT jl_value_t *jl_new_structv(jl_datatype_t *type, jl_value_t **args, 
 JL_DLLEXPORT jl_value_t *jl_new_structt(jl_datatype_t *type, jl_value_t *tup)
 {
     jl_task_t *ct = jl_current_task;
+    // check the type first, so that the error for it does not depend on the arguments
+    check_new_expr_type(type);
     if (!jl_is_tuple(tup))
         jl_type_error("new", (jl_value_t*)jl_tuple_type, tup);
-    check_new_struct_type(type);
     size_t nargs = jl_nfields(tup);
     size_t nf = jl_datatype_nfields(type);
     JL_NARGS(new, nf, nf);

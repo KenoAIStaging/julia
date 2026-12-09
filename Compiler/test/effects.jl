@@ -1013,6 +1013,21 @@ let S = (NewTypeEqRep{T} where Int<:T<:Int)
     @test !Compiler.is_nothrow(Base.infer_effects(apply_union_typeeq_rep, (Type{NewTypeEqRep{Int}}, Int); optimize=true))
 end
 
+# `:new` and `:splatnew` of a primitive type always throw, since `new` cannot set its bits,
+# also when the parameters of the type are unknown, and the optimizer agrees
+primitive type NewPrimitive{T} 64 end
+@eval new_primitive() = $(Expr(:new, UInt64))
+@eval splatnew_primitive() = $(Expr(:splatnew, UInt64, ()))
+@eval new_primitive_param(T) = $(Expr(:new, :(NewPrimitive{T})))
+for (f, argtypes) in Any[(new_primitive, ()), (splatnew_primitive, ()), (new_primitive_param, (Type,))]
+    @test Base.infer_return_type(f, argtypes) === Union{}
+    for optimize in (false, true)
+        @test !Compiler.is_nothrow(Base.infer_effects(f, argtypes; optimize))
+    end
+end
+@test Base.infer_exception_type(new_primitive, ()) === ErrorException
+@test Base.infer_exception_type(splatnew_primitive, ()) === ErrorException
+
 @test Compiler.is_foldable_nothrow(Base.infer_effects(typejoin, ()))
 
 # nothrow-ness of subtyping operations

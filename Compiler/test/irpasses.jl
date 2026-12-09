@@ -1364,6 +1364,12 @@ end
 tparam_typeof_test_elim2(x, y) = TParamTypeofTest2(x, y).x
 @test fully_eliminated(tparam_typeof_test_elim2, Tuple{Any,Any})
 
+# `:new` of a primitive type throws, so it is kept even when its result is unused
+@eval new_primitive_unused() = ($(Expr(:new, UInt64)); nothing)
+let src = code_typed1(new_primitive_unused, ())
+    @test count(isnew, src.code) == 1
+end
+
 # Test that sroa doesn't get confused by free type parameters in struct types
 struct Wrap1{T}
     x::T

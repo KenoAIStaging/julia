@@ -4355,6 +4355,36 @@ let fparam = @eval T -> $(Expr(:new, :(Memory{T})))
     @test_throws ErrorException Base.invokelatest(fparam, Int)
 end
 
+# `new` cannot set the bits of a primitive type, so `:new` and `:splatnew` of one throw instead
+# of returning uninitialized memory, whether the type is known statically or only at runtime
+primitive type NewPrimitive{T} 64 end
+for T in Any[UInt64, Bool, Char, Ptr{Cvoid}, NewPrimitive{Int}]
+    err = ErrorException("new: $(T.name.name) is a primitive type and cannot be allocated with `new`")
+    @test_throws err Core.eval(@__MODULE__, Expr(:new, T))
+    @test_throws err Core.eval(@__MODULE__, Expr(:splatnew, T, ()))
+    fnew = @eval () -> $(Expr(:new, T))
+    @test_throws err Base.invokelatest(fnew)
+    fsplat = @eval () -> $(Expr(:splatnew, T, ()))
+    @test_throws err Base.invokelatest(fsplat)
+    fdyn = @eval T -> $(Expr(:new, :T))
+    @test_throws err Base.invokelatest(fdyn, Base.inferencebarrier(T))
+    @test_throws err Base.invokelatest(fdyn, T)
+    fdynsplat = @eval T -> $(Expr(:splatnew, :T, ()))
+    @test_throws err Base.invokelatest(fdynsplat, Base.inferencebarrier(T))
+    @test_throws err Base.invokelatest(fdynsplat, T)
+    # whatever the arguments
+    @test_throws err Core.eval(@__MODULE__, Expr(:new, T, 1))
+    @test_throws err Core.eval(@__MODULE__, Expr(:splatnew, T, 1))
+    @test_throws err ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, Any[], 0)
+    @test_throws err ccall(:jl_new_structt, Any, (Any, Any), T, ())
+end
+let fparam = @eval T -> $(Expr(:new, :(NewPrimitive{T})))
+    @test_throws ErrorException Base.invokelatest(fparam, Int)
+end
+# the runtime itself can still allocate one (zeroed)
+@test ccall(:jl_new_struct_uninit, Any, (Any,), UInt64) === UInt64(0)
+@test ccall(:jl_new_struct_uninit, Any, (Any,), NewPrimitive{Int}) === reinterpret(NewPrimitive{Int}, 0)
+
 # don't allow redefining types if n_uninitialized changes
 struct NInitializedTestType
     a

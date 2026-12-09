@@ -7609,6 +7609,19 @@ struct NewExctInference
 end
 @test Base.infer_exception_type(NewExctInference, (Float64,)) == TypeError
 
+# `:new` of a type with hidden fields or of a primitive type throws a `TypeError` rather than
+# an `ErrorException` if the type turns out not to be concrete
+primitive type NewExctPrimitive{T} 64 end
+@eval new_exct_unionall(T) = try
+    $(Expr(:new, :T))
+catch err
+    err
+end
+for T in Any[Memory, NewExctPrimitive]
+    @test new_exct_unionall(T) isa TypeError
+    @test TypeError <: Base.infer_return_type(new_exct_unionall, (Type{<:T},))
+end
+
 # exception types of atomic intrinsics (#63357)
 function atomic_load_invalid_order(p::Ptr{Int})
     try
