@@ -148,7 +148,7 @@ function codeunit(s::SubString, i::Integer)
     @inbounds return codeunit(s.string, s.offset + i)
 end
 
-function iterate(s::SubString, i::Integer=firstindex(s))
+function iterate(s::SubString, i::Int=firstindex(s))
     i == ncodeunits(s)+1 && return nothing
     @boundscheck checkbounds(s, i)
     y = iterate(s.string, s.offset + i)
@@ -157,15 +157,17 @@ function iterate(s::SubString, i::Integer=firstindex(s))
     return c, i - s.offset
 end
 
-# Decode within `s`, so a character truncated by its end is not read from the parent.
-function iterate(s::SubString{<:Union{String, StringView}}, i::Integer=firstindex(s))
-    i == ncodeunits(s)+1 && return nothing
-    @boundscheck checkbounds(s, i)
-    i = Int(i)
-    b = @inbounds codeunit(s, i)
+# Decode a `SubString` within its own code units, so a character it truncates is not read from its parent.
+@inline function iterate(s::Union{String, StringView, SubString{<:Union{String, StringView}}}, i::Int=firstindex(s))
+    if (i % UInt) - 1 >= ncodeunits(s)
+        s isa SubString && i != ncodeunits(s) + 1 && throw(BoundsError(s, i))
+        return nothing
+    end
+    # :noub because `i` was just checked
+    b = @assume_effects :noub @inbounds codeunit(s, i)
     u = UInt32(b) << 24
     between(b, 0x80, 0xf7) || return reinterpret(Char, u), i+1
-    return @noinline iterate_continued(s, i, u)
+    return @assume_effects :noub @noinline iterate_continued(s, i, u)
 end
 
 function getindex(s::SubString, i::Integer)
