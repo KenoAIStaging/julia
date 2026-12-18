@@ -73,7 +73,8 @@ function expand_exprquote(ctx, st)
     if head(st) === :$
         numchildren(st) != 1 && throw(LoweringError(
             st, raw"More than one value in bare `$` expression"))
-        head(st[1]) === :... && throw(LoweringError(
+        # flisp splices `:($(xs...))` into the call it is an argument of
+        head(st[1]) === :... && edition(st) > JL_OLD_EDITION && throw(LoweringError(
             st, raw"unexpected `...` in bare `$` expression"))
         return st[1]
     end
@@ -217,6 +218,11 @@ function expand_macro(ctx::MacroExpansionContext, st::SyntaxTree)
     new_m, old_m, any_new_m = nothing, nothing, false
     method = new_m = macro_method(
         f, Tuple{MacroContext, typeof.(raw_args)...}, ctx.world, st)
+    # A method that would also take `__source__` there (that of a callable
+    # object with untyped arguments, say) is an old macro
+    if new_m !== nothing && LineNumberNode <: fieldtype(new_m.sig, 2)
+        new_m = nothing
+    end
     if new_m === nothing
         old_args = Any[first_linenode(st), base_layer(ctx.syntax_context).mod]
         for a in expand_expr_hygiene(_ensure_edition(st, JL_OLD_EDITION))[2:end]

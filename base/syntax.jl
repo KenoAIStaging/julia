@@ -872,6 +872,9 @@ cannot convert this `Syntax` to bare expression.  To fix this, do one of the fol
             end
         elseif h === :macrocall && length(out.args) > 0
             insert!(out.args, 2, first_linenode(s))
+        elseif h === :core && length(out.args) == 1 && out.args[1] isa Symbol
+            # as flisp's conversion to `Expr` has it
+            return GlobalRef(Core, out.args[1])
         end
         out
     end
@@ -924,6 +927,12 @@ function _expand_expr_hygiene(sc, sc_up, st::Syntax, qdepth)
     sc === sc_up === st.context &&
         return mapchildren(x->_expand_expr_hygiene(sc, sc_up, x, qdepth), st)
 
+    # The arguments of a `toplevel` are expanded one at a time, and code that
+    # takes expansions apart (`@doc`) expects what flisp gave it, which is
+    # wrappers around each of them rather than around the `toplevel`
+    h === :toplevel && return @mknode(st; context=sc, children=map(
+        x->_expand_expr_hygiene(sc, sc_up, x, qdepth), children(st)))
+
     out = @mknode(st; context=sc, children=is_leaf(st) ? nothing : map(
         x->_expand_expr_hygiene(sc, st.context, x, qdepth), children(st)))
     sc_up.layer === st.context.layer && return out
@@ -967,7 +976,8 @@ function _collapse_expr_hygiene(slmap, sc, st, qdepth)
     qdepth += (h === :inert ? INERT_DEPTH : h === :quote ? 1 : h === :$ ? -1 : 0)
     if h === :escape && qdepth <= 0
         is_base_layer(sc) && return fill_context(st, sc)
-        if numchildren(st) !== 1
+        # flisp ignores any arguments after the first
+        if numchildren(st) < 1
             throw(SyntaxError(st, "`escape` requires one argument"))
         elseif sc.edition > FLISP_EDITION
             throw(SyntaxError(st, "`escape` cannot be used in edition >1.14"))

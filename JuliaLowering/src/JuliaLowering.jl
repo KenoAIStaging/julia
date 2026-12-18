@@ -49,6 +49,7 @@ _include("utils.jl")
 _include("validation.jl")
 
 _include("macro_expansion.jl")
+_include("macroexpand_legacyscope.jl")
 _include("desugaring.jl")
 _include("scope_analysis.jl")
 _include("binding_analysis.jl")

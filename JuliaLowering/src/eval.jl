@@ -12,8 +12,10 @@ function lower(mod::Module, ex_in::SyntaxTree, softscope::Bool=false)
     ex5
 end
 
-function _macroexpand(mod::Module, st::SyntaxTree, world::UInt, recursive::Bool)
-    expand_forms_1(st, world, recursive)
+function _macroexpand(mod::Module, st::SyntaxTree, world::UInt, recursive::Bool,
+                      legacyscope::Bool=false)
+    st1 = expand_forms_1(st, world, recursive)
+    legacyscope ? macroexpand_legacyscope_hygiene(st1, world) : st1
 end
 
 function macroexpand(mod::Module, st::SyntaxTree; recursive::Bool=true)

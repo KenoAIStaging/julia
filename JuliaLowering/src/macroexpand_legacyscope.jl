@@ -117,10 +117,17 @@ function macroexpand_legacyscope_hygiene(st::SyntaxTree, world::UInt)
     isempty(idents) && return _legacyscope_rename(ctx, st)
 
     sc = SyntaxContext(base_layer(st.context), nothing, st.context.edition, false)
-    ctx2, st2 = expand_forms_2(
-        @mknode(st_a; head=Symbol("scope-block"), context=sc,
-                children=SyntaxList(st_a)), world)
-    ctx3, st3 = resolve_scopes(ctx2, st2, false, false; fragment=true)
+    ctx3, st3 = try
+        ctx2, st2 = expand_forms_2(
+            @mknode(st_a; head=Symbol("scope-block"), context=sc,
+                    children=SyntaxList(st_a)), world)
+        resolve_scopes(ctx2, st2, false, false; fragment=true)
+    catch exc
+        # Code that can't be lowered (as it is, at least: a later expansion may
+        # fix it) has no scopes to go by, and keeps its hygiene as it is
+        exc isa LoweringError && !exc.internal || rethrow()
+        return st
+    end
     _legacyscope_resolved!(idents, ctx3, st3)
 
     # An identifier may be several bindings (`T` in `f(::T) where T` is a

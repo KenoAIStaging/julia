@@ -37,16 +37,29 @@ function _core_lowering_hook(mod::Module, @nospecialize(code), world, warn, loc)
     end
 end
 
-function core_macroexpand_hook(mod::Module, st::Syntax, world::UInt, recursive::Bool)
+"""
+`Core._macroexpand()` as JuliaLowering does it, which `Base.macroexpand[!]`
+call.  With `legacyscope`, the hygiene of the expansions is resolved into the
+names of the result (see `macroexpand_legacyscope_hygiene`).
+"""
+function core_macroexpand_hook(mod::Module, st::Syntax, world::UInt, recursive::Bool,
+                               legacyscope::Bool=false)
     st0 = rebase_layers(st, mod)
     __script_exit_invoke_in_lowering_world(
-        _macroexpand, mod, st0, world, recursive)::Syntax
+        _macroexpand, mod, st0, world, recursive, legacyscope)::Syntax
 end
-function core_macroexpand_hook(mod::Module, ex, world::UInt, recursive::Bool)
+function core_macroexpand_hook(mod::Module, ex, world::UInt, recursive::Bool,
+                               legacyscope::Bool=false)
     @nospecialize ex
     st = expr_to_expandable(mod, ex)
-    out = __script_exit_invoke_in_lowering_world(
-        _macroexpand, mod, st0, world, recursive)::Syntax
+    out = try
+        __script_exit_invoke_in_lowering_world(
+            _macroexpand, mod, st, world, recursive, legacyscope)::Syntax
+    catch exc
+        # An error from a macro is thrown as it is, as flisp's `macroexpand` does
+        exc isa MacroExpansionError && exc.err !== nothing && rethrow(exc.err)
+        rethrow()
+    end
     sc = escape_layer(st.context, true)
     syntax_to_expr(expand_expr_hygiene(out, sc))
 end

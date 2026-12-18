@@ -74,6 +74,8 @@ end
 end
 
 function Base.var"@isdefined"(__context__::MacroContext, ex::SyntaxTree)
+    head(ex) === :identifier ||
+        throw(LoweringError(ex, "expected a variable name"))
     @ast __context__ __context__.macrocall [:isdefined ex]
 end
 
