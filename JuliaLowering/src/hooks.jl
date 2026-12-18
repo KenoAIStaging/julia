@@ -90,8 +90,7 @@ function activate!(enable=true; freeze_world_age=true)
 
     _lowering_world[] = (enable && freeze_world_age) ? Base.get_world_counter() : UInt(0)
     if enable
-        # TODO: @doc
-        # Core._set_macroexpand!(core_macroexpand_hook)
+        Core._set_macroexpand!(core_macroexpand_hook)
         Core._setlowerer!(core_lowering_hook)
         Core._set_toplevel_eval!(__script_exit_eval)
     else

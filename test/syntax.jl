@@ -3738,9 +3738,13 @@ end
     @test @_macroexpand(global (x, $(esc(:y)))) == :(global (x, y))
     @test @_macroexpand(global (x::S, $(esc(:y))::$(esc(:T)))) ==
         :(global (x::$(GlobalRef(m, :S)), y::T))
-    @test @_macroexpand(global (; x, $(esc(:y)))) == :(global (; x, y))
-    @test @_macroexpand(global (; x::S, $(esc(:y))::$(esc(:T)))) ==
-        :(global (; x::$(GlobalRef(m, :S)), y::T))
+    @test @_macroexpand(global (; x, $(esc(:y))) = nt) ==
+        :(global (; x, y) = $(GlobalRef(m, :nt)))
+    @test @_macroexpand(global (; x::S, $(esc(:y))::$(esc(:T))) = nt) ==
+        :(global (; x::$(GlobalRef(m, :S)), y::T) = $(GlobalRef(m, :nt)))
+    # Without a value this is not valid syntax, so there are no scopes to
+    # resolve its hygiene by
+    @test Meta.isexpr(@_macroexpand(global (; x, $(esc(:y)))), :var"hygienic-scope")
 
     @test @_macroexpand(global x::T = a) == :(global x::$(GlobalRef(m, :T)) = $(GlobalRef(m, :a)))
     @test @_macroexpand(global (x, $(esc(:y))) = a) == :(global (x, y) = $(GlobalRef(m, :a)))
@@ -4758,13 +4762,16 @@ module MacroExpandTestModule
 end
 
 @testset "hygienic-scope" begin
+    # The scope is a module from flisp, and a `SyntaxContext` from JuliaLowering
+    scope_module(x) = x isa Module ? x : Base.syntax_module(x)
+
     # Test macroexpand! (in-place expansion)
     expr = :(MacroExpandTestModule.@test_basic(5))
     result = macroexpand!(@__MODULE__, expr)
     # macroexpand! returns a hygienic-scope wrapper with legacyscope=false (default)
     @test Meta.isexpr(result, Symbol("hygienic-scope"))
     @test result.args[1] == :(5 + 1)
-    @test result.args[2] === MacroExpandTestModule
+    @test scope_module(result.args[2]) === MacroExpandTestModule
     @test result.args[3] isa Core.LineNumberNode
 
     # Test legacyscope parameter
@@ -4778,7 +4785,7 @@ end
     expanded_no_scope = macroexpand(@__MODULE__, hygiene_expr; legacyscope=false)
     @test Meta.isexpr(expanded_no_scope, Symbol("hygienic-scope"))
     @test expanded_no_scope.args[1] == :(100 + 1)
-    @test expanded_no_scope.args[2] === MacroExpandTestModule
+    @test scope_module(expanded_no_scope.args[2]) === MacroExpandTestModule
     @test expanded_no_scope.args[3] isa Core.LineNumberNode
 
     # Test macroexpand! with legacyscope=false (default for macroexpand!)
@@ -4786,7 +4793,7 @@ end
     result_no_scope = macroexpand!(@__MODULE__, hygiene_copy; legacyscope=false)
     @test Meta.isexpr(result_no_scope, Symbol("hygienic-scope"))
     @test result_no_scope.args[1] == :(100 + 1)
-    @test result_no_scope.args[2] === MacroExpandTestModule
+    @test scope_module(result_no_scope.args[2]) === MacroExpandTestModule
     @test result_no_scope.args[3] isa Core.LineNumberNode
 end
 
@@ -4976,8 +4983,6 @@ end
 
 # Macro expansion by JuliaLowering, where it differed from flisp's (issues that
 # PkgEval found)
-default_macroexpand = Core._macroexpand
-Core._set_macroexpand!(Base.JuliaLowering.core_macroexpand_hook)
 module MacroexpandCompat
 macro defstruct(name) quote Base.@__doc__ struct $name; a::Int; end end end
 macro localinglobal() quote global gv = (local t = 1; t) end end
@@ -5060,4 +5065,3 @@ end
     ex = @macroexpand(@inline f19122()::Bool = true)
     @test ex.args[2].args[1] == Expr(:meta, :inline)
 end
-Core._set_macroexpand!(default_macroexpand)

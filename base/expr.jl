@@ -199,7 +199,9 @@ M
 julia> macroexpand(M, :(@m2()), recursive=true)
 42
 
-julia> macroexpand(M, :(@m2()), recursive=false)
+julia> ex = macroexpand(M, :(@m2()), recursive=false);
+
+julia> Meta.unescape(ex) # (`ex` without the scope of the expansion that it is from)
 :(#= REPL[1]:6 =# @m1)
 ```
 

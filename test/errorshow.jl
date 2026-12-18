@@ -640,7 +640,10 @@ end
     ex = :(@nest2b 42)
     @test _macroexpand1(ex) != macroexpand(M,ex)
     @test _macroexpand1(_macroexpand1(ex)) == macroexpand(M, ex)
-    @test (@macroexpand1 @nest2b 42) == _macroexpand1(:(@nest2b 42))
+    # (the macro calls that are left are in a `hygienic-scope` of each expansion)
+    unscope(ex) = !isa(ex, Expr) ? ex : ex.head === :var"hygienic-scope" ? unscope(ex.args[1]) :
+        Expr(ex.head, map(unscope, ex.args)...)
+    @test unscope(@macroexpand1 @nest2b 42) == unscope(_macroexpand1(:(@nest2b 42)))
 end
 
 module TwoargMacroExpand
