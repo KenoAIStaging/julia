@@ -748,19 +748,31 @@ function _expr_to_syntax(@nospecialize(e), context::SyntaxContext,
         cs = Syntax[]
         rm_linenodes = h in (:block, :toplevel)
         quoted |= h in (:quote, :inert)
+        # Which children had no linenode before them, if any had none
+        unlined = nothing
+        lined = false
         for arg in e.args
             if rm_linenodes && (lnn = quoted ? arg : _unescape_lnn(arg);
                                 lnn isa LineNumberNode)
                 src isa LineNumberNode && (src = lnn)
+                lined = true
             else
                 cid, src = _expr_to_syntax(arg, context, src, quoted)
                 push!(cs, cid)
+                if rm_linenodes && !lined
+                    unlined === nothing && (unlined = fill(false, length(e.args)))
+                    unlined[length(cs)] = true
+                end
+                lined = false
             end
         end
         if h === :macrocall
             length(cs) >= 2 || error("macrocall Expr requires a name and location around $(_first_linenode(e))")
             @mknode(;head=h, source=something(_first_linenode(e), old_src),
                     children=deleteat!(cs, 2), context)
+        elseif unlined !== nothing
+            @mknode(;head=h, source=old_src, children=cs, context,
+                    meta=ImmutableDict{Symbol,Any}(:unlined, resize!(unlined, length(cs))))
         else
             @mknode(;head=h, source=old_src, children=cs, context)
         end
@@ -839,8 +851,14 @@ cannot convert this `Syntax` to bare expression.  To fix this, do one of the fol
         # the rules above (but the presence of optional linenodes can't be
         # counted upon).
         need_lnns = h in (:block, :toplevel) && !suppress_linenodes
+        # The linenodes of a block that came from an `Expr` are those that it
+        # had there, for as long as it has the same number of children.  A
+        # `meta` has no location, and macros put it before any linenode.
+        unlined = need_lnns && s.meta !== nothing ? get(s.meta, :unlined, nothing) : nothing
+        unlined isa Vector{Bool} && length(unlined) == numchildren(s) || (unlined = nothing)
         for (i, c) in enumerate(children(s))
-            need_lnns && push_lno!(out, first_linenode(c))
+            need_lnns && head(c) !== :meta && (unlined === nothing || !unlined[i]) &&
+                push_lno!(out, first_linenode(c))
             let suppress_c = i == 1 && (h == :for || h == :let) || i == 2 && h == :do
                 push!(out.args, _syntax_to_expr(c, sc, suppress_c))
             end
