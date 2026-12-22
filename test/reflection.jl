@@ -1251,6 +1251,36 @@ f20872(::Val, ::Val) = false
 @test !Core._hasmethod(Tuple{})
 @test Base.method_instance(Tuple{}) === nothing
 
+# `method_instance` for abstract argument types does not add an entry to the dispatch cache,
+# which a call that a more specific method covers would find, but it uses existing entries
+method_instance_abstract(::Integer) = 1
+method_instance_abstract(::Int) = 2
+method_instance_abstract(::Vector) = 3
+method_instance_abstract(::Vector{Int}) = 4
+method_instance_abstract(::Any...) = 5
+method_instance_abstract(::Symbol...) = 6
+let f = method_instance_abstract
+    mi = Base.method_instance(f, (Integer,))
+    @test mi isa Core.MethodInstance
+    @test mi.specTypes === Tuple{typeof(f), Integer}
+    @test invokelatest(f, 1) == 2
+    for S in (Any, Real, Integer, Signed, AbstractString)
+        mi = Base.method_instance(Tuple{typeof(f), Vector{T}} where T<:S)
+        @test mi isa Core.MethodInstance
+        @test mi.specTypes == Tuple{typeof(f), Vector{T}} where T<:S
+    end
+    @test invokelatest(f, [1]) == 4
+    @test Base.method_instance(Tuple{typeof(f), Vararg{TypeVar(:T)}}) isa Core.MethodInstance
+    @test invokelatest(f, :a, :b) == 6
+end
+method_instance_nospecialize(@nospecialize(x)) = x === nothing
+let f = method_instance_nospecialize
+    invokelatest(f, 1)
+    mi = Base.method_instance(f, (Integer,))
+    @test mi.specTypes === Tuple{typeof(f), Any}
+    @test isdefined(mi, :cache)
+end
+
 # @locals
 using Base: @locals
 let

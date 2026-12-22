@@ -3993,7 +3993,29 @@ JL_DLLEXPORT jl_value_t *jl_method_lookup_by_tt(jl_tupletype_t *tt, size_t world
     if (tt == jl_emptytuple_type)
         return jl_nothing;
     jl_methcache_t *mc = mt->cache;
-    jl_method_instance_t *mi = jl_mt_assoc_by_type(mt, mc, tt, world);
+    jl_method_instance_t *mi = NULL;
+    if (jl_is_datatype(tt) && tt->isdispatchtuple) {
+        mi = jl_mt_assoc_by_type(mt, mc, tt, world);
+    }
+    else {
+        // Calls search the cache with the types of their arguments, so they would also find
+        // an entry for abstract types, even if a more specific method covers the call. Use
+        // an entry that is already there, but don't add one.
+        jl_typemap_entry_t *entry = mt_find_cache_entry(&mc->cache, tt, world, jl_cachearg_offset());
+        if (entry) {
+            mi = typemap_entry_linfo(entry);
+        }
+        else {
+            size_t min_valid = 0;
+            size_t max_valid = ~(size_t)0;
+            jl_method_match_t *matc = _gf_invoke_lookup((jl_value_t*)tt, mt, world, 0, &min_valid, &max_valid);
+            if (matc) {
+                JL_GC_PUSH1(&matc);
+                mi = jl_specializations_get_linfo(matc->method, (jl_value_t*)matc->spec_types, matc->sparams);
+                JL_GC_POP();
+            }
+        }
+    }
     if (!mi)
         return jl_nothing;
     return (jl_value_t*)mi;
