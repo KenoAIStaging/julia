@@ -150,11 +150,11 @@ function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core
         usings_backedges = ccall(:jl_get_module_usings_backedges, Any, (Any,), gr.mod)
         if usings_backedges !== nothing
             for user::Module in usings_backedges::Vector{Any}
-                user_binding = ccall(:jl_get_module_binding_or_nothing, Any, (Any, Any), user, gr.name)::Union{Core.Binding, Nothing}
+                user_binding = ccall(:jl_get_importing_binding, Any, (Any, Any, Csize_t), user, gr.name, new_max_world)::Union{Core.Binding, Nothing}
                 user_binding === nothing && continue
                 isdefined(user_binding, :partitions) || continue
                 latest_bpart = user_binding.partitions
-                latest_bpart.max_world == typemax(UInt) || continue
+                latest_bpart.max_world >= new_max_world || continue
                 is_some_implicit(binding_kind(latest_bpart)) || continue
                 # A partition starting past `new_max_world` was created during this invalidation:
                 # either this binding was already re-resolved (it reaches `b` through more than one

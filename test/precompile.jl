@@ -3482,6 +3482,89 @@ precompile_test_harness("Changes to flags of imported bindings") do load_path
     @test readlines(cmd) == ["1", "true", "1", "ErrorException", "2"]
 end
 
+precompile_test_harness("Changes to names imported through other packages") do load_path
+    # `ImportThroughC` gets names from `ImportThroughA` through modules in `ImportThroughB` that do not use them.
+    # Every combination has a name of its own, and there are only getters, since other kinds of accesses
+    # could look up the name in `ImportThroughB` while loading `ImportThroughC`.
+    changes = (:redefine, :delete, :define, :using, :using_reexport)
+    routes = (:Import, :Reexport, :Chain)
+    names_for(route) = [Symbol(change, :_, route) for change in changes]
+    all_names = reduce(vcat, map(names_for, routes))
+    write(joinpath(load_path, "ImportThroughA.jl"),
+        """
+        module ImportThroughA
+            export $(join(all_names, ", "))
+            $(join(("const $x = 1" for x in all_names if !startswith(string(x), "define")), "\n"))
+            module Other
+                export $(join(filter(startswith("using_") ∘ string, all_names), ", "))
+                $(join(("const $x = 2" for x in all_names if startswith(string(x), "using_")), "\n"))
+            end
+            module OtherReexport
+                Base.Experimental.@reexport using ..Other
+            end
+        end
+        """)
+    write(joinpath(load_path, "ImportThroughB.jl"),
+        """
+        module ImportThroughB
+            module Import; using ImportThroughA; end
+            module Reexport; Base.Experimental.@reexport using ImportThroughA; end
+            module Chain; Base.Experimental.@reexport using ..Reexport; end
+            module Empty; end
+            module ChainEmpty; Base.Experimental.@reexport using ..Empty; end
+            module Same; Base.Experimental.@reexport using ImportThroughA; end
+        end
+        """)
+    write(joinpath(load_path, "ImportThroughC.jl"),
+        """
+        module ImportThroughC
+            $(join(("""
+                module $route
+                    $(route === :Import ? "import ImportThroughB.Import: $(join(names_for(route), ", "))" : "using ImportThroughB.$route")
+                    $(join(("get_$x() = $x; precompile(get_$x, ())" for x in names_for(route)), "\n"))
+                end
+                """ for route in routes), "\n"))
+            module ChainEmpty
+                using ImportThroughB.ChainEmpty
+                get() = using_Import
+                precompile(get, ())
+            end
+        end
+        """)
+    Base.compilecache(Base.PkgId("ImportThroughC"), IOBuffer()) # (warns about imports of undefined names)
+    for (using_, other) in (:using => :Other, :using_reexport => :OtherReexport), change_before in (false, true)
+        script = """
+            import ImportThroughA as A, ImportThroughB as B, ImportThroughC as C
+            if $change_before
+                # This does not change what the names resolve to, but looks them up as of the world before it
+                Core.eval(B.Import, :(using ..Same))
+                Core.eval(B.Reexport, :(using ..Same))
+            end
+            for route in $routes
+                Core.eval(A, :(const \$(Symbol(:redefine_, route)) = 2))
+                Base.delete_binding(A, Symbol(:delete_, route))
+                Core.eval(A, :(const \$(Symbol(:define_, route)) = 2))
+            end
+            # makes the names that start with `using` ambiguous
+            Core.eval(B.Import, :(using ImportThroughA.$other))
+            Core.eval(B.Reexport, :(using ImportThroughA.$other))
+            Core.eval(B.Empty, :(Base.Experimental.@reexport using ImportThroughA.$other))
+            try_get(f) = try invokelatest(f) catch e; nameof(typeof(e)) end
+            for route in $routes, change in (:redefine, :delete, :define, $(repr(using_)))
+                M = getglobal(C, route)
+                x = Symbol(change, :_, route)
+                println(x, " ", try_get(getglobal(M, Symbol(:get_, x))), " ", try_get(() -> getglobal(M, x)))
+            end
+            println(try_get(C.ChainEmpty.get))
+            """
+        pathsep = Sys.iswindows() ? ';' : ':'
+        cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -e $script`,
+                     "JULIA_LOAD_PATH" => join(LOAD_PATH, pathsep), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, pathsep))
+        expected = (:redefine => 2, :delete => :UndefVarError, :define => 2, using_ => :UndefVarError)
+        @test readlines(cmd) == [["$(change)_$route $value $value" for route in routes for (change, value) in expected]; "2"]
+    end
+end
+
 precompile_test_harness("MainImportDisallow") do load_path
     write(joinpath(load_path, "MainImportDisallow.jl"),
         """

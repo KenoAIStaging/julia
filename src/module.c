@@ -728,9 +728,16 @@ JL_DLLEXPORT jl_binding_partition_t *jl_maybe_reresolve_implicit(jl_binding_t *b
     struct implicit_search_gap gap;
     while (1) {
         jl_binding_partition_t *bpart = jl_get_binding_partition_if_present(b, new_max_world+1, &gap);
-        assert(bpart == jl_atomic_load_relaxed(&b->partitions));
-        assert(bpart);
-        struct implicit_search_resolution resolution = jl_resolve_implicit_import(b, bpart->kind, 0, new_max_world+1, 0);
+        assert(!bpart || bpart == jl_atomic_load_relaxed(&b->partitions));
+        struct implicit_search_resolution resolution =
+            jl_resolve_implicit_import(b, bpart ? bpart->kind : gap.inherited_flags, 0, new_max_world+1, 0);
+        if (!bpart) {
+            // `jl_get_importing_binding` only looked it up in the world before the change
+            bpart = jl_implicit_import_resolved(b, gap, resolution);
+            if (bpart)
+                return bpart;
+            continue;
+        }
         int resolution_unchanged = bpart->restriction == resolution.binding_or_const && jl_binding_kind(bpart) == resolution.ultimate_kind &&
                                    (bpart->kind & DEPWARN_FLAGS) == resolution.deprecation_flags &&
                                    ((bpart->kind & PARTITION_FLAG_IMPLICITLY_EXPORTED) != 0) == resolution.should_be_reexported;
@@ -1929,12 +1936,41 @@ void jl_module_initial_using(jl_module_t *to, jl_module_t *from)
     jl_add_usings_backedge(from, to);
 }
 
-// Resolve `b` again if it is an implicit import that was looked up in the latest world
-static void recompute_implicit_import(jl_binding_t *b, size_t new_world) JL_CANSAFEPOINT
+// If a module looks up a name through another one, that creates a binding (if the name is reexported) and a
+// partition there. But a package image does not store those for modules of other images. So for a module that was
+// loaded from an image, code from another image can depend on them although they are missing.
+static int may_miss_bindings(jl_module_t *m) JL_NOTSAFEPOINT
 {
-    jl_binding_partition_t *bpart = jl_atomic_load_relaxed(&b->partitions);
+    return jl_atomic_load_relaxed(&m->has_reexports) && jl_object_in_image((jl_value_t*)m);
+}
+
+// Get the binding for `s` in `m`, with the partition for `world`, to pass on a change after that world. Returns
+// `NULL` if nothing can depend on it.
+static jl_binding_t *get_importing_binding(jl_module_t *m JL_PROPAGATES_ROOT, jl_sym_t *s, size_t world) JL_CANSAFEPOINT
+{
+    jl_binding_t *b = jl_get_module_binding(m, s, may_miss_bindings(m));
+    if (b && jl_object_in_image((jl_value_t*)m)) {
+        // If there is a partition, it can be from before an earlier change that did not affect it
+        jl_binding_partition_t *bpart = jl_atomic_load_relaxed(&b->partitions);
+        if (!bpart || jl_atomic_load_relaxed(&bpart->max_world) < world)
+            jl_get_binding_partition(b, world);
+    }
+    return b;
+}
+
+JL_DLLEXPORT jl_value_t *jl_get_importing_binding(jl_module_t *m, jl_sym_t *s, size_t world)
+{
+    jl_binding_t *b = get_importing_binding(m, s, world);
+    return b ? (jl_value_t*)b : jl_nothing;
+}
+
+// Resolve the implicit import of `s` in `m` again if something can depend on it
+static void recompute_implicit_import(jl_module_t *m, jl_sym_t *s, size_t new_world) JL_CANSAFEPOINT
+{
+    jl_binding_t *b = get_importing_binding(m, s, new_world-1);
+    jl_binding_partition_t *bpart = b ? jl_atomic_load_relaxed(&b->partitions) : NULL;
     if (bpart && jl_bkind_is_some_implicit(jl_binding_kind(bpart)) &&
-        jl_atomic_load_relaxed(&bpart->max_world) == ~(size_t)0)
+        jl_atomic_load_relaxed(&bpart->max_world) >= new_world-1)
         jl_replace_binding_locked(b, bpart, NULL, PARTITION_FAKE_KIND_IMPLICIT_RECOMPUTE, new_world);
 }
 
@@ -1945,8 +1981,36 @@ static void recompute_implicit_imports(jl_module_t *m, size_t new_world) JL_CANS
         jl_binding_t *b = (jl_binding_t*)jl_svecref(table, i);
         if ((void*)b == jl_nothing)
             break;
-        recompute_implicit_import(b, new_world);
+        recompute_implicit_import(m, b->globalref->name, new_world);
         table = jl_atomic_load_relaxed(&m->bindings);
+    }
+}
+
+static void _materialize_reexported_bindings(jl_module_t *m, size_t world, jl_array_t *visited_modules) JL_CANSAFEPOINT;
+
+// Resolve the names that `from` exports again in `m`
+static void recompute_implicit_imports_from(jl_module_t *m, jl_module_t *from, size_t new_world) JL_CANSAFEPOINT
+{
+    if (jl_atomic_load_relaxed(&from->has_reexports)) {
+        // `from` only has bindings for the reexported names that were looked up in it before,
+        // so go through the bindings of `m` instead if those are complete.
+        if (!may_miss_bindings(m)) {
+            recompute_implicit_imports(m, new_world);
+            return;
+        }
+        jl_array_t *visited_modules = jl_alloc_vec_any(0);
+        JL_GC_PUSH1(&visited_modules);
+        _materialize_reexported_bindings(from, new_world-1, visited_modules);
+        JL_GC_POP();
+    }
+    jl_svec_t *table = jl_atomic_load_relaxed(&from->bindings);
+    for (size_t i = 0; i < jl_svec_len(table); i++) {
+        jl_binding_t *b = (jl_binding_t*)jl_svecref(table, i);
+        if ((void*)b == jl_nothing)
+            break;
+        if (jl_bpart_is_exported(jl_get_binding_partition(b, new_world)->kind))
+            recompute_implicit_import(m, b->globalref->name, new_world);
+        table = jl_atomic_load_relaxed(&from->bindings);
     }
 }
 
@@ -2005,36 +2069,18 @@ JL_DLLEXPORT void jl_module_using(jl_module_t *to, jl_module_t *from, size_t fla
 
     JL_UNLOCK(&to->lock);
 
-    // Go through all exported bindings. If we have a binding for this in the
-    // importing module and it is some import or guard, we need to recompute
-    // it.
-    if (jl_atomic_load_relaxed(&from->has_reexports)) {
-        // `from` only has bindings for the reexported names that were looked up in it before,
-        // so go through the bindings of the importing module instead.
-        recompute_implicit_imports(to, new_world);
-    }
-    else {
-        jl_svec_t *table = jl_atomic_load_relaxed(&from->bindings);
-        for (size_t i = 0; i < jl_svec_len(table); i++) {
-            jl_binding_t *b = (jl_binding_t*)jl_svecref(table, i);
-            if ((void*)b == jl_nothing)
-                break;
-            jl_binding_partition_t *frombpart = jl_get_binding_partition(b, new_world);
-            if (jl_bpart_is_exported(frombpart->kind)) {
-                jl_binding_t *tob = jl_get_module_binding(to, b->globalref->name, 0);
-                if (tob)
-                    recompute_implicit_import(tob, new_world);
-            }
-            table = jl_atomic_load_relaxed(&from->bindings);
-        }
-    }
+    recompute_implicit_imports_from(to, from, new_world);
 
     // Before the first reexport, a lookup through the importing module did not create a binding
     // there, so the modules that are `using` it do not find out through the above.
     if (is_first_reexport && to->usings_backedges != jl_nothing) {
         jl_array_t *users = (jl_array_t*)to->usings_backedges;
-        for (size_t i = 0; i < jl_array_nrows(users); i++)
-            recompute_implicit_imports((jl_module_t*)jl_array_ptr_ref(users, i), new_world);
+        for (size_t i = 0; i < jl_array_nrows(users); i++) {
+            jl_module_t *user = (jl_module_t*)jl_array_ptr_ref(users, i);
+            recompute_implicit_imports(user, new_world);
+            if (may_miss_bindings(user))
+                recompute_implicit_imports_from(user, from, new_world);
+        }
     }
 
     jl_add_usings_backedge(from, to);

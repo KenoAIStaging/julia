@@ -217,6 +217,7 @@
     XX(jl_get_module_optlevel) \
     XX(jl_get_module_usings_backedges) \
     XX(jl_get_module_binding_or_nothing) \
+    XX(jl_get_importing_binding) \
     XX(jl_get_next_task) \
     XX(jl_get_nth_field) \
     XX(jl_get_nth_field_checked) \
