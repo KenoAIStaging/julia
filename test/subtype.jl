@@ -3916,6 +3916,10 @@ end
 @test typeintersect(Tuple{Tuple{Tuple{Int,Vararg{Int}}}, Vararg{Tuple{NTuple{N,Int}, Vararg{Int,N}}}} where N, Tuple{Vararg{T}} where T) ==
     Tuple{Tuple{Tuple{Int,Vararg{Int}}}}
 
+# `N` is known when the intersection is repeated
+@test typeintersect(NTuple{3,NTuple{N,Int}} where N, Tuple{Tuple{Int,Vararg{Int}}, Tuple{Int,Vararg{String}}, Tuple{Vararg{Int}}}) ==
+    NTuple{3,Tuple{Int}}
+
 # issue #65566: each variable of a `Union` member used to be intersected twice, nested
 struct Cache65566{P, M} end
 struct Problem65566{A, B, C, D, E, F, G, H, I, J} end
