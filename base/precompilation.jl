@@ -1573,8 +1573,9 @@ end
 # This should be called after unlocking require_lock.
 function wait_for_pending_package(pkg::PkgId)
     is_package_pending(pkg) || return false
-    printpkgstyle(stderr, :Info, "$(pkg.name) is currently being precompiled in the background. Waiting for it to finish...", color = Base.info_color())
-    monitor_background_precompile(stderr, false, pkg)
+    # `@invokelatest` so that methods added by packages cannot invalidate `require` through the monitor
+    @invokelatest printpkgstyle(stderr, :Info, "$(pkg.name) is currently being precompiled in the background. Waiting for it to finish...", color = Base.info_color())
+    @invokelatest monitor_background_precompile(stderr, false, pkg)
     return true
 end
 

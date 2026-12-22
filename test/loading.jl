@@ -1599,6 +1599,19 @@ end
     @test readchomp(`$(Base.julia_cmd()) --startup-file=no -e $script`) == "false"
 end
 
+# `require` may have to run the background precompile monitor, but must not be invalidated with it
+@testset "a package's `>` method does not invalidate `require`" begin
+    script = """
+        sig = (Base._require_prelocked, (Base.PkgId, Nothing))
+        precompile(sig...)
+        ci = Base.method_instance(sig...).cache
+        struct NotANumber <: Real end
+        Base.:(>)(::NotANumber, ::Real) = false
+        print(ci.max_world == typemax(UInt))
+        """
+    @test readchomp(`$(Base.julia_cmd()) --startup-file=no -e $script`) == "true"
+end
+
 @testset "Loading with incomplete manifest/depot #45977" begin
     mktempdir() do tmp
         # Set up a stacked env.
