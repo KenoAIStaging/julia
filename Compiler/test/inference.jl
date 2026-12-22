@@ -8306,6 +8306,20 @@ global_decl_defined2 = 42
     return global_decl_defined2
 end |> Compiler.is_nothrow
 
+# `isdefinedglobal(m, s, false)` is only folded if bindings are static, since it depends on whether `s` is imported
+module IsDefinedGlobalImports
+    module A; export x; const x = 1; end
+    module Implicit; using ..A; end
+    module Explicit; import ..A: x; end
+    module Own; const x = 1; end
+end
+for (M, isown) in ((IsDefinedGlobalImports.Implicit, false), (IsDefinedGlobalImports.Explicit, false), (IsDefinedGlobalImports.Own, true))
+    f = @eval () -> Val(isdefinedglobal($M, :x, false))
+    @test Base.infer_return_type(f, (); interp=AssumeBindingsStaticInterp()) === Val{isown}
+    @test Base.infer_return_type(f, ()) !== Val{isown}
+    @test f() === Val(isown)
+end
+
 @eval get_exception() = $(Expr(:the_exception))
 @test Base.infer_return_type() do
     get_exception()

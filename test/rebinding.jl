@@ -936,6 +936,37 @@ module RedirectTypedGlobal
     end
 end
 
+# `isdefinedglobal(m, s, false)` depends on whether the name is imported, even if its value stays the same
+module RebindingIsDefinedGlobalImport
+    using Test
+
+    module A; export x, y; const x = 1; global y = 1; end
+    module Implicit; using ..A; end
+    module Explicit; import ..A: x, y; end
+    module Own; const x = 1; global y = 1; end
+    for M in (Implicit, Explicit, Own), s in (:x, :y)
+        @eval $(Symbol(:has_own_, nameof(M), :_, s))() = isdefinedglobal($M, $(QuoteNode(s)), false)
+        @eval $(Symbol(:has_, nameof(M), :_, s))() = isdefinedglobal($M, $(QuoteNode(s)))
+    end
+
+    @test has_Implicit_x() && has_Implicit_y() && has_Explicit_x() && has_Explicit_y() && has_Own_x() && has_Own_y()
+    @test !has_own_Implicit_x()
+    @test !has_own_Implicit_y()
+    @test !has_own_Explicit_x()
+    @test !has_own_Explicit_y()
+    @test has_own_Own_x()
+    @test has_own_Own_y()
+
+    # From an import to a definition with the same value, and the other way around
+    Core.eval(Implicit, :(const x = 1))
+    @test has_Implicit_x()
+    @test has_own_Implicit_x()
+    Base.delete_binding(Own, :x)
+    Core.eval(Own, :(import ..A: x))
+    @test has_Own_x()
+    @test !has_own_Own_x()
+end
+
 # Test @reexport
 module ReexportTests
     using Test

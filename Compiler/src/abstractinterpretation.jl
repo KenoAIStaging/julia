@@ -3793,9 +3793,13 @@ function abstract_eval_isdefinedglobal(interp::AbstractInterpreter, mod::Module,
     effects = EFFECTS_TOTAL
     gr = GlobalRef(mod, sym)
     if allow_import !== true
-        gr = GlobalRef(mod, sym)
+        if !InferenceParams(interp).assume_bindings_static
+            # `binding_access_key` does not capture whether a name is imported, so this code
+            # would not be invalidated if that changes. Leave the query to the runtime.
+            return CallMeta(RTEffects(rt, Union{}, Effects(generic_isdefinedglobal_effects, nothrow=true)), NoCallInfo())
+        end
         partition = lookup_binding_partition!(interp, gr, sv)
-        if allow_import !== true && !is_leaf_partition(partition)
+        if is_some_imported(binding_kind(partition))
             if allow_import === false
                 rt = Const(false)
             else
