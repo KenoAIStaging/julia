@@ -191,6 +191,8 @@ include("abstractinterpretation.jl")
 include("typeinfer.jl")
 include("optimize.jl")
 
+include("unified/UnifiedIR.jl")
+
 include("bootstrap.jl")
 include("linkpolicy.jl")
 include("precompile.jl")
@@ -217,6 +219,7 @@ else
     function load_irshow!()
         include(IRShow, "ssair/show.jl")
         include(TrimVerifier, "verifytrim.jl")
+        UnifiedIR.include("show.jl")
     end
     # During bootstrap, skip including these files and defer to base/show.jl to include it later
 end
