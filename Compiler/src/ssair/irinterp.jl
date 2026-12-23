@@ -420,7 +420,9 @@ function ir_abstract_constant_propagation(interp::AbstractInterpreter, irsv::IRI
                 for idx2 in (idx+1:lstmt-1)
                     ir[SSAValue(idx2)] = nothing
                 end
-                ir[SSAValue(lstmt)][:stmt] = ReturnNode()
+                linst = ir[SSAValue(lstmt)]
+                linst[:stmt] = ReturnNode()
+                linst[:type] = Bottom # with another type, DCE could delete it
             end
             return false
         end

@@ -1535,6 +1535,7 @@ function kill_edge_terminator!(compact::IncrementalCompact, active_bb::Int, from
                 compact.result[stmt][:stmt] = nothing
             end
             compact.result[last(stmts)][:stmt] = ReturnNode()
+            compact.result[last(stmts)][:type] = Union{} # with another type, DCE could delete it
         else
             # Tell compaction to not schedule this block. A value of -2 here
             # indicates that the block is not to be scheduled, but there should
