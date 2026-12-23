@@ -491,6 +491,146 @@ let n = 16, B = rand(4, n), a = rand(n)
     @test acc63129!(zeros(n, n), input, n) ≈ ref
 end
 
+# An `@aliasscope` holds for the code that is inside of it, and only for that, no matter how
+# control leaves it. No two scopes are the same, nor are those of two iterations of a loop. In each
+# function here, `a` and `b` may be the same array, because no scope reads an element of `Const(a)`
+# and writes to the same element of `b`.
+module AliasScopes
+    using Base.Experimental: @aliasscope, Const
+    @inline read1(a) = @inbounds Const(a)[1]
+    @inline write1(b, v) = @inbounds b[1] = v
+    @inline function outside(a, b)
+        x = read1(a)
+        write1(b, 42)
+        return x + read1(a)
+    end
+    function with_return(a, b, c)
+        if c
+            @aliasscope return read1(a)
+        end
+        return outside(a, b)
+    end
+    @inline callee(a) = @aliasscope return read1(a)
+    with_inlined_return(a, b, c) = callee(a) + outside(a, b)
+    function with_break(a, b, c)
+        while true
+            @aliasscope begin
+                c |= read1(a) > 0
+                break
+            end
+        end
+        return outside(a, b)
+    end
+    function with_continue(a, b, c)
+        s = 0
+        for i in 1:2
+            s += outside(a, b)
+            write1(b, 1)
+            @aliasscope c || continue
+            s += read1(a)
+        end
+        return s
+    end
+    function with_goto(a, b, c)
+        @aliasscope begin
+            c |= read1(a) > 0
+            @goto out
+        end
+        @label out
+        return outside(a, b)
+    end
+    function with_goto_into(a, b, c)
+        @goto inside
+        @aliasscope begin
+            @label inside
+            c |= read1(a) > 0
+        end
+        return outside(a, b)
+    end
+    function with_nested_break(a, b, c)
+        s = 0
+        for i in 1:2
+            @aliasscope begin
+                s += read1(a)
+                @aliasscope i == 1 && break
+            end
+        end
+        return s + outside(a, b)
+    end
+    function with_throw(a, b, c)
+        try
+            @aliasscope throw(read1(a))
+        catch
+        end
+        return outside(a, b)
+    end
+    function with_finally(a, b, c)
+        while true
+            @aliasscope try
+                c |= read1(a) > 0
+                break
+            finally
+                c && @aliasscope read1(a)
+            end
+        end
+        return outside(a, b)
+    end
+    function with_siblings(a, b, c)
+        x = @aliasscope read1(a)
+        @aliasscope write1(b, 42)
+        return x + @aliasscope read1(a)
+    end
+    function with_iterations(a, b, c)
+        s = i = 0
+        while true
+            i += 1
+            @aliasscope begin
+                if i == 2
+                    write1(b, 42)
+                    continue
+                end
+                s += read1(a)
+            end
+            i < length(a) || return s
+        end
+    end
+    @inline function next(a, b, i)
+        @aliasscope begin
+            x = @inbounds Const(a)[i]
+            @inbounds b[i + 1] = x + 1
+            return x
+        end
+    end
+    function with_inlined_iterations(a, b, c)
+        s = 0
+        for i in 1:length(a)-1
+            s += next(a, b, i)
+        end
+        return s
+    end
+    # may still be optimized, also in front of an exit
+    kept(a::MemoryRef{Int}, b::MemoryRef{Int}, c::Bool) = @aliasscope begin
+        x = Core.const_memoryrefget(a, :not_atomic, false)
+        Core.memoryrefset!(b, 42, :not_atomic, false)
+        c && return x + Core.const_memoryrefget(a, :not_atomic, false)
+        Core.memoryrefset!(b, 43, :not_atomic, false)
+        x + Core.const_memoryrefget(a, :not_atomic, false)
+    end
+end
+@testset "extent of `@aliasscope`: $f" for (f, expected) in (
+        AliasScopes.with_return => 43, AliasScopes.with_inlined_return => 44,
+        AliasScopes.with_break => 43, AliasScopes.with_continue => 86,
+        AliasScopes.with_goto => 43, AliasScopes.with_goto_into => 43,
+        AliasScopes.with_nested_break => 44, AliasScopes.with_throw => 43,
+        AliasScopes.with_finally => 43, AliasScopes.with_siblings => 43,
+        AliasScopes.with_iterations => 799, AliasScopes.with_inlined_iterations => 210)
+    v = [i == 1 ? 1 : 0 for i in 1:21]
+    @test f(v, v, false) == expected
+end
+let str = get_llvm(AliasScopes.kept, Tuple{MemoryRef{Int}, MemoryRef{Int}, Bool})
+    @test count("load $Iptr", str) == 1 broken=(opt_level < 2)
+end
+
 # Issue #10208 - Unnecessary boxing for calling objectid
 struct FooDictHash{T}
     x::T

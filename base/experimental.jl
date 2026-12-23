@@ -46,6 +46,9 @@ end
 Allow the compiler to assume that all `Const`s are not being modified through stores
 within this scope, even if the compiler can't prove this to be the case.
 
+The scope should be around whole loops. The compiler ignores a scope that is itself inside
+of a loop, also if it got there by inlining.
+
 !!! warning
     Experimental API. Subject to change without deprecation.
 """

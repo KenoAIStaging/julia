@@ -1163,6 +1163,75 @@ end
               simple_aliasscope(A,B), A, B
           end); edition) == (0, [4,5,6], [4,5,6])
 
+    # each way out of an aliasscope ends it, so that on every path to a statement
+    # the same number is active, and none at a `return`
+    function aliasscopes_balanced(ci)
+        depth = fill(-1, length(ci.code))
+        work = [1 => 0]
+        while !isempty(work)
+            pc, d = pop!(work)
+            if depth[pc] != -1
+                depth[pc] == d || return false
+                continue
+            end
+            depth[pc] = d
+            st = ci.code[pc]
+            if st isa Core.ReturnNode
+                d == 0 || return false
+                continue
+            elseif st isa Core.GotoNode
+                push!(work, st.label => d)
+                continue
+            elseif st isa Core.GotoIfNot
+                push!(work, st.dest => d)
+            elseif st isa Core.EnterNode
+                push!(work, st.catch_dest => d)
+            end
+            d += Meta.isexpr(st, :aliasscope) - Meta.isexpr(st, :popaliasscope)
+            push!(work, pc + 1 => d)
+        end
+        return maximum(depth) == 3
+    end
+    @testset "leaving an aliasscope" for eval in (jl_eval, fl_eval)
+        eval(test_mod, :(function leave_aliasscope(c::Vector{Bool})
+            for i in 1:3
+                Base.Experimental.@aliasscope begin
+                    c[1] && break
+                    c[2] && continue
+                    try
+                        Base.Experimental.@aliasscope begin
+                            c[3] && break
+                            c[4] && return i
+                            Base.Experimental.@aliasscope c[5] && @goto out
+                        end
+                        Base.Experimental.@aliasscope c[6] && @goto out
+                    catch
+                        Base.Experimental.@aliasscope c[7] && return c[8]
+                    end
+                    try
+                        Base.Experimental.@aliasscope begin
+                            c[9] && continue
+                            c[10] && return i
+                        end
+                    finally
+                        Base.Experimental.@aliasscope c[11] && error()
+                    end
+                    c[12] && @goto out
+                end
+            end
+            return 0
+            @label out
+            return -1
+        end))
+        f = Base.invokelatest(getglobal, test_mod, :leave_aliasscope)
+        @test aliasscopes_balanced(only(Base.invokelatest(code_lowered, f)))
+        for (i, r) in (0 => 0, 1 => 0, 2 => 0, 3 => 0, 4 => 1, 5 => -1, 6 => -1, 9 => 0, 10 => 1, 12 => -1)
+            c = fill(false, 12)
+            i == 0 || (c[i] = true)
+            @test Base.invokelatest(f, c) == r
+        end
+    end
+
     @test JuliaLowering.include_string(test_mod, """@fastmath 1 <= 2 <= 3""")
 
     # top-level nospecialize

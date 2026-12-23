@@ -4704,13 +4704,14 @@ f(x) = yt(x)
         (label-counter 0)     ;; counter for generating label addresses
         (label-map (table))   ;; maps label names to generated addresses
         (label-nesting (table)) ;; exception handler and catch block nesting of each label
-        (finally-handler #f)  ;; Current finally block info: `(var label map level tokens)`
+        (finally-handler #f)  ;; Current finally block info: `(var label map handler-tokens catch-tokens aliasscopes)`
                               ;; `map` is a list of `(tag . action)` which will
                               ;; be emitted at the exit of the block. Code
                               ;; should enter the finally block via `enter-finally-block`.
         (handler-goto-fixups '())  ;; `goto`s that might need `leave` exprs added
         (handler-token-stack '())  ;; tokens identifying handler stack while active
-        (catch-token-stack '())) ;; tokens identifying handler enter for current catch blocks
+        (catch-token-stack '()) ;; tokens identifying handler enter for current catch blocks
+        (aliasscope-stack '())) ;; an object for each active `aliasscope`
     (define (emit c)
       (or c (raise "missing value in IR"))
       (set! code (cons c code))
@@ -4747,8 +4748,14 @@ f(x) = yt(x)
                 (if pexc (emit pexc)))
               (let ((plist (pop-handler-list handler-token-stack (cdr dest-handler-tokens) '())))
                 (emit `(leave ,@plist)))
+              (for-each emit (popaliasscope-list aliasscope-stack (list-ref finally-handler 5)))
               (emit `(goto ,label))))
         tag))
+    ;; A `popaliasscope` for each `aliasscope` which is left. As opposed to handlers,
+    ;; it is fine to jump into one: it isn't active then.
+    (define (popaliasscope-list src-scopes dest-scopes)
+      (map (lambda (s) '(popaliasscope))
+           (filter (lambda (s) (not (memq s dest-scopes))) src-scopes)))
     (define (pop-exc-expr src-tokens dest-tokens)
       (if (eq? src-tokens dest-tokens)
           #f
@@ -4792,6 +4799,7 @@ f(x) = yt(x)
                (x (emit- x)))
           (let ((pexc (pop-exc-expr catch-token-stack '())))
             (if pexc (emit pexc)))
+          (for-each emit (popaliasscope-list aliasscope-stack '()))
           (emit `(return ,x))))
       (if x
           (if (null? handler-token-stack)
@@ -4815,6 +4823,7 @@ f(x) = yt(x)
                 (if pexc (emit pexc)))
               (let ((plist (pop-handler-list handler-token-stack dest-handler-tokens '())))
                 (if plist (emit `(leave ,@plist))))
+              (for-each emit (popaliasscope-list aliasscope-stack (list-ref labl 5)))
               (emit `(goto ,(cadr labl)))))))
     (define (new-mutable-var . name)
       (let ((g (if (null? name) (gensy) (named-gensy (car name)))))
@@ -5143,7 +5152,7 @@ f(x) = yt(x)
                      (put! label-nesting name 'symbolicblock)))
                ;; Compile body with this block in break-labels
                (let ((body-val (compile body
-                                        (cons (list name endl handler-token-stack catch-token-stack result-var)
+                                        (cons (list name endl handler-token-stack catch-token-stack result-var aliasscope-stack)
                                               break-labels)
                                         need-value #f)))
                  ;; If body produces a value and we haven't broken, assign it to result-var
@@ -5213,7 +5222,7 @@ f(x) = yt(x)
              (if (eq? (car e) 'symboliclabel)
                  (if (has? label-nesting (cadr e))
                      (error (string "label \"" (cadr e) "\" defined multiple times"))
-                     (put! label-nesting (cadr e) (list handler-token-stack catch-token-stack))))
+                     (put! label-nesting (cadr e) (list handler-token-stack catch-token-stack aliasscope-stack))))
              (let ((m (get label-map (cadr e) #f)))
                (if m
                    (emit `(label ,m))
@@ -5232,7 +5241,7 @@ f(x) = yt(x)
                (emit `(null))  ;; save space for `leave` that might be needed
                (emit `(goto ,m))
                (set! handler-goto-fixups
-                     (cons (list code handler-token-stack catch-token-stack (cadr e)) handler-goto-fixups))
+                     (cons (list code handler-token-stack catch-token-stack (cadr e) aliasscope-stack) handler-goto-fixups))
                #f))
 
             ;; exception handlers are lowered using
@@ -5256,7 +5265,7 @@ f(x) = yt(x)
                ;; handler block entry
                (emit `(= ,handler-token (enter ,catch ,@(compile-args scope break-labels))))
                (set! handler-token-stack (cons handler-token handler-token-stack))
-               (if finally (begin (set! my-finally-handler (list finally endl '() handler-token-stack catch-token-stack))
+               (if finally (begin (set! my-finally-handler (list finally endl '() handler-token-stack catch-token-stack aliasscope-stack))
                                   (set! finally-handler my-finally-handler)
                                   (emit `(= ,finally -1))))
                (let* ((v1 (compile (cadr e) break-labels value #f)) ;; emit try block code
@@ -5444,7 +5453,11 @@ f(x) = yt(x)
                       (assert (not rett))
                       (set! rett (caddr e)))
                      (else
-                      (emit e)))
+                      (emit e)
+                      (cond ((eq? (car e) 'aliasscope)
+                             (set! aliasscope-stack (cons (list 'aliasscope) aliasscope-stack)))
+                            ((and (eq? (car e) 'popaliasscope) (pair? aliasscope-stack))
+                             (set! aliasscope-stack (cdr aliasscope-stack))))))
                (if (and tail (not have-ret?))
                    (emit-return tail '(null)))
                '(null)))
@@ -5506,7 +5519,8 @@ f(x) = yt(x)
                 (let ((point (car x))
                       (src-handler-tokens (cadr x))
                       (src-catch-tokens (caddr x))
-                      (lab   (cadddr x)))
+                      (lab   (cadddr x))
+                      (src-aliasscopes (list-ref x 4)))
                   (let ((target-nesting (get label-nesting lab #f)))
                     (if (not target-nesting)
                         (error (string "label \"" lab "\" referenced but not defined")))
@@ -5514,11 +5528,14 @@ f(x) = yt(x)
                     (if (eq? target-nesting 'symbolicblock)
                         (error (string "cannot use @goto to jump to @label block \"" lab "\"")))
                     (let ((target-handler-tokens (car target-nesting))
-                          (target-catch-tokens (cadr target-nesting)))
+                          (target-catch-tokens (cadr target-nesting))
+                          (target-aliasscopes (caddr target-nesting)))
                       (let ((plist (pop-handler-list src-handler-tokens target-handler-tokens lab)))
                         (if plist (set-car! (cdr point) `(leave ,@plist))))
                       (let ((pexc (pop-exc-expr src-catch-tokens target-catch-tokens)))
-                        (if pexc (set-cdr! point (cons pexc (cdr point)))))))))
+                        (if pexc (set-cdr! point (cons pexc (cdr point)))))
+                      (let ((pops (popaliasscope-list src-aliasscopes target-aliasscopes)))
+                        (set-cdr! point (append pops (cdr point))))))))
               handler-goto-fixups)
     (let* ((stmts (reverse! code))
            (di    (definitely-initialized-vars stmts vi))

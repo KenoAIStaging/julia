@@ -20,17 +20,19 @@ function is_ssa(ctx, ex)
     head(ex) == :bindingid && get_binding(ctx, ex).is_ssa
 end
 
-# Target to jump to, including info on try handler nesting and catch block
-# nesting
+# Target to jump to, including info on try handler, catch block, and
+# `aliasscope` nesting
 struct JumpTarget
     label::SyntaxTree
     handler_token_stack::Vector{SyntaxTree}
     catch_token_stack::Vector{SyntaxTree}
+    aliasscope_stack::Vector{Int}
     result_var::Union{SyntaxTree, Nothing}  # for symbolicblock valued breaks
 end
 
 function JumpTarget(label::SyntaxTree, ctx, result_var=nothing)
-    JumpTarget(label, copy(ctx.handler_token_stack), copy(ctx.catch_token_stack), result_var)
+    JumpTarget(label, copy(ctx.handler_token_stack), copy(ctx.catch_token_stack),
+               copy(ctx.aliasscope_stack), result_var)
 end
 
 struct JumpOrigin
@@ -38,10 +40,12 @@ struct JumpOrigin
     index::Int
     handler_token_stack::Vector{SyntaxTree}
     catch_token_stack::Vector{SyntaxTree}
+    aliasscope_stack::Vector{Int}
 end
 
 function JumpOrigin(goto::SyntaxTree, index, ctx)
-    JumpOrigin(goto, index, copy(ctx.handler_token_stack), copy(ctx.catch_token_stack))
+    JumpOrigin(goto, index, copy(ctx.handler_token_stack), copy(ctx.catch_token_stack),
+               copy(ctx.aliasscope_stack))
 end
 
 struct FinallyHandler
@@ -73,6 +77,7 @@ mutable struct LinearIRContext <: AbstractLoweringContext
     const break_label_stack::Vector{NameKey}  # tracks nesting order of symbolicblock labels
     const handler_token_stack::Vector{SyntaxTree}
     const catch_token_stack::Vector{SyntaxTree}
+    const aliasscope_stack::Vector{Int}  # index in `code` of each active `aliasscope`
     const finally_handlers::Vector{FinallyHandler}
     const symbolic_jump_targets::Dict{NameKey,JumpTarget}
     const symbolic_jump_origins::Vector{JumpOrigin}
@@ -92,7 +97,7 @@ function LinearIRContext(ctx, is_toplevel_thunk, lambda_bindings)
                     is_toplevel_thunk, lambda_bindings, Dict{IdTag,IdTag}(),
                     Ref{Union{Nothing,SyntaxTree}}(nothing),
                     Dict{NameKey,JumpTarget}(), NameKey[],
-                    SyntaxList(), SyntaxList(),
+                    SyntaxList(), SyntaxList(), Int[],
                     Vector{FinallyHandler}(), Dict{NameKey,JumpTarget}(),
                     Vector{JumpOrigin}(), Set{NameKey}(), Dict{Symbol, Any}(), ctx.mod)
 end
@@ -219,6 +224,22 @@ function emit_leave_handler(ctx::LinearIRContext, srcref, dest_tokens)
     end
 end
 
+# The number of `aliasscope`s that a jump from `src_scopes` to `dest_scopes` leaves.
+# As opposed to handlers, it is fine to jump into one: it isn't active then.
+function count_left_aliasscopes(src_scopes, dest_scopes)
+    n = 0
+    while n < min(length(src_scopes), length(dest_scopes)) && src_scopes[n+1] == dest_scopes[n+1]
+        n += 1
+    end
+    length(src_scopes) - n
+end
+
+function emit_popaliasscope(ctx::LinearIRContext, srcref, dest_scopes)
+    for _ in 1:count_left_aliasscopes(ctx.aliasscope_stack, dest_scopes)
+        emit(ctx, @ast ctx srcref [:popaliasscope])
+    end
+end
+
 # Enter the current finally block via a jump (on_exit ∈ (:return, :break)).
 #
 # An integer tag is created to identify the current code path and select the
@@ -231,6 +252,7 @@ function enter_finally_block(ctx, srcref, on_exit, value)
     emit(ctx, @ast ctx srcref [:(=) handler.tagvar tag::value])
     emit_pop_exception(ctx, srcref, handler.target.catch_token_stack)
     emit_leave_handler(ctx, srcref, handler.target.handler_token_stack[1:end-1])
+    emit_popaliasscope(ctx, srcref, handler.target.aliasscope_stack)
     emit(ctx, @ast ctx srcref [:goto handler.target.label])
     tag
 end
@@ -249,6 +271,7 @@ function _actually_return(ctx, ex)
         ex = emit_assign_tmp(ctx, ex, "return_tmp")
     end
     emit_pop_exception(ctx, ex, SyntaxList())
+    emit_popaliasscope(ctx, ex, Int[])
     emit(ctx, @ast ctx ex [:return ex])
     return nothing
 end
@@ -338,6 +361,7 @@ function emit_break(ctx, ex)
     else
         emit_pop_exception(ctx, ex, target.catch_token_stack)
         emit_leave_handler(ctx, ex, target.handler_token_stack)
+        emit_popaliasscope(ctx, ex, target.aliasscope_stack)
         emit(ctx, @ast ctx ex [:goto target.label])
     end
 end
@@ -860,6 +884,9 @@ function compile(ctx::LinearIRContext, ex, needs_value, in_tail_pos)
         push!(ctx.symbolic_jump_origins, JumpOrigin(ex, length(ctx.code)+1, ctx))
         emit(ctx, newleaf(ex, :tombstone)) # ? pop_exception
         emit(ctx, newleaf(ex, :tombstone)) # ? leave
+        for _ in ctx.aliasscope_stack
+            emit(ctx, newleaf(ex, :tombstone)) # ? popaliasscope
+        end
         emit(ctx, newleaf(ex, :tombstone)) # ? goto
         nothing
     elseif k == :return
@@ -1041,6 +1068,11 @@ function compile(ctx::LinearIRContext, ex, needs_value, in_tail_pos)
         k == :inline || k == :noinline || k == :purity ||
         k == :aliasscope || k == :popaliasscope
         emit(ctx, ex) # if absorbed in flags, converted to nothing later
+        if k == :aliasscope
+            push!(ctx.aliasscope_stack, length(ctx.code))
+        elseif k == :popaliasscope && !isempty(ctx.aliasscope_stack)
+            pop!(ctx.aliasscope_stack)
+        end
         if needs_value
             val = @ast ctx ex (::nothing)
             if in_tail_pos
@@ -1187,6 +1219,11 @@ function compile_body(ctx::LinearIRContext, ex)
         if !isnothing(leave_ex)
             @jl_assert head(ctx.code[i]) == :tombstone ctx.code[i]
             ctx.code[i] = leave_ex
+            i += 1
+        end
+        for _ in 1:count_left_aliasscopes(origin.aliasscope_stack, target.aliasscope_stack)
+            @jl_assert head(ctx.code[i]) == :tombstone ctx.code[i]
+            ctx.code[i] = @ast ctx origin.goto [:popaliasscope]
             i += 1
         end
         @jl_assert head(ctx.code[i]) == :tombstone ctx.code[i]

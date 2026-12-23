@@ -649,3 +649,28 @@ Base.Experimental.@aliasscope 1
 3   (popaliasscope)
 4   slot₁/aliasscope_result
 5   (return %₄)
+
+########################################
+# aliasscope: a jump out of it ends it
+let a = 1
+    Base.Experimental.@aliasscope begin
+        a && return a
+        @goto out
+    end
+    @label out
+end
+#---------------------
+1   1
+2   (= slot₁/a %₁)
+3   (aliasscope)
+4   (gotoifnot slot₁/a label₉)
+5   slot₁/a
+6   (popaliasscope)
+7   (return %₅)
+8   (goto label₉)
+9   (popaliasscope)
+10  (goto label₁₄)
+11  (= slot₂/aliasscope_result core.nothing)
+12  (popaliasscope)
+13  slot₂/aliasscope_result
+14  (return core.nothing)

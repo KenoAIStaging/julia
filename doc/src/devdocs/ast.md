@@ -519,7 +519,9 @@ These symbols appear in the `head` field of [`Expr`](@ref)s in lowered form.
 
   * `popaliasscope`
 
-    Ends the region started by the innermost `aliasscope`. Has no arguments.
+    Ends the region started by the innermost `aliasscope`. Has no arguments. Every path that leaves
+    the region needs one, so lowering also adds it in front of a `return`, `break`, `continue` or
+    `@goto` out of the region.
 
   * `copyast`
 

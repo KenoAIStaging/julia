@@ -9478,6 +9478,113 @@ static DIFile *get_difile(jl_codectx_t &ctx, DIBuilder &dbuilder, StringRef file
     return dbuilder.createFile(file, ".");
 }
 
+// Compute the scopes from `Expr(:aliasscope)` that each statement is in, as metadata for its memory
+// accesses, or null if there are none. A scope is active on each path that leads from its `aliasscope`
+// to a `popaliasscope`, which ends the innermost one. This has to follow control flow: the optimizer
+// moves blocks and deletes unreachable ones, so the order of the statements says nothing. Where paths
+// meet, only the scopes that are active on all of them remain, since it is always correct to treat an
+// access as being outside of a scope, but not to treat it as being inside.
+//
+// For the same reason, a scope that is itself in a loop is ignored. It is a new scope in each iteration,
+// but LLVM would use the metadata for accesses from different iterations too. For example, LICM moves a
+// load out of the loop, even if the scope is declared in there with `llvm.experimental.noalias.scope.decl`.
+static SmallVector<MDNode*, 0> compute_aliasscopes(jl_codectx_t &ctx, jl_array_t *stmts)
+{
+    // A list of active scopes, as a node in a tree: the scope started by `stmt`, inside of `parent`.
+    // The first node is the root, and stands for the empty list.
+    struct scope_node {
+        int parent;
+        int depth;
+        int stmt;
+        MDNode *scopes;
+    };
+    SmallVector<scope_node, 0> nodes{{0, 0, -1, nullptr}};
+    DenseMap<std::pair<int, int>, int> children; // (parent, stmt) -> node
+    int nstmts = jl_array_nrows(stmts);
+    SmallVector<int, 0> active(nstmts, -1); // the node on entry to each statement, -1 if not reached
+    SmallVector<int, 0> worklist;
+    auto propagate = [&] (intptr_t to, int node) {
+        if (to < 0 || to >= nstmts)
+            return;
+        int merged = node;
+        if (active[to] != -1) {
+            int other = active[to];
+            while (merged != other) { // find the common ancestor
+                if (nodes[merged].depth >= nodes[other].depth)
+                    merged = nodes[merged].parent;
+                else
+                    other = nodes[other].parent;
+            }
+            if (merged == active[to])
+                return;
+        }
+        active[to] = merged;
+        worklist.push_back(to);
+    };
+    // For each statement in a loop, some branch of that loop goes back over it, or to it. So a
+    // statement is in no loop if this array, up to and including the statement, adds up to 0.
+    SmallVector<int, 0> back_branches(nstmts, 0);
+    auto branch = [&] (int from, intptr_t to, int node) {
+        if (to >= 0 && to < from) {
+            back_branches[to]++;
+            back_branches[from]--;
+        }
+        propagate(to, node);
+    };
+    propagate(0, 0);
+    while (!worklist.empty()) {
+        int i = worklist.pop_back_val();
+        int node = active[i];
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
+        if (jl_is_returnnode(stmt))
+            continue;
+        if (jl_is_gotonode(stmt)) {
+            branch(i, jl_gotonode_label(stmt) - 1, node);
+            continue;
+        }
+        if (jl_is_gotoifnot(stmt)) {
+            branch(i, jl_gotoifnot_label(stmt) - 1, node);
+        }
+        else if (jl_is_enternode(stmt)) {
+            branch(i, jl_enternode_catch_dest(stmt) - 1, node);
+        }
+        else if (jl_is_expr(stmt)) {
+            jl_sym_t *head = ((jl_expr_t*)stmt)->head;
+            if (head == jl_aliasscope_sym) {
+                int child = nodes.size();
+                auto it = children.try_emplace({node, i}, child);
+                if (it.second)
+                    nodes.push_back({node, nodes[node].depth + 1, i, nullptr});
+                node = it.first->second;
+            }
+            else if (head == jl_popaliasscope_sym) {
+                node = nodes[node].parent;
+            }
+        }
+        propagate(i + 1, node);
+    }
+    for (int i = 1; i < nstmts; i++)
+        back_branches[i] += back_branches[i - 1];
+
+    MDBuilder mbuilder(ctx.builder.getContext());
+    MDNode *domain = mbuilder.createAliasScopeDomain(ctx.name);
+    // parents come before their children
+    for (auto &node : MutableArrayRef(nodes).drop_front()) {
+        node.scopes = nodes[node.parent].scopes;
+        if (back_branches[node.stmt] == 0) {
+            // has to be distinct: `createAliasScope` returns the same node each time
+            MDNode *scope = mbuilder.createAnonymousAliasScope(domain, "aliasscope");
+            node.scopes = MDNode::concatenate(node.scopes, MDNode::get(ctx.builder.getContext(), {scope}));
+        }
+    }
+    SmallVector<MDNode*, 0> result(nstmts, nullptr);
+    for (int i = 0; i < nstmts; i++) {
+        if (active[i] != -1)
+            result[i] = nodes[active[i]].scopes;
+    }
+    return result;
+}
+
 // Compile to LLVM IR, using a specialized signature if applicable.
 static jl_llvm_functions_t
     emit_function(
@@ -9567,6 +9674,7 @@ static jl_llvm_functions_t
     // First go through and collect all branch targets, so we know where to
     // split basic blocks.
     std::set<int> branch_targets; // 1-indexed, sorted
+    bool has_aliasscope = false;
     for (size_t i = 0; i < stmtslen; ++i) {
         jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
         if (jl_is_gotoifnot(stmt)) {
@@ -9604,6 +9712,9 @@ static jl_llvm_functions_t
                 if (edge == i)
                     branch_targets.insert(i + 1);
             }
+        }
+        else if (jl_is_expr(stmt) && ((jl_expr_t*)stmt)->head == jl_aliasscope_sym) {
+            has_aliasscope = true;
         }
     }
 
@@ -10486,38 +10597,9 @@ static jl_llvm_functions_t
         return updated;
     };
 
-    SmallVector<MDNode*, 0> aliasscopes;
-    MDNode* current_aliasscope = nullptr;
-    SmallVector<Metadata*, 0> scope_stack;
-    SmallVector<MDNode*, 0> scope_list_stack;
-    {
-        size_t nstmts = jl_array_nrows(stmts);
-        aliasscopes.resize(nstmts + 1, nullptr);
-        MDBuilder mbuilder(ctx.builder.getContext());
-        MDNode *alias_domain = mbuilder.createAliasScopeDomain(ctx.name);
-        for (i = 0; i < nstmts; i++) {
-            jl_value_t *stmt = jl_array_ptr_ref(stmts, i);
-            jl_expr_t *expr = jl_is_expr(stmt) ? (jl_expr_t*)stmt : nullptr;
-            if (expr) {
-                if (expr->head == jl_aliasscope_sym) {
-                    MDNode *scope = mbuilder.createAliasScope("aliasscope", alias_domain);
-                    scope_stack.push_back(scope);
-                    MDNode *scope_list = MDNode::get(ctx.builder.getContext(), ArrayRef<Metadata*>(scope_stack));
-                    scope_list_stack.push_back(scope_list);
-                    current_aliasscope = scope_list;
-                } else if (expr->head == jl_popaliasscope_sym) {
-                    scope_stack.pop_back();
-                    scope_list_stack.pop_back();
-                    if (scope_list_stack.empty()) {
-                        current_aliasscope = NULL;
-                    } else {
-                        current_aliasscope = scope_list_stack.back();
-                    }
-                }
-            }
-            aliasscopes[i+1] = current_aliasscope;
-        }
-    }
+    SmallVector<MDNode*, 0> aliasscopes; // empty if there are none
+    if (has_aliasscope)
+        aliasscopes = compute_aliasscopes(ctx, stmts);
 
     Instruction &prologue_end = ctx.builder.GetInsertBlock()->back();
 
@@ -10670,7 +10752,8 @@ static jl_llvm_functions_t
                 ctx.builder.SetCurrentDebugLocation(new_lineinfo.back().loc);
             coverageVisitStmt();
         }
-        ctx.noalias().aliasscope.current = aliasscopes[cursor];
+        if (has_aliasscope)
+            ctx.noalias().aliasscope.current = aliasscopes[cursor];
         jl_value_t *stmt = jl_array_ptr_ref(stmts, cursor);
         if (jl_is_returnnode(stmt)) {
             jl_value_t *retexpr = jl_returnnode_value(stmt);
