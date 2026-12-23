@@ -34,6 +34,8 @@ mutable struct ClosureConversionCtx <: AbstractLoweringContext
     # Populated with function_decl, then unpopulated with the first
     # corresponding method_defs
     const closure_structs::Dict{ClosureKey,SyntaxTree}
+    # Locals whose `:local` statement, at the start of their scope, has been seen
+    const declared_locals::Set{IdTag}
 end
 
 function current_lambda_bindings(ctx::ClosureConversionCtx)
@@ -371,6 +373,12 @@ function convert_local_function_decl(ctx, ex)
             # Access from outer closure if necessary but do not
             # unbox to feed into the inner nested closure.
             field_val = captured_var_access(ctx, field_val)
+        elseif get_binding(ctx, id).kind === :local && !(id in ctx.declared_locals)
+            # The variable's scope comes later, e.g. one with another method that
+            # captures it.  So the variable is not always defined, even if it is
+            # within that scope.  The error should point to this closure, not there.
+            get_binding(ctx, id).is_always_defined = false
+            field_val = newleaf(ex, :bindingid, id)
         end
         push!(init_closure_args, field_val)
         if !boxed && !nospec
@@ -410,7 +418,7 @@ function map_cl_convert(ctx::ClosureConversionCtx, ex)
                 ctx.closure_bindings, ctx.capture_rewriting, ctx.top_bindings,
                 ctx.lambda_bindings, ctx.sp_typevars, false, ctx.lifted,
                 ctx.toplevel_pure, ctx.toplevel_stmts, ctx.closure_infos,
-                ctx.closure_structs),
+                ctx.closure_structs, ctx.declared_locals),
             e), ex)
     else
         toplevel_stmts = SyntaxList()
@@ -419,7 +427,7 @@ function map_cl_convert(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, ctx.capture_rewriting, ctx.top_bindings,
             ctx.lambda_bindings, ctx.sp_typevars, true, ctx.lifted,
             ctx.toplevel_pure, toplevel_stmts, ctx.closure_infos,
-            ctx.closure_structs)
+            ctx.closure_structs, ctx.declared_locals)
         res = mapchildren(e->_convert_closures(ctx2, e), ex)
         if isempty(toplevel_stmts)
             res
@@ -481,6 +489,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
     elseif k == :local
         var = ex[1]
         binfo = get_binding(ctx, var)
+        push!(ctx.declared_locals, binfo.id)
         if is_boxed(binfo)
             @ast ctx ex [:(=) var [:call "Box"::core]]
         elseif !binfo.is_always_defined
@@ -556,7 +565,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, cap_rewrite,
             ctx.top_bindings, ctx.lambda_bindings, ctx.sp_typevars,
             ctx.toplevel, true, ctx.toplevel_pure, ctx.toplevel_stmts,
-            ctx.closure_infos, ctx.closure_structs)
+            ctx.closure_infos, ctx.closure_structs, ctx.declared_locals)
         tvs = map_cl_convert(ctx2, ex[2])
         assign_fname = !is_closure ? nothing : let ck = closure_key(ctx, name)
             cl_ssa = get(ctx.closure_structs, ck, nothing)
@@ -601,7 +610,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, capture_rewrites, ctx.top_bindings,
             ctx.lambda_bindings, ctx.sp_typevars, false, false,
             ctx.toplevel_pure, ctx.toplevel_stmts, ctx.closure_infos,
-            ctx.closure_structs)
+            ctx.closure_structs, ctx.declared_locals)
         argt = _convert_closures(ctx, ex[2])
         rt_lb = _convert_closures(ctx, ex[3])
         rt_ub = _convert_closures(ctx, ex[4])
@@ -651,7 +660,8 @@ function closure_convert_lambda(ctx, ex, sps)
         lbs, ctx.sp_typevars,
         k === :toplevel_lambda, k === :toplevel_lambda,
         ctx.toplevel_pure && k == :generated_lambda,
-        ctx.toplevel_stmts, ctx.closure_infos, ctx.closure_structs)
+        ctx.toplevel_stmts, ctx.closure_infos, ctx.closure_structs,
+        ctx.declared_locals)
     lambda_children = SyntaxList()
     push!(lambda_children, ex[1])
     push!(lambda_children, ex[2])
@@ -724,7 +734,7 @@ Invariants:
                                    lbs, lbs, ctx.sp_typevars,
                                    false, true, true, SyntaxList(),
                                    Dict{ClosureKey,ClosureInfo}(),
-                                   Dict{ClosureKey,SyntaxTree}())
+                                   Dict{ClosureKey,SyntaxTree}(), Set{IdTag}())
     ex_out = closure_convert_lambda(ctx_out, ex, children(ex[3]))
     if !isempty(ctx_out.toplevel_stmts)
         throw(LoweringError(first(ctx_out.toplevel_stmts), "top level code was found outside any top level context. `@generated` functions may not contain closures, including `do` syntax and generators/comprehension"))
