@@ -269,6 +269,13 @@ macro mknode(attrs, old)
     old === _DEFAULT_NODE && !((:head, :source, :context) ⊆ seen_attrs) &&
         throw(ArgumentError("brand-new node from @mknode requires more attrs $__source__"))
 
+    if DEBUG_LOWERING
+        # The location differs between all callers. Hide it from inference, which would
+        # otherwise infer everything that a node is passed to again for each location.
+        i = Base.fieldindex(Syntax, :jl_source)
+        out_args[i] = Expr(:call, Core.compilerbarrier, QuoteNode(:const), out_args[i])
+    end
+
     out = Expr(:let,
                Expr(:block, Expr(:(=), old_gs, old)),
                Expr(:block, Expr(:call, Syntax, out_args...)))
