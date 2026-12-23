@@ -1428,6 +1428,10 @@ function semi_concrete_eval_call(interp::AbstractInterpreter,
         append!(proof_edges, irsv.edges)
         semi_concrete_proof = LocalInferenceProof(irsv.valid_worlds,
             Core.svec(proof_edges...))
+        if isdefined(irsv.lazyreachability, :reachability)
+            # irinterp deleted a CFG edge
+            ir = ensure_domsorted(ir)
+        end
         semi_concrete_result = SemiConcreteResult(edge, ir, effects, spec_info(irsv);
                                                   proof = semi_concrete_proof)
         return ConstCallResult(rt, exct, semi_concrete_result, effects)
