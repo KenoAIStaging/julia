@@ -124,6 +124,30 @@ let code = Any[
     @test Compiler.verify_ir(ir) === nothing
 end
 
+# Test that compaction can remove a loop which it finds dead through a block with two successors, when
+# the first one of them leads back to that block.
+let code = Any[
+        # Block 1
+        GotoIfNot(false, 5),
+        # Block 2
+        GotoIfNot(Argument(2), 4),
+        # Block 3 (also reached from block 5)
+        ReturnNode(1),
+        # Block 4
+        GotoNode(2),
+        # Block 5
+        GotoIfNot(Argument(2), 3),
+        # Block 6
+        ReturnNode(2),
+    ]
+    ir = make_ircode(code; slottypes=Any[Tuple{}, Bool])
+    ir = Compiler.compact!(ir, true)
+    @test Compiler.verify_ir(ir) === nothing
+    @test length(ir.cfg.blocks[1].succs) == 1
+    f = Core.OpaqueClosure(ir)
+    @test f(true) === 2 && f(false) === 1
+end
+
 # Issue #32579 - Optimizer bug involving type constraints
 function f32579(x::Int, b::Bool)
     if b

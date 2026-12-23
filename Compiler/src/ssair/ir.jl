@@ -1519,6 +1519,8 @@ function kill_edge_terminator!(compact::IncrementalCompact, active_bb::Int, from
     if length(preds) == 0 || (domtree !== nothing && bb_unreachable(domtree, bb_rename_succ[to]))
         to_succs = result_bbs[bb_rename_succ[to]].succs
         for succ in copy(to_succs)
+            # If `to` is part of a loop, the recursion can get back here and kill all of its edges
+            succ in to_succs || continue
             new_succ = findfirst(x::Int->x==succ, bb_rename_pred)
             new_succ === nothing && continue
             kill_edge_terminator!(compact, active_bb, to, new_succ)
