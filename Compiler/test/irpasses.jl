@@ -944,6 +944,21 @@ let # Test that CFG simplify doesn't try to merge every block in a loop into
     @test length(ir.cfg.blocks) == 1
 end
 
+let # Test that an infinite loop of nothing but empty blocks keeps one of them
+    code = Any[
+        # Block 1
+        GotoIfNot(Argument(2), 3),
+        # Block 2
+        GotoNode(3),
+        # Block 3
+        GotoNode(2),
+    ]
+    ir = make_ircode(code; slottypes=Any[Tuple{}, Bool])
+    ir = Compiler.cfg_simplify!(ir)
+    Compiler.verify_ir(ir)
+    @test [bb.succs for bb in ir.cfg.blocks] == [[2], [2]]
+end
+
 # `cfg_simplify!` shouldn't error in a presence of `try/catch` block
 let ir = Base.code_ircode(; optimize_until="CC: SLOT2REG") do
         v = try

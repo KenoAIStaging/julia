@@ -2498,6 +2498,12 @@ function cfg_simplify!(ir::IRCode)
                 end
                 @label done
                 found_interference && continue
+                # If all blocks of an infinite loop are empty, one has to stay
+                dest = succ
+                while !isempty(searchsorted(dropped_bbs, dest))
+                    dest = bbs[dest].succs[1]
+                end
+                dest == idx && continue
                 legalize_bb_drop_pred!(ir, bb, idx, bbs, dropped_bbs) || continue
                 push!(dropped_bbs, idx)
             end
