@@ -1004,6 +1004,12 @@ function dominates_ssa(compact::IncrementalCompact, domtree::DomTree, x::AnySSAV
                 return false
             end
         end
+        # Within a block, what is still to be compacted comes after everything else.
+        # `ssa_rename` still has the old number of such a statement, which can't be
+        # compared with a number in `compact.result`.
+        xold = isa(x, OldSSAValue) && !already_inserted(compact, x)
+        yold = isa(y, OldSSAValue) && !already_inserted(compact, y)
+        xold == yold || return yold
         xinfo = yinfo = nothing
         if isa(x, OldSSAValue)
             x′ = compact.ssa_rename[x.id]::SSAValue

@@ -1307,6 +1307,24 @@ let src = code_typed1(foo_defined_last_iter, Tuple{Int})
     end
 end
 
+# The only value that SROA finds for a field can be a statement that comes later in the block, here
+# the sum. The φ-nodes inserted for `t` give the φ-node for `p` a larger number than the sum had.
+later_field_value_init(n) = Ref{Any}(nothing)[] # inferred as `Any`
+function later_field_value(n)
+    t = (n, n, n, n)
+    while +(t...) > 0
+        n > 1 && (t = (1, 1, 1, 1))
+        n > 2 && (t = (2, 2, 2, 2))
+        n > 3 && (t = (3, 3, 3, 3))
+        p = later_field_value_init(n)
+        while (p = ((p::Tuple{Int})[1] + 1,))[1] < 3; end
+    end
+end
+let ir = only(Base.code_ircode(later_field_value, (Int,); optimize_until="CC: SROA"))[1]
+    Compiler.verify_ir(ir)
+    @test !any(iscall((ir, getfield)), ir.stmts.stmt)
+end
+
 # Issue #47180, incorrect phi counts in CmdRedirect
 function a47180(b; stdout )
     c = setenv(b, b.env)
