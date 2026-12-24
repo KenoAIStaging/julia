@@ -473,6 +473,11 @@ Parameters that control optimizer operation.
   retained in `CallInfo` objects and always makes their copies before inlining them into
   caller context. Defaults to `false`.
 ---
+- `opt_params.unified::Bool = unified_enabled()`\\
+  If `true`, the passes that work on `UnifiedIR` replace `slot2reg` and all passes behind it.
+  The default is a setting of the build. This option goes away together with the code that it
+  replaces.
+---
 """
 struct OptimizationParams
     inlining::Bool
@@ -483,6 +488,7 @@ struct OptimizationParams
     compilesig_invokes::Bool
     assume_fatal_throw::Bool
     preserve_local_sources::Bool
+    unified::Bool
 
     function OptimizationParams(
         inlining::Bool,
@@ -492,7 +498,8 @@ struct OptimizationParams
         max_tuple_splat::Int,
         compilesig_invokes::Bool,
         assume_fatal_throw::Bool,
-        preserve_local_sources::Bool)
+        preserve_local_sources::Bool,
+        unified::Bool = unified_enabled())
         return new(
             inlining,
             inline_cost_threshold,
@@ -501,7 +508,8 @@ struct OptimizationParams
             max_tuple_splat,
             compilesig_invokes,
             assume_fatal_throw,
-            preserve_local_sources)
+            preserve_local_sources,
+            unified)
     end
 end
 function OptimizationParams(
@@ -513,7 +521,8 @@ function OptimizationParams(
         #=max_tuple_splat::Int=# 32,
         #=compilesig_invokes::Bool=# true,
         #=assume_fatal_throw::Bool=# false,
-        #=preserve_local_sources::Bool=# false);
+        #=preserve_local_sources::Bool=# false,
+        #=unified::Bool=# unified_enabled());
     inlining::Bool = params.inlining,
     inline_cost_threshold::Int = params.inline_cost_threshold,
     inline_nonleaf_penalty::Int = params.inline_nonleaf_penalty,
@@ -521,7 +530,8 @@ function OptimizationParams(
     max_tuple_splat::Int = params.max_tuple_splat,
     compilesig_invokes::Bool = params.compilesig_invokes,
     assume_fatal_throw::Bool = params.assume_fatal_throw,
-    preserve_local_sources::Bool = params.preserve_local_sources)
+    preserve_local_sources::Bool = params.preserve_local_sources,
+    unified::Bool = params.unified)
     return OptimizationParams(
         inlining,
         inline_cost_threshold,
@@ -530,7 +540,8 @@ function OptimizationParams(
         max_tuple_splat,
         compilesig_invokes,
         assume_fatal_throw,
-        preserve_local_sources)
+        preserve_local_sources,
+        unified)
 end
 
 """

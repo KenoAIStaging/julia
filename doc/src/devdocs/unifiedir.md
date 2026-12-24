@@ -4,8 +4,9 @@ UnifiedIR is a representation of function bodies for the compiler in which contr
 statements and a tree of regions. There are no basic blocks, no phi nodes and no dominator tree.
 
 !!! note
-    So far this is a data structure with its tools, in the module `Compiler.UnifiedIR`. The compiler itself works on [`IRCode`](@ref
-    Julia-SSA-form-IR) and does not use it yet.
+    By default the optimizer works on [`IRCode`](@ref Julia-SSA-form-IR). `OptimizationParams(; unified=true)` makes it work on
+    `UnifiedIR`, from inferred code to optimized code. Build with `JL_CPPFLAGS=-DJL_UNIFIED_IR_DEFAULT=1` to change the default. A
+    body that the import or the export refuses takes the old way and is counted in `Compiler.UNIFIED_REFUSED`; the tests require zero.
 
 The sources are in `Compiler/src/unified/`: `tables.jl` (the tables and the functions that read them), `builder.jl` (making a body),
 `edit.jl` (changes in place), `verify.jl`, `show.jl`, `cfg.jl` (dominators and loops of code with jumps), `import.jl` and `importrows.jl`
@@ -162,6 +163,26 @@ values, be it an `exit`, a `continue`, a `stash`, or the operands of a `loop` or
 received = [(binder(f, k), value(ir.body, f, k)) for f in feeds(ir.body) for k in 1:f.count]
 @test received == [(7, x), (7, y)]
 ```
+
+## The passes
+
+They are in `Compiler/src/ssair/unified_passes/`, and `driver.jl` calls them in this order:
+
+| | |
+|---|---|
+| `decide!` (`decide.jl`) | which calls are inlined, split, or become an `invoke`; its rules are those of `ssair/inlining.jl` |
+| rebuild (`splice.jl`) | puts the callees in |
+| `sroa!` (`sroa.jl`) | fields of what does not change, comparisons, `ifelse`, `KeyValue` |
+| `mutable!`, `finalizers!` (`mutable.jl`) | objects that nobody else sees, and calls of finalizers; only if `sroa!` has seen such an object |
+| `globals!` (`globals.jl`) | reads and writes of globals name a `BindingPartition` |
+| `dead!` (`dead.jl`) | constant branches, joins, all that nobody needs |
+| rebuild | |
+
+A pass is a function `pass!(p::Plan, state::PassState)`. It does not change the regions of the body: it reads through the plan `p` and
+writes there what is to happen (`drop!`, `forward!`, `insertrow!`, `putregion!`, `joincolumn!`, ...), and `rebuild` makes the new body in one
+walk. So several passes share a plan, and see what those before them have changed. Only the driver rebuilds. `values.jl` has what all of
+them ask: the type of a value, the row that makes it, whether a row may go. The type lattice comes from the caller, in `state.lattice`.
+An unordered body goes through the passes from `sroa!` on, without `globals!`, until nothing changes.
 
 ## What a pass has to keep
 

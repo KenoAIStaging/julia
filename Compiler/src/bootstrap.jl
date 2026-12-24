@@ -82,6 +82,20 @@ function bootstrap!()
             # then we create caches for inference entries
             typeinf_ext_tt, typeinf_tt, typeinf_edge_tt,
         ]
+        if unified_enabled()
+            # All that comes before the optimizer itself is inferred by a compiler that is interpreted. So the parts of the
+            # optimizer that every body goes through come first, each compiled before the next one is inferred.
+            let Opt = OptimizationState{NativeInterpreter},
+                State = PassState{typeof(optimizer_lattice(NativeInterpreter())), InliningState{NativeInterpreter}, Opt}
+                pushfirst!(fs,
+                    Tuple{typeof(UnifiedIR.copyrow!), UnifiedIR.Rewrite},
+                    Tuple{typeof(import_ircode), IRCode, CodeInfo, Opt},
+                    Tuple{typeof(applyplan), Plan, State},
+                    Tuple{typeof(dead!), Plan, State},
+                    Tuple{typeof(export_ircode), UnifiedIR.IR},
+                    typeinf_ext_tt)
+            end
+        end
         # tfuncs can't be inferred from the inference entries above, so here we infer them manually
         for x in T_FFUNC_VAL
             push!(fs, x[3])

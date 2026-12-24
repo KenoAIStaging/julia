@@ -87,6 +87,9 @@ function runtests(name, path, isolate=true; seed=nothing)
                 )
                 error(msg)
             end
+            # A body that is refused goes through the other passes instead, so nothing else shows it
+            refused = @atomicswap Base.Compiler.UNIFIED_REFUSED.n = 0
+            refused == 0 || error("The import or export of `UnifiedIR` refused $refused bodies during the `$(name)` test set, or before it in this process")
         end
         rss = Sys.maxrss()
         #res_and_time_data[1] is the testset

@@ -2,6 +2,17 @@
 
 The Julia compiler is not part of the public interface of Julia's `Core`, and may change in non-breaking Julia releases. This page lists breaking changes introduced to the compiler to aid in adapting to those changes, intended for packages that do interface with the compiler. It is maintained on a best-effort basis and may be incomplete.
 
+## v1.15
+
+### New option `unified` in `OptimizationParams`
+
+`OptimizationParams` has the new option `unified::Bool`, a keyword and the last positional argument. If it is `true`, the optimizer works on [`UnifiedIR`](unifiedir.md) in place of `IRCode`. It is `false` by default, and then nothing changes.
+
+With the option on, `run_passes_ipo_safe` still returns an `IRCode`, and the names for `optimize_until` stay the same. But the passes on `IRCode` (`slot2reg`, `ssa_inlining_pass!`, `sroa_pass!`, `adce_pass!`) need not run. An `AbstractInterpreter` that has methods of its own for them should set `unified=false`, also in case the default changes:
+```julia
+OptimizationParams(interp::MyInterpreter) = OptimizationParams(; unified=false)
+```
+
 ## v1.14
 
 ### `get_inference_cache` now returns `InferenceCache` instead of `Vector{InferenceResult}`

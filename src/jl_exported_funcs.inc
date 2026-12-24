@@ -500,6 +500,7 @@
     XX(jl_unbox_uint8) \
     XX(jl_unbox_uint8pointer) \
     XX(jl_unbox_voidpointer) \
+    XX(jl_unified_ir_default) \
     XX(jl_uncompress_argnames) \
     XX(jl_uncompress_argname_n) \
     XX(jl_uncompress_ir) \

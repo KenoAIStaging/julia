@@ -596,6 +596,21 @@ JL_DLLEXPORT int8_t jl_is_assertsbuild(void) JL_NOTSAFEPOINT {
 }
 
 /**
+ * @brief Check if the optimizer uses `UnifiedIR` unless it is told otherwise.
+ *
+ * Build with `JL_CPPFLAGS=-DJL_UNIFIED_IR_DEFAULT=1` to turn it on.
+ *
+ * @return Returns 1 if it does, 0 otherwise.
+ */
+JL_DLLEXPORT int8_t jl_unified_ir_default(void) JL_NOTSAFEPOINT {
+#ifdef JL_UNIFIED_IR_DEFAULT
+    return JL_UNIFIED_IR_DEFAULT;
+#else
+    return 0;
+#endif
+}
+
+/**
  * @brief Check if Julia's memory debugging is enabled.
  *
  * @return Returns 1 if memory debugging is enabled, 0 otherwise.

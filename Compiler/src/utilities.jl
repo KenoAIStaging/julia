@@ -410,6 +410,7 @@ end
 ###########
 
 inlining_enabled() = (JLOptions().can_inline == 1)
+unified_enabled() = !iszero(ccall(:jl_unified_ir_default, Int8, ()))
 
 function is_user_module(m::Module)
     m = moduleroot(m)

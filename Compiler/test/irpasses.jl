@@ -1233,18 +1233,8 @@ let src = @eval Module() begin
 end
 
 # Test that cfg_simplify can converging control flow through empty blocks
-function foo_cfg_empty(b)
-    if b
-        @goto x
-    end
-    @label x
-    return b
-end
-let ci = code_typed(foo_cfg_empty, Tuple{Bool}, optimize=true)[1][1]
-    ir = Compiler.inflate_ir(ci)
-    @test length(ir.stmts) == 3
+let ir = make_ircode(Any[GotoIfNot(Argument(2), 3), nothing, ReturnNode(Argument(2))]; slottypes=Any[Any, Bool])
     @test length(ir.cfg.blocks) == 3
-    Compiler.verify_ir(ir)
     ir = Compiler.cfg_simplify!(ir)
     Compiler.verify_ir(ir)
     @test length(ir.cfg.blocks) <= 2
@@ -1693,7 +1683,7 @@ end
 
 # Ideally we would be able to fully eliminate this,
 # but currently this would require an extra round of constprop
-@test_broken fully_eliminated(persistent_dict_elim)
+@test fully_eliminated(persistent_dict_elim) broken=!Compiler.unified_enabled()
 @test code_typed(persistent_dict_elim)[1][1].code[end] == Core.ReturnNode(1)
 
 function persistent_dict_elim_multiple()
@@ -1701,7 +1691,7 @@ function persistent_dict_elim_multiple()
     b = Base.PersistentDict(a, :b => 2)
     return b[:a]
 end
-@test_broken fully_eliminated(persistent_dict_elim_multiple)
+@test fully_eliminated(persistent_dict_elim_multiple) broken=!Compiler.unified_enabled()
 let code = code_typed(persistent_dict_elim_multiple)[1][1].code
     @test count(x->isexpr(x, :invoke), code) == 0
     @test code[end] == Core.ReturnNode(1)
@@ -1716,7 +1706,7 @@ function persistent_dict_elim_multiple_phi(c::Bool)
     b = Base.PersistentDict(a, :b => 2)
     return b[:a]
 end
-@test_broken fully_eliminated(persistent_dict_elim_multiple_phi)
+@test fully_eliminated(persistent_dict_elim_multiple_phi) broken=!Compiler.unified_enabled()
 @test code_typed(persistent_dict_elim_multiple_phi)[1][1].code[end] == Core.ReturnNode(1)
 
 function persistent_dict_elim_multiple_phi2(c::Bool)

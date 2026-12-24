@@ -1151,6 +1151,16 @@ matchpass(optimize_until::Int, stage, _) = optimize_until == stage
 matchpass(optimize_until::String, _, name) = optimize_until == name
 matchpass(::Nothing, _, _) = false
 
+# The number of the pass after which to stop.
+stagenumber(::Nothing) = length(ALL_PASS_NAMES)
+stagenumber(optimize_until::Int) = optimize_until
+function stagenumber(optimize_until::String)
+    for i in 1:length(ALL_PASS_NAMES)
+        ALL_PASS_NAMES[i] == optimize_until && return i
+    end
+    return 0
+end
+
 function run_passes_ipo_safe(
     ci::CodeInfo,
     sv::OptimizationState,
@@ -1164,6 +1174,14 @@ function run_passes_ipo_safe(
     __stage__ = 0  # used by @pass
     # NOTE: The pass name MUST be unique for `optimize_until::String` to work
     @pass "CC: CONVERT"   ir = convert_to_ircode!(ci, sv)
+    # `slot2reg` has no counterpart that ends where it does, so whoever stops there gets `slot2reg`
+    if OptimizationParams(sv.inlining.interp).unified && !matchpass(optimize_until, 2, "CC: SLOT2REG")
+        unified = run_unified_passes(ir, ci, sv, stagenumber(optimize_until))
+        if unified !== nothing
+            ir = unified
+            optimize_until === nothing ? (@goto __verify__) : (@goto __done__)
+        end
+    end
     @pass "CC: SLOT2REG"  ir = slot2reg(ir, ci, sv)
     # TODO: Domsorting can produce an updated domtree - no need to recompute here
     @pass "CC: COMPACT_1" ir = compact!(ir)
@@ -1176,6 +1194,7 @@ function run_passes_ipo_safe(
     if made_changes
         @pass "CC: COMPACT_3" ir = compact!(ir, true)
     end
+    @label __verify__
     if is_asserts()
         @zone "CC: VERIFY_3" begin
             verify_ir(ir, true, false, optimizer_lattice(sv.inlining.interp), sv.linfo)

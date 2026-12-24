@@ -147,9 +147,9 @@ end
         result = code_escapes((Any,String)) do a, b
             local x::String
             try
-                x = a
-            catch err
                 x = b
+                x = a # throws if it is no `String`
+            catch err
             end
             return x
         end

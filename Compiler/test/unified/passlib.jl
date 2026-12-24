@@ -220,9 +220,10 @@ function leftover(ir::IRCode)
     end
     return n
 end
-"The body of `mi` after the passes on `IRCode`."
+nativeinterpreter(unified::Bool) = NativeInterpreter(; opt_params=Compiler.OptimizationParams(; unified))
+"The body of `mi` after the passes on `IRCode`, also in a build in which those on `UnifiedIR` are switched on."
 function today(mi::Core.MethodInstance)
-    interp = NativeInterpreter()
+    interp = nativeinterpreter(false)
     opt = Compiler.OptimizationState(Compiler.typeinf_frame(interp, mi, false), interp)
     return Compiler.run_passes_ipo_safe(opt.src, opt)
 end
