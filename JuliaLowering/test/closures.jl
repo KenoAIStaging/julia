@@ -1417,6 +1417,25 @@ end
     end
     (isdefined(@__MODULE__, :f))
     """) == true
+
+    # The body of `f` is a closure's method.  Its signature and the type of `y` are
+    # evaluated in front of the loop, and need `f` and `g`.
+    @test JuliaLowering.include_string(@newmod(), """
+    let i = 0
+        while (global g() = i; (i += 1) < 3)
+            global f(; k) = k
+            global y::typeof(g) = g
+        end
+    end
+    f(k=y())
+    """) == 3
+    # must not declare the type `A` as a function
+    @test_throws UndefVarError JuliaLowering.include_string(@newmod(), """
+    for i in 1:1
+        struct A; x; end
+        A(; x) = A(x)
+    end
+    """)
 end
 
 # A function definition is treated as an assignment to a name
