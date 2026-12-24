@@ -1116,6 +1116,21 @@ function foo54599()
     pkgid.uuid !== nothing ? pkgid.uuid : false
 end
 
+# e is read after the catch, so its lifetime on the stack must not end before the call of error()
+@inline catch_object_try(f) = try f() catch end
+function catch_object(x::Float64)
+    e = Ref{Cint}()
+    @ccall frexp(x::Cdouble, e::Ref{Cint})::Cdouble
+    catch_object_try() do
+        if x < 0
+            e[] = -1
+            error()
+        end
+    end
+    return e[]
+end
+@test catch_object(-8.0) == -1
+
 #this function used to crash allocopt due to a no predecessors bug
 barnopreds() = Base.inferencebarrier(true) ? (Base.PkgId(Test),1) : nothing
 function foonopreds()
@@ -1930,4 +1945,54 @@ msan_abi_cfunction() = @cfunction(msan_abi_callback, Cdouble, (Cint, MSanABIPair
         ir = msan_ir(branch, (Ptr{Int},); sanitize_memory_origins=true, optimize=true)
         @test occursin("call void @__msan_warning_with_origin_noreturn", ir)
     end
+end
+
+# LLVM must keep what the body of a `try` writes to an object that its handler uses, although it
+# sees no edge from the call that throws to the handler. Here the object is live into the handler
+# without a PhiC node, because the `try` was inlined.
+mutable struct HandlerObject
+    t::NTuple{9,Int}
+end
+handler_ptr(m::HandlerObject) = Ptr{Int}(pointer_from_objref(m))
+handler_get(m::HandlerObject, i::Int) = GC.@preserve m unsafe_load(handler_ptr(m), i)
+handler_set!(m::HandlerObject, x::Int, i::Int) = GC.@preserve m unsafe_store!(handler_ptr(m), x, i)
+@noinline handler_throw(b::Bool) = b ? error() : nothing
+@inline function handler_body!(m::HandlerObject, i::Int, b::Bool)
+    try
+        handler_set!(m, 100, i)
+        handler_throw(b)
+        handler_set!(m, 200, i)
+    catch
+    end
+    nothing
+end
+function handler_object(i::Int, b::Bool)
+    m = HandlerObject((1, 2, 3, 4, 5, 6, 7, 8, 9))
+    handler_body!(m, i, b)
+    return handler_get(m, i)
+end
+@inline function handler_ptr_body!(p::Ptr{Int}, b::Bool)
+    try
+        unsafe_store!(p, 100)
+        handler_throw(b)
+        unsafe_store!(p, 200)
+    catch
+    end
+    nothing
+end
+# only a pointer to the object and the token of `GC.@preserve` are live into the handler
+function handler_preserved(i::Int, b::Bool)
+    m = HandlerObject((1, 2, 3, 4, 5, 6, 7, 8, 9))
+    GC.@preserve m begin
+        p = handler_ptr(m) + 8 * (i - 1)
+        handler_ptr_body!(p, b)
+        return unsafe_load(p)
+    end
+end
+@testset "objects written in the body of a `try`" begin
+    # without constant propagation
+    @test Base.invokelatest(handler_object, 2, true) == 100
+    @test Base.invokelatest(handler_object, 2, false) == 200
+    @test Base.invokelatest(handler_preserved, 2, true) == 100
+    @test Base.invokelatest(handler_preserved, 2, false) == 200
 end

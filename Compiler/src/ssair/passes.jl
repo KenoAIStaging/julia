@@ -1829,9 +1829,24 @@ function try_resolve_finalizer!(ir::IRCode, alloc_idx::Int, finalizer_idx::Int, 
     return nothing
 end
 
+# Is a field stored to in the body of a `try` into whose handler it is live? Then an exception
+# carries the stored value to the handler, but no edge of the CFG does, so no φ node can.
+function stored_for_handler(ir::IRCode, handler_info::HandlerInfo{SimpleHandler}, fielduse::SSADefUse, live_in_bbs::Vector{Int})
+    for def in fielduse.defs
+        while true
+            handler = gethandler(handler_info, def)
+            handler === nothing && break
+            def = get_enter_idx(handler)
+            (ir[SSAValue(def)][:stmt]::EnterNode).catch_dest in live_in_bbs && return true
+        end
+    end
+    return false
+end
+
 function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}, used_ssas::Vector{Int}, lazydomtree::LazyDomtree, inlining::Union{Nothing,InliningState})
     𝕃ₒ = inlining === nothing ? SimpleInferenceLattice.instance : optimizer_lattice(inlining.interp)
     lazypostdomtree = LazyPostDomtree(ir)
+    handler_info = compute_trycatch(ir)
     function find_finalizer_useidx(defuse::SSADefUse)
         finalizer_useidx = nothing
         for (useidx, use) in enumerate(defuse.uses)
@@ -1940,6 +1955,8 @@ function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}
             isempty(du.uses) && continue
             push!(du.defs, defidx)
             ldu = compute_live_ins(ir.cfg, du)
+            handler_info === nothing ||
+                !stored_for_handler(ir, handler_info, du, ldu.live_in_bbs) || @goto skip
             if isempty(ldu.live_in_bbs)
                 phiblocks = Int[]
             else

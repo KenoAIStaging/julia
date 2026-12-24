@@ -2522,3 +2522,63 @@ end
     @test narrowed_any_read65450(true) == 2
     @test narrowed_any_read65450(false) == 0
 end
+
+# SROA must not forward the initial value of a field to a handler, or past it, if the body of
+# the `try` stored to the field: no φ node can carry the stored value, for lack of a CFG edge.
+@noinline throw_if_handler_store(b::Bool) = b ? error() : nothing
+@inline function store_in_try!(r, x, b::Bool)
+    try
+        r[] = x
+        throw_if_handler_store(b)
+    catch
+    end
+    nothing
+end
+read_after_handler(b::Bool) = (r = Ref(1); store_in_try!(r, 2, b); r[])
+@inline function try_without_store(b::Bool)
+    try
+        throw_if_handler_store(b)
+    catch
+    end
+    nothing
+end
+# the inner handler never ends normally: the object is live only into the outer one
+@inline function store_in_nested_try!(r, x, b::Bool)
+    try
+        try
+            r[] = x
+            throw_if_handler_store(b)
+        catch
+            rethrow()
+        end
+    catch
+    end
+    nothing
+end
+read_after_nested_handler(b::Bool) = (r = Ref(1); store_in_nested_try!(r, 2, b); r[])
+@testset "SROA of fields stored to in a `try`" begin
+    @test read_after_handler(true) == read_after_handler(false) == 2
+    @test read_after_nested_handler(true) == read_after_nested_handler(false) == 2
+    # an object that is not stored to there is still taken apart, and so is one that no handler needs
+    let src = code_typed1((Bool,)) do b
+            r = Ref(1)
+            r[] = 2
+            try_without_store(b)
+            r[]
+        end
+        @test !any(isnew, src.code)
+    end
+    let src = code_typed1((Int, Bool)) do x, b
+            y = 0
+            try
+                r = Ref(x)
+                r[] += 1
+                throw_if_handler_store(b)
+                y = r[]
+            catch
+            end
+            y
+        end
+        @test !any(isnew, src.code)
+    end
+end
