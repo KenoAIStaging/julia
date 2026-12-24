@@ -2576,6 +2576,8 @@ static jl_tvar_t *find_typegroup_ref(jl_value_t *t, htable_t *subst_map) JL_NOTS
             return found;
         return vm->N ? find_typegroup_ref(vm->N, subst_map) : NULL;
     }
+    if (jl_is_some_Type(t))
+        return find_typegroup_ref(jl_some_Type_T(t), subst_map);
     if (jl_is_datatype(t)) {
         jl_svec_t *params = ((jl_datatype_t*)t)->parameters;
         size_t n = jl_svec_len(params);
@@ -2700,6 +2702,17 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map, jl_defe
         return result;
     }
 
+    // Type or TypeEgal -> resolve the parameter if needed
+    if (jl_is_some_Type(t)) {
+        jl_value_t *T = resolve_type_refs(jl_some_Type_T(t), subst_map, dcache);
+        if (T == jl_some_Type_T(t))
+            return t;
+        JL_GC_PUSH1(&T);
+        jl_value_t *result = jl_is_typeegal(t) ? jl_wrap_TypeEgal(T) : (jl_value_t*)jl_wrap_Type(T);
+        JL_GC_POP();
+        return result;
+    }
+
     // DataType with parameters -> resolve parameters if any contain TypeVar/TypeApp refs
     if (jl_is_datatype(t)) {
         jl_datatype_t *dt = (jl_datatype_t*)t;
@@ -2755,6 +2768,8 @@ static int type_references_any(jl_value_t *t, htable_t *set) JL_NOTSAFEPOINT
         jl_tvar_t *tv = (jl_tvar_t*)t;
         return type_references_any(tv->lb, set) || type_references_any(tv->ub, set);
     }
+    if (jl_is_some_Type(t))
+        return type_references_any(jl_some_Type_T(t), set);
     if (jl_is_vararg(t)) {
         jl_vararg_t *vm = (jl_vararg_t*)t;
         return (vm->T && type_references_any(vm->T, set)) ||

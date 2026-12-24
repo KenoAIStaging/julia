@@ -544,6 +544,14 @@ using Test
         @test_throws TypeError @eval struct TG_BadParam{T}; x::Tuple{TG_BadParam{T}, "a"}; end
     end
 
+    @testset "references inside of `Type`" begin
+        struct TG_TypeSelf
+            a::Type{TG_TypeSelf}
+        end
+        @test fieldtype(TG_TypeSelf, 1) === Type{TG_TypeSelf}
+        @test_throws "bound of T references TG_TypeBound" @eval struct TG_TypeBound{T<:Type{TG_TypeBound}} end
+    end
+
     @testset "TypeApp reflection" begin
         ta = Core.TypeApp(Vector, Int)
         @test ta isa Core.TypeApp
@@ -1024,6 +1032,18 @@ using Test
         @test stale_tuple_cache_refs(:TG_CacheRedef, TG_CacheRedef) == 0
         # the kept type's field tuple is published and usable
         @test fieldtype(TG_CacheRedef, :t) === Tuple{TG_CacheRedef, Int}
+        # neither must a type that refers to the duplicate inside of `Type`
+        for _ in 1:2
+            @eval struct TG_CacheRedefType
+                x::Vector{Type{TG_CacheRedefType}}
+                TG_CacheRedefType(x) = new(x)
+            end
+        end
+        refs = filter(Any[Array.body.body.name.cache...]) do e
+            T = e isa DataType ? e.parameters[1] : nothing
+            T isa Core.TypeEq && T.T isa DataType && nameof(T.T) === :TG_CacheRedefType
+        end
+        @test refs == [Vector{Type{TG_CacheRedefType}}]
 
         # A failed group definition must not leave cache entries referencing
         # the never-published types.
