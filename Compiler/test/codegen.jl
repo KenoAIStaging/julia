@@ -1931,3 +1931,46 @@ msan_abi_cfunction() = @cfunction(msan_abi_callback, Cdouble, (Cint, MSanABIPair
         @test occursin("call void @__msan_warning_with_origin_noreturn", ir)
     end
 end
+
+# LLVM must keep what the body of a `try` writes to an object that is used after the handler
+@inline handler_try(f) = try f() catch end
+function handler_object(x::Int)
+    r = Ref(1)
+    handler_try() do
+        GC.@preserve r unsafe_store!(Ptr{Int}(pointer_from_objref(r)), x)
+        x > 1 && error()
+    end
+    return r[]
+end
+@test handler_object(2) == 2
+# here only a pointer and the token of `GC.@preserve` are live into the handler
+function handler_preserved(x::Int)
+    r = Ref(1)
+    GC.@preserve r begin
+        p = Ptr{Int}(pointer_from_objref(r))
+        handler_try(() -> (unsafe_store!(p, x); x > 1 && error()))
+        return unsafe_load(p)
+    end
+end
+@test handler_preserved(2) == 2
+# and here only a stack slot with the references in the tuple (LLVM finds out that the index is 1)
+function handler_slot(x::Int)
+    t = ((Ref(1), 1), (Ref(1), 2))[x - x + 1]
+    handler_try(() -> (t[1][] = x; x > 1 && error()))
+    return t[1][]
+end
+@test handler_slot(2) == 2
+# the slot of a tuple that is made only after the handler doesn't escape there
+@noinline handler_call(x::Int) = x > 1000 ? error() : x
+function handler_unrelated(n::Int)
+    try handler_call(n) catch end
+    s = 0
+    for i in 1:n
+        t = (Ref(i), Ref(i))
+        handler_call(i)
+        s += t[i - i + 1][]
+    end
+    return s
+end
+handler_unrelated(1)
+@test @allocated(handler_unrelated(10)) == 0
