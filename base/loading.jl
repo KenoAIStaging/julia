@@ -3242,7 +3242,10 @@ function require(uuidkey::PkgId)
 end
 function __require(uuidkey::PkgId)
     @lock require_lock begin
-    set_cache = loading_cache() === nothing
+    # Set our own cache even if `LOADING_CACHE` has one. That may belong to another task, which
+    # can end while `__require_prelocked` waits. After the wait, the cache is put back, and no
+    # task would remove it.
+    set_cache = SESSION_LOADING_CACHE[] === nothing
     set_cache && (LOADING_CACHE[] = LoadingCache())
     try
         return _require_prelocked(uuidkey)
@@ -3455,7 +3458,20 @@ function __require_prelocked(pkg::PkgId, env)
         if !generating_output(#=incremental=#false)
             # If a background precompile task is working on this package,
             # temporarily monitor it until done, then retry from cache.
-            if Precompilation.wait_for_pending_package(pkg)
+            if Precompilation.is_package_pending(pkg)
+                # Temporarily _unlock_, as the background task needs the lock to finish. It may have
+                # been started in another environment, so don't leave it the cache for this one.
+                cache = LOADING_CACHE[]
+                LOADING_CACHE[] = nothing
+                unlock(require_lock)
+                try
+                    # the monitor needs a clean line and the terminal in its normal mode
+                    undo_early_prompt()
+                    Precompilation.wait_for_pending_package(pkg)
+                finally
+                    lock(require_lock; cancel=nothing)
+                    LOADING_CACHE[] = cache
+                end
                 @goto load_from_cache
             end
             # spawn off a new incremental pre-compile task for recursive `require` calls
