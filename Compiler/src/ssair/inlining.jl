@@ -677,6 +677,35 @@ function batch_inline!(ir::IRCode, todo::Vector{Pair{Int,Any}}, propagate_inboun
     return ir
 end
 
+# The types of the elements of an argument that passed `is_valid_type_for_apply_rewrite`
+function apply_element_types(@nospecialize(def_type))
+    if def_type isa PartialStruct
+        # def_type.typ <: Tuple is assumed
+        return def_type.fields
+    end
+    def_argtypes = Any[]
+    if isa(def_type, Const) # && isa(def_type.val, Union{Tuple, SimpleVector}) is implied
+        for p in def_type.val
+            push!(def_argtypes, Const(p))
+        end
+    else
+        ti = widenconst(def_type)::DataType # checked by `is_valid_type_for_apply_rewrite`
+        if ti.name === _NAMEDTUPLE_NAME
+            ti = ti.parameters[2]::DataType # checked by `is_valid_type_for_apply_rewrite`
+        end
+        for p in ti.parameters
+            if issingletontype(p)
+                # replace singleton types with their equivalent Const object
+                p = Const(p.instance)
+            elseif isconstType(p)
+                p = Const(type_parameter(p))
+            end
+            push!(def_argtypes, p)
+        end
+    end
+    return def_argtypes
+end
+
 # This assumes the caller has verified that all arguments to the _apply_iterate call are Tuples.
 function rewrite_apply_exprargs!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, argtypes::Vector{Any},
@@ -691,31 +720,7 @@ function rewrite_apply_exprargs!(todo::Vector{Pair{Int,Any}},
         def_type = argtypes[i]
         thisarginfo = arginfos[i-arg_start]
         if thisarginfo === nothing || !thisarginfo.complete
-            if def_type isa PartialStruct
-                # def_type.typ <: Tuple is assumed
-                def_argtypes = def_type.fields
-            else
-                def_argtypes = Any[]
-                if isa(def_type, Const) # && isa(def_type.val, Union{Tuple, SimpleVector}) is implied
-                    for p in def_type.val
-                        push!(def_argtypes, Const(p))
-                    end
-                else
-                    ti = widenconst(def_type)::DataType # checked by `is_valid_type_for_apply_rewrite`
-                    if ti.name === _NAMEDTUPLE_NAME
-                        ti = ti.parameters[2]::DataType # checked by `is_valid_type_for_apply_rewrite`
-                    end
-                    for p in ti.parameters
-                        if issingletontype(p)
-                            # replace singleton types with their equivalent Const object
-                            p = Const(p.instance)
-                        elseif isconstType(p)
-                            p = Const(type_parameter(p))
-                        end
-                        push!(def_argtypes, p)
-                    end
-                end
-            end
+            def_argtypes = apply_element_types(def_type)
             # now push flattened types into new_argtypes and getfield exprs into new_argexprs
             for j in 1:length(def_argtypes)
                 def_atype = def_argtypes[j]
@@ -1050,28 +1055,32 @@ end
 
 function inline_splatnew!(ir::IRCode, idx::Int, stmt::Expr, @nospecialize(rt), state::InliningState)
     𝕃ₒ = optimizer_lattice(state.interp)
-    nf = nfields_tfunc(𝕃ₒ, rt)
-    if nf isa Const
-        eargs = stmt.args
-        tup = eargs[2]
-        tt = argextype(tup, ir)
-        tnf = nfields_tfunc(𝕃ₒ, tt)
-        # TODO: hoisting this tnf.val === nf.val check into codegen
-        # would enable us to almost always do this transform
-        if tnf isa Const && tnf.val === nf.val
-            n = tnf.val::Int
-            new_argexprs = Any[eargs[1]]
-            for j = 1:n
-                atype = getfield_tfunc(𝕃ₒ, tt, Const(j))
-                new_call = Expr(:call, Core.getfield, tup, j)
-                new_argexpr = insert_node!(ir, idx, NewInstruction(new_call, atype))
-                push!(new_argexprs, new_argexpr)
-            end
-            stmt.head = :new
-            stmt.args = new_argexprs
-        end
+    eargs = stmt.args
+    tup = eargs[2]
+    tt = argextype(tup, ir)
+    n = splatnew_nfields(𝕃ₒ, rt, tt)
+    n === nothing && return nothing
+    new_argexprs = Any[eargs[1]]
+    for j = 1:n
+        atype = getfield_tfunc(𝕃ₒ, tt, Const(j))
+        new_call = Expr(:call, Core.getfield, tup, j)
+        new_argexpr = insert_node!(ir, idx, NewInstruction(new_call, atype))
+        push!(new_argexprs, new_argexpr)
     end
+    stmt.head = :new
+    stmt.args = new_argexprs
     return nothing
+end
+
+# The number of fields that a `splatnew` of type `rt` takes from a tuple of type `tt`, if it is known to fit
+function splatnew_nfields(𝕃ₒ::AbstractLattice, @nospecialize(rt), @nospecialize(tt))
+    nf = nfields_tfunc(𝕃ₒ, rt)
+    nf isa Const || return nothing
+    tnf = nfields_tfunc(𝕃ₒ, tt)
+    # TODO: hoisting this tnf.val === nf.val check into codegen
+    # would enable us to almost always do this transform
+    tnf isa Const && tnf.val === nf.val || return nothing
+    return tnf.val::Int
 end
 
 function call_sig(ir::IRCode, stmt::Expr)
@@ -1101,58 +1110,23 @@ function inline_apply!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, sig::Signature, state::InliningState)
     while sig.f === Core._apply_iterate
         info = ir.stmts[idx][:info]
-        if isa(info, UnionSplitApplyCallInfo)
-            if length(info.infos) != 1
-                # TODO: Handle union split applies?
-                new_info = info = NoCallInfo()
-            else
-                info = info.infos[1]
-                new_info = info.call
-            end
-        else
-            @assert info === NoCallInfo()
-            new_info = info = NoCallInfo()
-        end
+        info = only_apply_info(info)
+        new_info = isa(info, ApplyCallInfo) ? info.call : info
         arg_start = 3
         argtypes = sig.argtypes
         if arg_start > length(argtypes)
             return nothing
         end
         ft = argtypes[arg_start]
-        if ft isa Const && ft.val === Core.tuple
-            # if one argument is a tuple already, and the rest are empty, we can just return it
-            # e.g. rewrite `((t::Tuple)...,)` to `t`
-            nonempty_idx = 0
-            𝕃ₒ = optimizer_lattice(state.interp)
-            for i = (arg_start+1):length(argtypes)
-                ti = argtypes[i]
-                ⊑(𝕃ₒ, ti, Tuple{}) && continue
-                if ⊑(𝕃ₒ, ti, Tuple) && nonempty_idx == 0
-                    nonempty_idx = i
-                    continue
-                end
-                nonempty_idx = 0
-                break
-            end
-            if nonempty_idx != 0
-                ir[SSAValue(idx)][:stmt] = stmt.args[nonempty_idx]
-                return nothing
-            end
+        nonempty_idx = splatted_tuple_idx(optimizer_lattice(state.interp), argtypes, arg_start)
+        if nonempty_idx != 0
+            ir[SSAValue(idx)][:stmt] = stmt.args[nonempty_idx]
+            return nothing
         end
         # Try to figure out the signature of the function being called
         # and if rewrite_apply_exprargs can deal with this form
-        arginfos = MaybeAbstractIterationInfo[]
-        for i = (arg_start+1):length(argtypes)
-            thisarginfo = nothing
-            if !is_valid_type_for_apply_rewrite(argtypes[i], OptimizationParams(state.interp))
-                isa(info, ApplyCallInfo) || return nothing
-                thisarginfo = info.arginfo[i-arg_start]
-                if thisarginfo === nothing || !thisarginfo.complete
-                    return nothing
-                end
-            end
-            push!(arginfos, thisarginfo)
-        end
+        arginfos = apply_arginfos(argtypes, info, arg_start, OptimizationParams(state.interp))
+        arginfos === nothing && return nothing
         # Independent of whether we can inline, the above analysis allows us to rewrite
         # this apply call to a regular call
         argtypes = rewrite_apply_exprargs!(todo,
@@ -1165,6 +1139,50 @@ function inline_apply!(todo::Vector{Pair{Int,Any}},
     sig
 end
 
+# The info of an `_apply_iterate`, or `NoCallInfo()` if it is of no use here
+function only_apply_info(@nospecialize(info::CallInfo))
+    if isa(info, UnionSplitApplyCallInfo)
+        # TODO: Handle union split applies?
+        length(info.infos) == 1 && return info.infos[1]
+    else
+        @assert info === NoCallInfo()
+    end
+    return NoCallInfo()
+end
+
+# If one argument of `tuple(args...)` is a tuple already, and the rest are empty, we can just return it,
+# e.g. rewrite `((t::Tuple)...,)` to `t`. Returns which one that is, or 0.
+function splatted_tuple_idx(𝕃ₒ::AbstractLattice, argtypes::Vector{Any}, arg_start::Int)
+    ft = argtypes[arg_start]
+    ft isa Const && ft.val === Core.tuple || return 0
+    nonempty_idx = 0
+    for i = (arg_start+1):length(argtypes)
+        ti = argtypes[i]
+        ⊑(𝕃ₒ, ti, Tuple{}) && continue
+        ⊑(𝕃ₒ, ti, Tuple) && nonempty_idx == 0 || return 0
+        nonempty_idx = i
+    end
+    return nonempty_idx
+end
+
+# What to iterate the arguments of an `_apply_iterate` with, each: `nothing` if its elements are known from its type.
+# Returns `nothing` if that is not possible for all of them.
+function apply_arginfos(argtypes::Vector{Any}, @nospecialize(info::CallInfo), arg_start::Int, params::OptimizationParams)
+    arginfos = MaybeAbstractIterationInfo[]
+    for i = (arg_start+1):length(argtypes)
+        thisarginfo = nothing
+        if !is_valid_type_for_apply_rewrite(argtypes[i], params)
+            isa(info, ApplyCallInfo) || return nothing
+            thisarginfo = info.arginfo[i-arg_start]
+            if thisarginfo === nothing || !thisarginfo.complete
+                return nothing
+            end
+        end
+        push!(arginfos, thisarginfo)
+    end
+    return arginfos
+end
+
 # TODO: this test is wrong if we start to handle Unions of function types later
 function is_builtin(𝕃ₒ::AbstractLattice, s::Signature)
     isa(s.f, IntrinsicFunction) && return true
@@ -1173,6 +1191,11 @@ function is_builtin(𝕃ₒ::AbstractLattice, s::Signature)
     ⊑(𝕃ₒ, s.ft, Builtin) && return true
     return false
 end
+
+# No inlining is defined for the other builtins, so there is an early exit for them
+is_inlineable_builtin(@nospecialize(f)) =
+    f === Core.invoke || f === Core.finalizer || f === modifyfield! || f === Core.modifyglobal! ||
+    f === Core.modifyglobal_partition || f === Core.memoryrefmodify! || f === atomic_pointermodify || f === Core._task
 
 function handle_invoke_call!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, @nospecialize(info), flag::UInt32,
@@ -1188,6 +1211,12 @@ function handle_invoke_call!(todo::Vector{Pair{Int,Any}},
         stmt.args = [info.edge, stmt.args[2], stmt.args[4:end]...]
         return nothing
     end
+    handle_single_case!(todo, ir, idx, stmt, invoke_call_item(info, flag, sig, state), true)
+    return nothing
+end
+
+# What takes the place of a `Core.invoke` of which `sig` is the signature, `nothing` if that call stays
+function invoke_call_item(@nospecialize(info), flag::UInt32, sig::Signature, state::InliningState)
     nspl = nsplit(info)
     nspl == 0 && return nothing
     @assert nspl == 1
@@ -1199,57 +1228,51 @@ function handle_invoke_call!(todo::Vector{Pair{Int,Any}},
     end
     result = getresult(info, 1)
     if isa(result, ConcreteResult)
-        item = concrete_result_item(result, info.edge, match, info, state)
+        return concrete_result_item(result, info.edge, match, info, state)
     elseif isa(result, SemiConcreteResult)
-        item = semiconcrete_result_item(result, info, flag, state)
-    else
-        argtypes = invoke_rewrite(sig.argtypes)
-        if isa(result, LocalInferenceResult)
-            mi = result.result.linfo
-            validate_sparams(mi.sparam_vals) || return nothing
-            if Union{} !== argtypes_to_type(argtypes) <: mi.def.sig
-                item = resolve_todo(mi, result, info.edge, info, flag, state)
-                handle_single_case!(todo, ir, idx, stmt, item, true)
-                return nothing
-            end
-        end
-        item = analyze_method!(result, info.edge, match, argtypes, info, flag, state;
-            allow_typevars=false)
+        return semiconcrete_result_item(result, info, flag, state)
     end
-    handle_single_case!(todo, ir, idx, stmt, item, true)
-    return nothing
+    argtypes = invoke_rewrite(sig.argtypes)
+    if isa(result, LocalInferenceResult)
+        mi = result.result.linfo
+        validate_sparams(mi.sparam_vals) || return nothing
+        if Union{} !== argtypes_to_type(argtypes) <: mi.def.sig
+            return resolve_todo(mi, result, info.edge, info, flag, state)
+        end
+    end
+    return analyze_method!(result, info.edge, match, argtypes, info, flag, state;
+        allow_typevars=false)
 end
 
 function narrow_opaque_closure!(ir::IRCode, stmt::Expr, @nospecialize(info::CallInfo), state::InliningState)
     if isa(info, OpaqueClosureCreateInfo)
-        lbt = argextype(stmt.args[2], ir)
-        lb, exact = instanceof_tfunc(lbt)
-        exact || return
-        ubt = argextype(stmt.args[3], ir)
-        ub, exact = instanceof_tfunc(ubt)
-        exact || return
-        # the runtime rejects bounds with free type variables, so keep them as is
-        (has_free_typevars(lb) || has_free_typevars(ub)) && return
-        # Narrow opaque closure type
-        𝕃ₒ = optimizer_lattice(state.interp)
-        newT = widenconst(tmeet(𝕃ₒ, tmerge(𝕃ₒ, lb, info.unspec.rt), ub))
-        if newT != ub
-            # N.B.: Narrowing the ub requires a backedge on the mi whose type
-            # information we're using, since a change in that function may
-            # invalidate ub result.
-            stmt.args[3] = newT
-        end
+        newT = narrowed_closure_bound(optimizer_lattice(state.interp),
+            argextype(stmt.args[2], ir), argextype(stmt.args[3], ir), info)
+        newT === nothing || (stmt.args[3] = newT)
     end
     return nothing
+end
+
+# A better upper bound for the return type of an opaque closure whose bounds are values of type `lbt` and `ubt`
+function narrowed_closure_bound(𝕃ₒ::AbstractLattice, @nospecialize(lbt), @nospecialize(ubt), info::OpaqueClosureCreateInfo)
+    lb, exact = instanceof_tfunc(lbt)
+    exact || return nothing
+    ub, exact = instanceof_tfunc(ubt)
+    exact || return nothing
+    # the runtime rejects bounds with free type variables, so keep them as is
+    (has_free_typevars(lb) || has_free_typevars(ub)) && return nothing
+    # Narrow opaque closure type
+    newT = widenconst(tmeet(𝕃ₒ, tmerge(𝕃ₒ, lb, info.unspec.rt), ub))
+    # N.B.: Narrowing the ub requires a backedge on the mi whose type
+    # information we're using, since a change in that function may
+    # invalidate ub result.
+    return newT != ub ? newT : nothing
 end
 
 function handle_task_call!(ir::IRCode, idx::Int, stmt::Expr, info::TaskCallInfo, state::InliningState)
     length(stmt.args) == 3 || return nothing
     # Extract the CodeInstance from the inference result if available
-    info_edge = extract_indirect_invoke(info.info)
-    info_edge === nothing && return nothing
-    info, edge = info_edge
-    case = compileable_specialization(edge, Effects(), InliningEdgeTracker(state), info, state)
+    case = indirect_invoke_case(info.info, state)
     case === nothing && return nothing
     # The runtime (`jl_f_invoke`) only accepts Method/CodeInstance/Type targets, so
     # decline if compileable_specialization only found an uncached MethodInstance.
@@ -1270,6 +1293,14 @@ function extract_indirect_invoke(@nospecialize info::CallInfo)
     edge = info.edges[1]
     edge === nothing && return nothing
     return info, edge
+end
+
+# What the runtime should call for a function that a builtin will call, now or later
+function indirect_invoke_case(@nospecialize(info::CallInfo), state::InliningState)
+    info_edge = extract_indirect_invoke(info)
+    info_edge === nothing && return nothing
+    info, edge = info_edge
+    return compileable_specialization(edge, Effects(), InliningEdgeTracker(state), info, state)
 end
 
 # As a matter of convenience, this pass also computes effect-freenes.
@@ -1332,20 +1363,8 @@ function process_simple!(todo::Vector{Pair{Int,Any}}, ir::IRCode, idx::Int, flag
         end
     end
 
-    if is_builtin(optimizer_lattice(state.interp), sig)
-        let f = sig.f
-            if (f !== Core.invoke &&
-                f !== Core.finalizer &&
-                f !== modifyfield! &&
-                f !== Core.modifyglobal! &&
-                f !== Core.modifyglobal_partition &&
-                f !== Core.memoryrefmodify! &&
-                f !== atomic_pointermodify &&
-                f !== Core._task)
-                # No inlining defined for most builtins (just invoke/apply/typeassert/finalizer), so attempt an early exit for them
-                return nothing
-            end
-        end
+    if is_builtin(optimizer_lattice(state.interp), sig) && !is_inlineable_builtin(sig.f)
+        return nothing
     end
 
     # Special case inliners for regular functions
@@ -1461,12 +1480,38 @@ end
 function handle_call!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, @nospecialize(info::CallInfo), flag::UInt32, sig::Signature,
     state::InliningState)
+    item = call_item(info, flag, sig, state)
+    if isa(item, UnionSplit)
+        push!(todo, idx=>item)
+    elseif isa(item, Effects)
+        add_flag!(ir[SSAValue(idx)], flags_for_effects(item))
+    else
+        handle_single_case!(todo, ir, idx, stmt, item)
+    end
+    return nothing
+end
+
+# What takes the place of a call: the item of its only case, or a `UnionSplit`. If it stays as it is, the `Effects`
+# that it is now known to have, or `nothing`.
+function call_item(@nospecialize(info::CallInfo), flag::UInt32, sig::Signature, state::InliningState)
     cases = compute_inlining_cases(info, flag, sig, state)
     cases === nothing && return nothing
     cases, handled_all_cases, fully_covered, joint_effects = cases
     atype = argtypes_to_type(sig.argtypes)
     atype === Union{} && return nothing # accidentally actually unreachable
-    handle_cases!(todo, ir, idx, stmt, atype, cases, handled_all_cases, fully_covered, joint_effects)
+    # If we only have one case and that case is fully covered, we may either
+    # be able to do the inlining now (for constant cases), or push it directly
+    # onto the todo list
+    if fully_covered && handled_all_cases && length(cases) == 1
+        return cases[1].item
+    elseif length(cases) > 0 || handled_all_cases
+        isa(atype, DataType) || return nothing
+        for case in cases
+            isa(case.sig, DataType) || return nothing
+        end
+        return UnionSplit(handled_all_cases, fully_covered, atype, cases)
+    end
+    return joint_effects
 end
 
 function handle_call_result!(
@@ -1552,47 +1597,26 @@ function concrete_result_item(result::ConcreteResult,
     return ConstantCase(quoted(result.result))
 end
 
-function handle_cases!(todo::Vector{Pair{Int,Any}}, ir::IRCode, idx::Int, stmt::Expr,
-    @nospecialize(atype), cases::Vector{InliningCase}, handled_all_cases::Bool, fully_covered::Bool,
-    joint_effects::Effects)
-    # If we only have one case and that case is fully covered, we may either
-    # be able to do the inlining now (for constant cases), or push it directly
-    # onto the todo list
-    if fully_covered && handled_all_cases && length(cases) == 1
-        handle_single_case!(todo, ir, idx, stmt, cases[1].item)
-    elseif length(cases) > 0 || handled_all_cases
-        isa(atype, DataType) || return nothing
-        for case in cases
-            isa(case.sig, DataType) || return nothing
-        end
-        push!(todo, idx=>UnionSplit(handled_all_cases, fully_covered, atype, cases))
-    else
-        add_flag!(ir[SSAValue(idx)], flags_for_effects(joint_effects))
-    end
-    return nothing
-end
-
 function handle_opaque_closure_call!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, info::OpaqueClosureCallInfo,
     flag::UInt32, sig::Signature, state::InliningState)
-    result = info.result
-    if isa(result, ConcreteResult)
-        item = concrete_result_item(result, info.edge, info.match, info, state)
-    elseif isa(result, SemiConcreteResult)
-        item = semiconcrete_result_item(result, info, flag, state)
-    else
-        item = analyze_method!(result, info.edge, info.match, sig.argtypes, info, flag, state;
-            allow_typevars=false)
-    end
-    handle_single_case!(todo, ir, idx, stmt, item)
+    handle_single_case!(todo, ir, idx, stmt, opaque_closure_call_item(info, flag, sig, state))
     return nothing
 end
 
+function opaque_closure_call_item(info::OpaqueClosureCallInfo, flag::UInt32, sig::Signature, state::InliningState)
+    result = info.result
+    if isa(result, ConcreteResult)
+        return concrete_result_item(result, info.edge, info.match, info, state)
+    elseif isa(result, SemiConcreteResult)
+        return semiconcrete_result_item(result, info, flag, state)
+    end
+    return analyze_method!(result, info.edge, info.match, sig.argtypes, info, flag, state;
+        allow_typevars=false)
+end
+
 function handle_modifyop!_call!(ir::IRCode, idx::Int, stmt::Expr, info::ModifyOpInfo, state::InliningState)
-    info_edge = extract_indirect_invoke(info.info)
-    info_edge === nothing && return nothing
-    info, edge = info_edge
-    case = compileable_specialization(edge, Effects(), InliningEdgeTracker(state), info, state)
+    case = indirect_invoke_case(info.info, state)
     case === nothing && return nothing
     stmt.head = :invoke_modify
     pushfirst!(stmt.args, case.invoke)
@@ -1628,35 +1652,45 @@ function handle_finalizer_call!(ir::IRCode, idx::Int, stmt::Expr, info::Finalize
     argtypes[2] = argextype(stmt.args[3], ir)
     sig = Signature(f, ft, argtypes)
 
+    for x in finalizer_resolution(info, sig, state)
+        push!(stmt.args, x)
+    end
+    return nothing
+end
+
+# What SROA has to know to run a finalizer early: `svec(true, code)`, inline it; `svec(false, code)`, call it;
+# `svec(nothing)`, there is nothing to do; `svec()`, leave it alone
+function finalizer_resolution(info::FinalizerInfo, sig::Signature, state::InliningState)
     cases = compute_inlining_cases(info.info, #=flag=#UInt32(0), sig, state)
-    cases === nothing && return nothing
+    cases === nothing && return svec()
     cases, all_covered, _ = cases
     if all_covered && length(cases) == 1
-        # NOTE we don't append `item1` to `stmt` here so that we don't serialize
+        # NOTE we don't return `item1` here so that we don't serialize
         # `Core.Compiler` data structure into the global cache
         item1 = cases[1].item
         if isa(item1, Union{InliningTodo,InlineCallee})
             code = get(code_cache(state), item1.mi, nothing) # COMBAK: this seems like a bad design, can we use stmt_info instead to store the correct info?
-            if code isa CodeInstance
-                push!(stmt.args, true)
-                push!(stmt.args, code)
-            end
+            code isa CodeInstance && return svec(true, code)
         elseif isa(item1, InvokeCase) && item1.invoke isa CodeInstance
             # like handle_task_call!, an uncached MethodInstance is unusable here, since
             # `try_resolve_finalizer!` requires a CodeInstance in this argument position
-            push!(stmt.args, false)
-            push!(stmt.args, item1.invoke)
+            return svec(false, item1.invoke)
         elseif isa(item1, ConstantCase)
-            push!(stmt.args, nothing)
+            return svec(nothing)
         end
     end
-    return nothing
+    return svec()
 end
 
 # the special resolver for :invoke-d call
 function handle_invoke_expr!(todo::Vector{Pair{Int,Any}}, ir::IRCode,
     idx::Int, stmt::Expr, @nospecialize(info::CallInfo), flag::UInt32, sig::Signature, state::InliningState)
-    edge = stmt.args[1]
+    handle_single_case!(todo, ir, idx, stmt, invoke_expr_item(stmt.args[1], info, flag, state))
+    return nothing
+end
+
+function invoke_expr_item(edge::Union{MethodInstance,CodeInstance}, @nospecialize(info::CallInfo), flag::UInt32,
+                          state::InliningState)
     mi = isa(edge, MethodInstance) ? edge : get_ci_mi(edge::CodeInstance)
     call_result = nothing
     let info = info
@@ -1673,9 +1707,7 @@ function handle_invoke_expr!(todo::Vector{Pair{Int,Any}}, ir::IRCode,
     end
     # A call that inference has evaluated can still be an `:invoke`, if it throws. That result has no source to inline.
     call_result isa LocalInferenceResult || (call_result = nothing)
-    item = resolve_todo(mi, call_result, edge, info, flag, state)
-    handle_single_case!(todo, ir, idx, stmt, item)
-    return nothing
+    return resolve_todo(mi, call_result, edge, info, flag, state)
 end
 
 function inline_const_if_inlineable!(inst::Instruction)
@@ -1747,6 +1779,14 @@ end
 
 function early_inline_special_case(ir::IRCode, stmt::Expr, flag::UInt32,
                                    @nospecialize(type), sig::Signature, state::InliningState)
+    sameargs = length(stmt.args) == 4 && stmt.args[3] === stmt.args[4]
+    case = early_special_case(flag, type, sig, sameargs, state)
+    return isa(case, Int) ? SomeCase(stmt.args[case]) : case
+end
+
+# A constant as `SomeCase`, or the number of the operand that takes the place of the call, or `nothing`.
+# `sameargs`: are there four operands, and the last two are the same?
+function early_special_case(flag::UInt32, @nospecialize(type), sig::Signature, sameargs::Bool, state::InliningState)
     OptimizationParams(state.interp).inlining || return nothing
     (; f, argtypes) = sig
 
@@ -1777,17 +1817,17 @@ function early_inline_special_case(ir::IRCode, stmt::Expr, flag::UInt32,
         # so they can't be eliminated at IPO time
         setting === :conditional || return nothing
         # barriered successfully already, eliminate it
-        return SomeCase(stmt.args[3])
+        return 3
     elseif f === Core.ifelse && length(argtypes) == 4
         cond = argtypes[2]
         if isa(cond, Const)
             if cond.val === true
-                return SomeCase(stmt.args[3])
+                return 3
             elseif cond.val === false
-                return SomeCase(stmt.args[4])
+                return 4
             end
-        elseif ⊑(optimizer_lattice(state.interp), cond, Bool) && stmt.args[3] === stmt.args[4]
-            return SomeCase(stmt.args[3])
+        elseif sameargs && ⊑(optimizer_lattice(state.interp), cond, Bool)
+            return 3
         end
     elseif (f === Core.task_result_type && length(argtypes) == 2 &&
             ⊑(optimizer_lattice(state.interp), argtypes[2], Task))
@@ -1801,35 +1841,44 @@ end
 # NOTE we manually inline the method bodies, and so the logic here needs to precisely sync with their definitions
 function late_inline_special_case!(ir::IRCode, idx::Int, stmt::Expr, flag::UInt32,
                                    @nospecialize(type), sig::Signature, state::InliningState)
+    case = late_special_case(flag, type, sig, state)
+    if case === Core.:(!==)
+        cmp_call = Expr(:call, GlobalRef(Core, :(===)), stmt.args[2], stmt.args[3])
+        cmp_call_ssa = insert_node!(ir, idx, removable_if_unused(NewInstruction(cmp_call, Bool)))
+        not_call = Expr(:call, GlobalRef(Core.Intrinsics, :not_int), cmp_call_ssa)
+        return SomeCase(not_call)
+    elseif case === Core.:(>:)
+        subtype_call = Expr(:call, GlobalRef(Core, :(<:)), stmt.args[3], stmt.args[2])
+        return SomeCase(subtype_call)
+    elseif case === TypeVar
+        typevar_call = Expr(:call, GlobalRef(Core, :_typevar), stmt.args[2],
+            length(stmt.args) < 4 ? Bottom : stmt.args[3],
+            length(stmt.args) == 2 ? Any : stmt.args[end])
+        return SomeCase(typevar_call)
+    elseif case === UnionAll
+        unionall_call = Expr(:foreigncall, Expr(:tuple, QuoteNode(:jl_type_unionall)), Any, svec(Any, Any),
+            0, QuoteNode(:ccall), stmt.args[2], stmt.args[3])
+        return SomeCase(unionall_call)
+    end
+    return case
+end
+
+# A constant as `SomeCase`, or which of the functions it is whose body the caller has to write down, or `nothing`
+function late_special_case(flag::UInt32, @nospecialize(type), sig::Signature, state::InliningState)
     OptimizationParams(state.interp).inlining || return nothing
     (; f, argtypes) = sig
     if length(argtypes) == 3 && f === Core.:(!==)
         # special-case inliner for !== that precedes _methods_by_ftype union splitting
         # and that works, even though inference generally avoids inferring the `!==` Method
-        if isa(type, Const)
-            return SomeCase(quoted(type.val))
-        end
-        cmp_call = Expr(:call, GlobalRef(Core, :(===)), stmt.args[2], stmt.args[3])
-        cmp_call_ssa = insert_node!(ir, idx, removable_if_unused(NewInstruction(cmp_call, Bool)))
-        not_call = Expr(:call, GlobalRef(Core.Intrinsics, :not_int), cmp_call_ssa)
-        return SomeCase(not_call)
+        return isa(type, Const) ? SomeCase(quoted(type.val)) : f
     elseif length(argtypes) == 3 && f === Core.:(>:)
         # special-case inliner for issupertype
         # that works, even though inference generally avoids inferring the `>:` Method
-        if isa(type, Const) && has_flag(flag, IR_FLAG_NOTHROW)
-            return SomeCase(quoted(type.val))
-        end
-        subtype_call = Expr(:call, GlobalRef(Core, :(<:)), stmt.args[3], stmt.args[2])
-        return SomeCase(subtype_call)
+        return isa(type, Const) && has_flag(flag, IR_FLAG_NOTHROW) ? SomeCase(quoted(type.val)) : f
     elseif f === TypeVar && 2 <= length(argtypes) <= 4 && ⊑(optimizer_lattice(state.interp), argtypes[2], Symbol)
-        typevar_call = Expr(:call, GlobalRef(Core, :_typevar), stmt.args[2],
-            length(stmt.args) < 4 ? Bottom : stmt.args[3],
-            length(stmt.args) == 2 ? Any : stmt.args[end])
-        return SomeCase(typevar_call)
+        return f
     elseif f === UnionAll && length(argtypes) == 3 && ⊑(optimizer_lattice(state.interp), argtypes[2], TypeVar)
-        unionall_call = Expr(:foreigncall, Expr(:tuple, QuoteNode(:jl_type_unionall)), Any, svec(Any, Any),
-            0, QuoteNode(:ccall), stmt.args[2], stmt.args[3])
-        return SomeCase(unionall_call)
+        return f
     elseif is_return_type(f)
         if isconstType(type)
             return SomeCase(quoted(type_parameter(type)))
