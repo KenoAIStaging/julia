@@ -3577,6 +3577,7 @@
         ((and (pair? e) (eq? (car e) 'symbolicblock)) (free-vars- (caddr e) tab))
         ((and (pair? e) (eq? (car e) 'with-static-parameters)) (free-vars- (cadr e) tab))
         ((or (atom? e) (quoted? e)) tab)
+        ((memq (car e) '(symboliclabel symbolicgoto)) tab)
         ((eq? (car e) 'lambda)
          (let ((bound (table)))
            (for-each (lambda (b) (put! bound b #t)) (lambda-all-vars e))
@@ -3726,6 +3727,7 @@
                     (analyze-vars-lambda (cadddr e) env captvars sp
                                          (method-expr-static-parameters e)
                                          (caddr e) tab))))
+        ((symboliclabel symbolicgoto) e)
         ((module toplevel) e)
         (else (for-each (lambda (x) (analyze-vars x env captvars sp tab))
                         (cdr e))))))
@@ -4314,6 +4316,7 @@ f(x) = yt(x)
            (if (eq? (cadr e) 'struct)
                (put! defined (caddr e) #t))
            e)
+          ((symboliclabel symbolicgoto) e)
           ((=)
            (let ((var (cadr e))
                  (rhs (cl-convert (caddr e) fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
@@ -4480,6 +4483,8 @@ f(x) = yt(x)
                                                     alldefs))))
                         (capt-sp (simple-sort (intersect all-capt-vars all-sparams))) ; the intersection is the list of sparams that need to be captured
                         (capt-vars (diff all-capt-vars capt-sp)) ; remove capt-sp from capt-vars
+                        (not-label (lambda (ex) (not (and (pair? ex)
+                                                          (memq (car ex) '(symboliclabel symbolicgoto))))))
                         (moved-vars  ;; signature-local vars that should be moved to the top-level
                          (if lam2
                              (delete-duplicates
@@ -4494,7 +4499,7 @@ f(x) = yt(x)
                                                                              (lam:body lam)
                                                                              (lambda (ex) (not (or (eq? ex (caddr e))
                                                                                                    (and (pair? ex)
-                                                                                                        (eq? (car ex) 'local))))))
+                                                                                                        (memq (car ex) '(local symboliclabel symbolicgoto)))))))
                                                             ;; var must be assigned within the signature block.
                                                             ;; otherwise it might not be assigned at all.
                                                             (not
@@ -4510,7 +4515,8 @@ f(x) = yt(x)
                                                         #t)
                                                     #f)))
                                (caddr e)
-                               identity))
+                               identity
+                               not-label))
                              '()))
                         (find-locals-in-method-sig (lambda (methdef)
                                                      (expr-find-all
@@ -4519,7 +4525,8 @@ f(x) = yt(x)
                                                                        (not (memq s capt-sp))
                                                                        (memq s (lam:sp lam))))
                                                       (caddr methdef)
-                                                      identity)))
+                                                      identity
+                                                      not-label)))
                         (sig-locals (simple-sort
                                      (delete-duplicates  ;; locals used in sig from all definitions
                                       (apply append      ;; will convert these into sparams for dispatch
