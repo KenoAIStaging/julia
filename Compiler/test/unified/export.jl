@@ -261,6 +261,88 @@ end
     @test [code[i-1] for i in 2:length(code) if code[i] isa GotoNode && code[i].label < i] == [Expr(:loopinfo, :inner), Expr(:loopinfo, :outer)]
     @test length(heads(code, :loopinfo)) == 2
 
+    # Two ways to go on jump back from one place. `n` counts down in steps of 1 or 2; `s` is `:odd` or `:even`.
+    twoways(; differ=true, info=false) = closurebody() do b, c, n
+        op!(b, K_ANYLOOP, (n, lit(b, nothing))) do L, rs
+            i = emit!(b, K_PARAM; type=Int)
+            s = emit!(b, K_PARAM; type=Union{Nothing,Int})
+            info && emit!(b, K_LOOPINFO; aux=literal!(b, Expr(:loopinfo, :ivdep)))
+            z = emit!(b, K_CALL, lit(b, <=), i, lit(b, 0); type=Bool)
+            op!(b, K_IF, (z,), (_, _) -> emit!(b, K_EXIT, s; aux=L), exits()(b))
+            j = emit!(b, K_CALL, lit(b, -), i, lit(b, 1); type=Int)
+            op!(b, K_IF, (c,), (_, _) -> (emit!(b, K_CALL, lit(b, identity), i); emit!(b, K_CONTINUE, j, lit(b, 1); aux=rs[1])), exits()(b))
+            emit!(b, K_CONTINUE, j, differ ? i : lit(b, 1); aux=rs[1])
+        end
+        emit!(b, K_RETURN, emit!(b, K_OUT; type=Union{Nothing,Int}))
+    end
+    isback(code) = [i for i in eachindex(code) if (x = code[i]; x isa GotoNode ? x.label < i : x isa GotoIfNot && x.dest < i)]
+    ir = twoways()
+    @test exported(ir) == Any[
+        nothing,
+        PhiNode(Int32[1, 11], Any[_3, SSAValue(7)]),
+        PhiNode(Int32[1, 11], Any[nothing, SSAValue(10)]),
+        Expr(:call, <=, SSAValue(2), 0),
+        GotoIfNot(SSAValue(4), 7),
+        GotoNode(12),
+        Expr(:call, -, SSAValue(2), 1),
+        GotoIfNot(_2, 10),
+        Expr(:call, identity, SSAValue(2)),
+        PhiNode(Int32[9, 8], Any[1, SSAValue(2)]),
+        GotoNode(2),
+        ReturnNode(SSAValue(3))]
+    # the phi node before the jump back does not have to allow for the value from before the loop
+    @test export_ircode(ir).stmts.type[10] === Int
+    @test runs(ir, true, 5) === 1 && runs(ir, false, 5) === 1 && runs(ir, false, 0) === nothing
+    # without different values it needs no phi node, and `loopinfo` holds for both ways
+    code = exported(twoways(; differ=false, info=true))
+    @test count(x -> x isa PhiNode, code) == 2
+    @test code[only(isback(code))-1] == Expr(:loopinfo, :ivdep)
+    # a way back from the middle of the loop, whose end is a way out
+    ir = closurebody() do b, c, n
+        op!(b, K_ANYLOOP, (n,)) do L, rs
+            i = emit!(b, K_PARAM; type=Int)
+            emit!(b, K_LOOPINFO; aux=literal!(b, Expr(:loopinfo, :ivdep)))
+            j = emit!(b, K_CALL, lit(b, -), i, lit(b, 1); type=Int)
+            z = emit!(b, K_CALL, lit(b, <=), i, lit(b, 0); type=Bool)
+            op!(b, K_IF, (z,), exits()(b), (_, _) -> emit!(b, K_CONTINUE, j; aux=rs[1]))
+            emit!(b, K_EXIT, emit!(b, K_CALL, lit(b, +), j, n; type=Int); aux=L)
+        end
+        emit!(b, K_RETURN, emit!(b, K_OUT; type=Int))
+    end
+    code = exported(ir)
+    @test code[only(isback(code))-1] == Expr(:loopinfo, :ivdep)
+    @test runs(ir, true, 3) == 2
+
+    # both sides of a branch lead to the same `continue`, with no statement between them
+    seen = Int[]
+    ir = closurebody() do b, c, n
+        op!(b, K_ANYLOOP, (n,)) do L, rs
+            i = emit!(b, K_PARAM; type=Int)
+            z = emit!(b, K_CALL, lit(b, <=), i, lit(b, 0); type=Bool)
+            op!(b, K_IF, (z,), (_, _) -> emit!(b, K_EXIT, i; aux=L), exits()(b))
+            j = emit!(b, K_CALL, lit(b, -), i, lit(b, 1); type=Int)
+            op!(b, K_IF, (c,), (X, _) -> (emit!(b, K_CALL, lit(b, push!), lit(b, seen), i); emit!(b, K_EXIT; aux=X)), exits()(b))
+            emit!(b, K_CONTINUE, j; aux=rs[1])
+        end
+        emit!(b, K_RETURN, emit!(b, K_OUT; type=Int))
+    end
+    code = exported(ir)
+    @test length(isback(code)) == 1
+    @test runs(ir, false, 3) == 0 && isempty(seen) && runs(ir, true, 3) == 0 && seen == [3, 2, 1]
+    # a next round without a value
+    ir = closurebody() do b, c, n
+        op!(b, K_ANYLOOP, (n, n)) do L, rs
+            i, s = emit!(b, K_PARAM; type=Int), emit!(b, K_PARAM; type=Int)
+            z = emit!(b, K_CALL, lit(b, <=), i, lit(b, 0); type=Bool)
+            op!(b, K_IF, (z,), (_, _) -> emit!(b, K_EXIT, i; aux=L), exits()(b))
+            emit!(b, K_CONTINUE, emit!(b, K_CALL, lit(b, -), i, lit(b, 1); type=Int), UNDEF; aux=rs[1])
+        end
+        emit!(b, K_RETURN, emit!(b, K_OUT; type=Int))
+    end
+    phis = filter(x -> x isa PhiNode, exported(ir))
+    @test [isassigned(x.values, k) for x in phis, k in 1:2] == [true true; true false]
+    @test runs(ir, true, 3) == 0
+
     # two regions that jump to each other, entered at either one: `n` steps, and which region did the last
     ir = closurebody() do b, c, n
         L, rs = operation!(b, K_ANYLOOP, 3)

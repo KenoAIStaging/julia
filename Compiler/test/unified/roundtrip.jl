@@ -163,10 +163,17 @@ function lostinexport(ir::IR)
         elseif isjump(x) || x isa Union{Core.EnterNode,Core.GotoIfNot}
             type === Any
         else
-            type === (x === Core.ReturnNode() ? Union{} : marktype(i))
+            type === (x === Core.ReturnNode() ? Union{} : marktype(i)) || isbackphi(ir, code, s)
         end || push!(wrong, (s, x, type))
     end
     return wrong
+end
+
+"Is statement `s` one more phi node for a parameter of a loop, before the jump back, and of the type of all its values?"
+function isbackphi(ir::IR, code, s::Int)
+    x = code.stmt[s]
+    x isa Core.PhiNode && isloop(ir.body, owner(ir.body, regionof(ir.body, Int(code.line[3s-2])))) || return false
+    return all(k -> isassigned(x.values, k) && (v = x.values[k]; (v isa Core.SSAValue ? code.type[v.id] : typeof(v)) === code.type[s]), eachindex(x.values))
 end
 
 "What is wrong with the rows that the import makes for the statements of `code`."

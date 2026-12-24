@@ -13,6 +13,10 @@
 # statement after a branch, a `leave` or an `enter` has to be the one that comes next. The edge
 # that depends on what comes next is `dangling`: once something else does, `settle!` gives it a
 # jump.
+#
+# The ways to a `continue` of a loop come together in one block at the end of the loop, which holds the only
+# jump back, as lowering and the passes on `IRCode` have it: the inliner takes each jump back for a loop, and
+# LLVM knows a loop better that has one. If there is one way only, it jumps back from where it is.
 
 "Thrown for a body that only makes sense to a package: with an unordered region, `ext` or `extop`."
 struct ExportError <: Exception
@@ -50,7 +54,7 @@ mutable struct Layout
     # what is known of the rows, regions and operations
     const value::Vector{Any}      # what stands for the value of a row; `UNSET` if it never has one
     const edges::Vector{Edge}
-    const entry::Vector{Int32}    # region: the edges to its start
+    const entry::Vector{Int32}    # region: the edges to its start; of a `loop` that is begun: those that lead back
     const after::Vector{Int32}    # first region of an operation: the edges to what follows it
     header::Vector{Int32}         # region of a `loop`: its block, or -1 if a `continue` will name it
     ready::Vector{Int32}          # first region of a `loop`: a region to lay out; such a region: another one
@@ -724,11 +728,13 @@ end
 function nextregion!(x::Layout, X::Int, r::Int)
     b = x.ir.body
     if kind(b, X) === K_ANYLOOP
+        jumpback!(x, r)
         first = regionof(b, X + 1)
         q = Int(x.ready[first])
         q == 0 && return 0
         x.ready[first] = x.ready[q]
         x.pending = Int(x.entry[q])
+        x.entry[q] = 0
         startblock!(x, true)
         x.header[q] = lastblock(x) % Int32
         loopparams!(x, params(b, q), 0)
@@ -787,7 +793,8 @@ end
 typeonly(@nospecialize(T)) = T isa Type ? T : T isa Core.Const ? typeof(T.val) : T isa Core.PartialStruct ? T.typ : Any
 
 "A phi node for the binder `i`: the `k`-th operands of the rows of `x.incoming`, or of `row` if it is not 0."
-function phi!(x::Layout, i::Int, k::Int, row::Int)
+phi!(x::Layout, i::Int, k::Int, row::Int) = valuestmt!(x, i, phinode(x, k, row))
+function phinode(x::Layout, k::Int, row::Int)
     n = length(x.incoming)
     edges = Vector{Int32}(undef, n)
     values = Vector{Any}(undef, n)
@@ -797,7 +804,7 @@ function phi!(x::Layout, i::Int, k::Int, row::Int)
         v = value(x, operand(x.ir.body, row == 0 ? Int(q.row) : row, k))
         v === UNSET || (values[j] = v)
     end
-    return valuestmt!(x, i, PhiNode(edges, values))
+    return PhiNode(edges, values)
 end
 
 function loop!(x::Layout, X::Int, r::Int)
@@ -836,44 +843,102 @@ function continue!(x::Layout, i::Int, r::Int)
     b = x.ir.body
     L = owner(b, r)
     cross!(x, i, L)
-    if x.header[r] <= 0 # a region that comes later
-        if x.entry[r] == 0
-            first = regionof(b, L + 1)
-            x.ready[r] = x.ready[first]
-            x.ready[first] = r % Int32
-        end
-        return jump!(x, x.entry, r, i)
+    if x.header[r] <= 0 && x.entry[r] == 0 # a region that comes later
+        first = regionof(b, L + 1)
+        x.ready[r] = x.ready[first]
+        x.ready[first] = r % Int32
     end
-    isempty(x.loopinfo) || loopinfo!(x, L)
-    x.open && endblock!(x, i, EDGE_FALL)
-    collect!(x)
-    j = finddangling(x)
-    j == 0 || settle!(x, j)
-    x.pending = 0
-    ps = params(b, r)
-    for q in x.incoming
-        connect!(x, q, Int(x.header[r]))
-        for k in 1:length(ps)
-            x.source[ps[k]] === KEEP || continue
-            phi = x.code[(x.value[ps[k]]::SSAValue).id]::PhiNode
-            push!(phi.edges, fromblock(x, Int(q.block)) % Int32)
-            v = value(x, operand(b, i, k))
-            v === UNSET ? resize!(phi.values, length(phi.values) + 1) : push!(phi.values, v)
-        end
-    end
+    jump!(x, x.entry, r, i)
+    # The end of a loop with several regions is not the place for this: region `r` need not reach it.
+    x.header[r] > 0 && !isloop(b, L) && jumpback!(x, r)
     return nothing
 end
 
+"The edges to region `r` of a `loop`, which is laid out already, lead back to its start: from one place."
+function jumpback!(x::Layout, r::Int)
+    b = x.ir.body
+    list = Int(x.entry[r])
+    list == 0 && return nothing
+    x.entry[r] = 0
+    x.pending = list
+    ps = params(b, r)
+    L = owner(b, r)
+    if x.edges[list].next != 0 || x.edges[list].kind === EDGE_LIST || hasloopinfo(x, L)
+        startblock!(x)
+        values = Any[]
+        for k in 1:length(ps)
+            x.source[ps[k]] === KEEP || continue
+            v = agreed(x, list, k)
+            push!(values, v === VARIES ? backphi!(x, ps[k], list, k) : v)
+        end
+        loopinfo!(x, L)
+        add!(x, Int(x.edges[list].row), GotoNode(toblock(x, Int(x.header[r]))), Any, FLAGS_JUMP)
+        x.open = false
+        back!(x, ps, lastblock(x), values, 0)
+    else
+        collect!(x)
+        finddangling(x) == 0 || settle!(x, 1)
+        x.pending = 0
+        q = x.incoming[1]
+        connect!(x, q, Int(x.header[r]))
+        back!(x, ps, Int(q.block), nothing, Int(q.row))
+    end
+    return nothing
+end
+"Block `p` leads back to the start of a loop with the parameters `ps`, with `values` for the phi nodes or the operands of `row`."
+function back!(x::Layout, ps::UnitRange{Int}, p::Int, values::Union{Vector{Any},Nothing}, row::Int)
+    n = 0
+    for k in 1:length(ps)
+        x.source[ps[k]] === KEEP || continue
+        n += 1
+        v = values === nothing ? value(x, operand(x.ir.body, row, k)) : values[n]
+        phi = x.code[(x.value[ps[k]]::SSAValue).id]::PhiNode
+        push!(phi.edges, fromblock(x, p) % Int32)
+        v === UNSET ? resize!(phi.values, length(phi.values) + 1) : push!(phi.values, v)
+    end
+    return nothing
+end
+"A phi node for what the edges in `list`, those of `x.incoming`, give the parameter `p` of a loop as its `k`-th value."
+function backphi!(x::Layout, p::Int, list::Int, k::Int)
+    b = x.ir.body
+    # that of the parameter holds for the value from before the loop too
+    T = valuetype(x.ir, operand(b, Int(x.edges[list].row), k))
+    e = Int(x.edges[list].next)
+    while e != 0
+        T === valuetype(x.ir, operand(b, Int(x.edges[e].row), k)) || (T = nothing; break)
+        e = Int(x.edges[e].next)
+    end
+    T === nothing && (T = rowtype(x.ir, p))
+    return SSAValue(add!(x, p, phinode(x, k, 0), T, rowflag(x.ir, p)))
+end
+"The type of an operand if it is a `Type` that has values, else `nothing`."
+function valuetype(ir::IR, y::Operand)
+    T = isrow(y) ? rowtype(ir, rowof(y)) : isliteral(y) ? typeof(literal(ir.body, y)) : nothing
+    return T isa Type && T !== Union{} ? T : nothing
+end
+
+"Are there `loopinfo` rows of loop `L`?"
+function hasloopinfo(x::Layout, L::Int)
+    for i in x.loopinfo
+        innermostloop(x.ir.body, Int(i)) == L && return true
+    end
+    return false
+end
+function innermostloop(b::Body, i::Int)
+    X = owner(b, regionof(b, i))
+    while X != 0 && kind(b, X) !== K_ANYLOOP
+        X = owner(b, regionof(b, X))
+    end
+    return X
+end
 "The `loopinfo` rows of loop `L` go right before a jump back: code generation gives them to the next one."
 function loopinfo!(x::Layout, L::Int)
+    isempty(x.loopinfo) && return nothing
     b = x.ir.body
     rest = Int32[]
     for j in x.loopinfo
         i = Int(j)
-        X = owner(b, regionof(b, i))
-        while X != 0 && kind(b, X) !== K_ANYLOOP
-            X = owner(b, regionof(b, X))
-        end
+        X = innermostloop(b, i)
         if X == L
             add!(x, i, auxvalue(b, i), rowtype(x.ir, i), rowflag(x.ir, i))
         elseif X != 0
