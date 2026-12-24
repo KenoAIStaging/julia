@@ -101,13 +101,13 @@ function import_ssa(src::CodeInfo, mi::MethodInstance)
 end
 
 """
-    export_ircode(ir::UnifiedIR.IR)::IRCode
+    export_ircode(ir::UnifiedIR.IR, x=UnifiedIR.layout(ir, true))::IRCode
 
 The body `ir` as an `IRCode`, for packages and for passes that work on that. Throws an
 `UnifiedIR.ExportError` if there is an unordered region or an operation of a package.
+Who wants to know from which row a statement comes gives the layout `x` and reads `x.row`.
 """
-function export_ircode(ir::UnifiedIR.IR)
-    x = UnifiedIR.layout(ir, true)
+function export_ircode(ir::UnifiedIR.IR, x::UnifiedIR.Layout=UnifiedIR.layout(ir, true))
     ir = x.ir # it can have more rows
     n = length(x.code)
     info = Vector{CallInfo}(undef, n)
