@@ -212,7 +212,7 @@ end
         %g = call mix(%x, %s)::Int
         %h = call mix(%e, %g)::Int
         return %h"""; run=ALL[1:4])
-    # the join says more about it
+    # The join says more about it. That may hold only where it is used, so it is no `refine`: the join stays.
     @test kills("""
         if %c {
           %a = refine %y::Int [flag=PURE]
@@ -225,17 +225,17 @@ end
         return %p""", """
         if %c {
           %n = call note(1)::Int
-          exit
+          exit (%y)
         } else {
-          exit
+          exit (%y)
         }
-        %p = refine %y::Int
+        out %p::Int
         return %p"""; types=true)
-    # but not where one of them brings none: the row would have a value that is not of its type
+    # also where one of them brings none
     @test kills("if %c {\nexit (%y, 1)\n} else {\nexit (undef, 2)\n}\nout %p::Int, %q::Int\nif %c {\nexit (%p)\n} else {\nexit (%q)\n}\nout %r::Int\nreturn %r",
         "if %c {\nexit (%y, 1)\n} else {\nexit (undef, 2)\n}\nout %p::Int, %q::Int\nif %c {\nexit (%p)\n} else {\nexit (%q)\n}\nout %r::Int\nreturn %r"; types=true)
-    # nor where the value itself may be missing: a `refine` uses it
-    maybe(rest) = """
+    # If only one is left, it takes the place of the join as it is. It may be missing.
+    maybe(rest, b="%b") = """
         if ^X %c {
           exit (%y)
         } else {
@@ -248,19 +248,19 @@ end
         }
         out %a::Any
         $rest
-        out %b::Int
         if %c {
-          %r = call note(%b)::Int
+          %r = call note($b)::Int
           exit (%r)
         } else {
           exit (0)
         }
         out %q::Int
         return %q"""
-    @test stays(maybe("if %d {\n%n = call note(3)::Int\nexit (%a)\n} else {\nexit (%a)\n}"); run=ALL)
-    @test stays(maybe("block {\n%n = call note(3)::Int\nexit (%a)\n}"); run=ALL)
-    @test stays(maybe("loop ^L {\n%n = call note(3)::Int\nexit ^L (%a)\n}"); run=ALL)
-    @test stays(maybe("loop ^L (%a) {\nparam %p::Int\nif %d {\n%n = call note(3)::Int\nexit ^L (%p)\n} else {\nexit ^L (7)\n}\nunreachable\n}"); run=ALL)
+    @test stays(maybe("if %d {\n%n = call note(3)::Int\nexit (%a)\n} else {\nexit (%a)\n}\nout %b::Int"); run=ALL)
+    @test kills(maybe("block {\n%n = call note(3)::Int\nexit (%a)\n}\nout %b::Int"), maybe("%n = call note(3)::Int", "%a"); run=ALL)
+    @test kills(maybe("loop ^L {\n%n = call note(3)::Int\nexit ^L (%a)\n}\nout %b::Int"), maybe("%n = call note(3)::Int", "%a"); run=ALL)
+    @test kills(maybe("loop ^L (%a) {\nparam %p::Int\nif %d {\n%n = call note(3)::Int\nexit ^L (%p)\n} else {\nexit ^L (7)\n}\nunreachable\n}\nout %b::Int"),
+        maybe("block ^L {\nif %d {\n%n = call note(3)::Int\nexit ^L (%a)\n} else {\nexit ^L (7)\n}\nunreachable\n}\nout %b::Int"); run=ALL)
     # also if another join is narrowed
     other = """
         %s = call note(%x)::String
@@ -277,8 +277,9 @@ end
         } else {
           exit
         }
-        """ * maybe("block {\n%n = call note(3)::Int\nexit (%a)\n}")
-    @test kills(other, replace(other, "exit (%s)" => "exit (undef)"); done=false)
+        """
+    @test kills(other * maybe("block {\n%n = call note(3)::Int\nexit (%a)\n}\nout %b::Int"),
+        replace(other, "exit (%s)" => "exit (undef)") * maybe("%n = call note(3)::Int", "%a"); done=false)
     # one that comes round a loop
     @test stays("""
         loop ^L (%x, true, %y) {

@@ -58,7 +58,6 @@ mutable struct Layout
     tryregion::Vector{Int32}      # region: the innermost region of a `try` that it is, or is in; empty if none
     passed::Vector{Int32}         # handler: its first row of `passobjects!`, 0 if it has none; empty if none has
     loopinfo::Vector{Int32}       # rows of this kind that still need a jump back
-    hasundef::Bool                # does a row hand on `UNDEF`?
     const sparams::Vector{Any}    # what stands for a static parameter
     const incoming::Vector{Edge}  # the edges to the block that was started last; `next` is their number
     const stack::Vector{Tuple{Int,Int32}} # of `collect!`
@@ -69,7 +68,7 @@ function Layout(ir::IR, byblock::Bool)
     n, nr = nrows(b), nregions(b)
     x = Layout(ir, byblock, Any[], Any[], UInt32[], Int32[], Int32[1], true, 0, 0, 0,
         Vector{Any}(undef, n), Edge[], zeros(Int32, nr), zeros(Int32, nr), NOINTS, NOINTS,
-        NOOPERANDS, NOINTS, NOINTS, NOINTS, false, Any[], Edge[], Tuple{Int,Int32}[])
+        NOOPERANDS, NOINTS, NOINTS, NOINTS, Any[], Edge[], Tuple{Int,Int32}[])
     sizehint!(x.code, n)
     sizehint!(x.type, n)
     sizehint!(x.flag, n)
@@ -133,29 +132,23 @@ firstafterparams(b::Body, r::Int) = (q = b.regions[r]; Int(q.first) + nparams(q)
 function prepare!(x::Layout)
     b = x.ir.body
     hasloop = hastry = hashandler = false
-    noscope = 0 # how many `UNDEF` only say that there is no scope
     for r in 2:nregions(b)
         X = owner(b, r)
         k = kind(b, X)
         hasloop |= k === K_ANYLOOP
         if k === K_TRY
             hastry || (hastry = true; x.tryregion = zeros(Int32, nregions(b)))
-            r == regionof(b, X + 1) ? operand(b, X, 1) === UNDEF && (noscope += 1) : (hashandler = true)
+            hashandler |= r != regionof(b, X + 1)
         end
         hastry && (x.tryregion[r] = k === K_TRY ? r % Int32 : x.tryregion[parent(b, r)])
     end
-    nundef = 0
     for y in b.operands
-        if y === UNDEF
-            nundef += 1
-        elseif issparam(y)
-            while length(x.sparams) < sparamof(y)
-                push!(x.sparams, nothing)
-            end
-            x.sparams[sparamof(y)] = true
+        issparam(y) || continue
+        while length(x.sparams) < sparamof(y)
+            push!(x.sparams, nothing)
         end
+        x.sparams[sparamof(y)] = true
     end
-    x.hasundef = nundef > noscope
     hastry && findexceptions!(x)
     hashandler && passobjects!(x) # after this a handler inside another one does not name the exception of that one
     hasloop && findsources!(x)
@@ -190,6 +183,13 @@ function findsources!(x::Layout)
             elseif !(y === rowval(p) || issame(b, y, z))
                 x.source[p] = KEEP
             end
+        end
+    end
+    for r in 2:nregions(b)
+        x.header[r] == 0 && continue
+        for p in params(b, r)
+            y = x.source[p]
+            y === NOVALUE || y === KEEP || losestype(x, p, y) && (x.source[p] = KEEP)
         end
     end
     return nothing
@@ -748,16 +748,13 @@ function join!(x::Layout, os::UnitRange{Int}, list::Int)
     phis = false
     for k in 1:length(os)
         v = agreed(x, list, k)
-        if v === VARIES
-            phis || startblock!(x)
+        if v === VARIES || x.edges[list].next != 0 && losestype(x, os[k], operand(b, Int(x.edges[list].row), k))
+            phis || startblock!(x, v !== VARIES)
             phis = true
             phi!(x, os[k], k, 0)
         else
             x.value[os[k]] = v
         end
-    end
-    for k in 1:length(os) # after the phi nodes
-        narrow!(x, os[k], operand(b, Int(x.edges[list].row), k))
     end
     return nothing
 end
@@ -776,23 +773,18 @@ function agreed(x::Layout, e::Int, k::Int)
     return v
 end
 
-"If row `i` stands for the value of `y`, but has a narrower type, say so with a statement."
-function narrow!(x::Layout, i::Int, y::Operand)
+"""
+Does the join `i` say more than the value `y` that all give it? If there are several, it stays then, as a phi node of the
+narrower type. That type may hold only where the join is used, because optimizers narrow it to what the uses need, so it
+cannot be a `PiNode`.
+"""
+function losestype(x::Layout, i::Int, y::Operand)
     T = rowtype(x.ir, i)
-    v = x.value[i]
-    (T === Any || v === UNSET) && return nothing
-    v isa SSAValue && x.row[v.id] == i && return nothing # it is a phi node
-    if isrow(y)
-        # A result or a parameter may be undefined here. Only a phi node can hand that on.
-        x.hasundef && isbinder(kind(x.ir.body, rowof(y))) && return nothing
-        S = rowtype(x.ir, rowof(y))
-        T === S && return nothing
-        T isa Type && (S isa Core.Const ? S.val isa T : S isa Type && S <: T) && return nothing
-    elseif isliteral(y)
-        return nothing
-    end
-    return valuestmt!(x, i, PiNode(v, T))
+    (T === Any || !isrow(y)) && return false
+    S = rowtype(x.ir, rowof(y))
+    return T !== S && !(typeonly(S) <: typeonly(T))
 end
+typeonly(@nospecialize(T)) = T isa Type ? T : T isa Core.Const ? typeof(T.val) : T isa Core.PartialStruct ? T.typ : Any
 
 "A phi node for the binder `i`: the `k`-th operands of the rows of `x.incoming`, or of `row` if it is not 0."
 function phi!(x::Layout, i::Int, k::Int, row::Int)
@@ -836,7 +828,6 @@ function loopparams!(x::Layout, ps::UnitRange{Int}, row::Int)
         y = x.source[p]
         y === KEEP && continue
         x.value[p] = value(x, y)
-        narrow!(x, p, y)
     end
     return nothing
 end

@@ -106,7 +106,7 @@ end
 
 @testset "a region takes the place of its operation" begin
     flat(p) = putregion!(p, row(p, K_IF), 1)
-    # its rows stand there, and the values it leaves with are used directly, with a `refine` where a type would be lost
+    # its rows stand there, and the values it leaves with are used directly, also where the type of the join says more: that is no promise
     @test gives(flat, """
         func(%c::Bool, %x) {
           if ^X %c {
@@ -120,8 +120,7 @@ end
         }""", """
         func(%c::Bool, %x) {
           %a = call +(%x, 1)::Int
-          %q = refine %x::Int [flag=0x478]
-          return %q
+          return %x
         }""")
     # an earlier exit: a `block`
     twoexits = """
@@ -364,7 +363,7 @@ end
     setfeed!(p, d, 1, c)
     e = insertrow!(p, 6, K_CALL, (literalval!(p, cos), d))
     new, map = applied(p)
-    @test nrows(new.body) == 6 && kind(new.body, 3) === K_REFINE && operands(new.body, 5)[2] === rowval(3)
+    @test nrows(new.body) == 5 && operands(new.body, 4)[2] === rowval(1)
 end
 
 @testset "callbacks and callees" begin

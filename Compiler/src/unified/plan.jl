@@ -57,8 +57,12 @@ is what these say, and its operands are what `resolve` makes of them. Such a cha
 make the plan do anything. In place, an operand may also name what the plan adds: then `ir` is no valid
 body until the plan is applied.
 
-`le(S, T)`: does the type `S` say at least as much as `T`? It decides where a value that takes the
-place of a `param` or `out` row needs a `refine`, so that the type of that row is not lost.
+`le(S, T)`: does the type `S` say at least as much as `T`? If the value that takes the place of another says
+more, the rows that use it get the flag `FLAG_REFINED`.
+
+A value that takes the place of a `param` or `out` row never gets a `refine` to the type of that row, even if that says more.
+Such a type may hold only where the row is used: optimizers narrow it to what the uses need. A `refine` is a promise that it
+holds wherever control gets, and constant evaluation takes one that cannot hold as the end of control.
 """
 mutable struct Plan
     const ir::IR
@@ -706,7 +710,8 @@ function setvalue!(w::Rewrite, d::Int, v::Operand)
     s = w.map[d]
     if s !== NOVALUE && isstandin(s) # it was used before
         if resolve(w.b, v) === s
-            # Nothing but itself would be left of it. A row that names itself keeps the circle.
+            # Nothing but itself would be left of it. A row that names itself keeps the circle. There is never a value,
+            # so the type is no promise.
             v = refinerow!(w, d, s)
         end
         fulfill!(w.b, s, v)
@@ -722,24 +727,6 @@ function refinerow!(w::Rewrite, d::Int, v::Operand)
     push!(b.ir.body.operands, v)
     return rowval(row!(b, K_REFINE, lastoperands(b, 1), 0, oldtype(w, d), FLAGS_VALUE, nothing,
         rowloc(w, w.old.body.stmts[anchor(w.plan, d)])))
-end
-"The value of operand `x` in the place of the `param` or `out` row `d`, without losing a narrower type of `d`."
-function narrowed(w::Rewrite, d::Int, x::Operand)
-    v = w[x]
-    (isliteral(v) || isglobal(v)) && return v
-    T = oldtype(w, d)
-    if isrow(v)
-        # A token goes only to `exit` and `gc_preserve_end`.
-        kind(w.b.ir.body, rowof(v)) === K_GC_PRESERVE_BEGIN && return v
-        V = rowtype(w.b.ir, rowof(v))
-    elseif isstandin(v)
-        x = resolve(w.plan, x)
-        V = isrow(x) ? oldtype(w, rowof(x)) : Any
-    else
-        V = Any
-    end
-    (V === T || T === Any || w.plan.le(V, T)::Bool) && return v
-    return refinerow!(w, d, v)
 end
 lastoperands(b::Builder, n::Int) = (pool = b.ir.body.operands; Operands(pool, length(pool) - n, n))
 
@@ -886,10 +873,10 @@ function flatexit!(w::Rewrite, i::Int, X::Int)
     b = w.old.body
     base = lastrow(b, X)
     for k in 1:noperands(b, i)
-        isdropped(w.plan, base + k) || setvalue!(w, base + k, narrowed(w, base + k, operand(b, i, k)))
+        isdropped(w.plan, base + k) || setvalue!(w, base + k, w[operand(b, i, k)])
     end
     eachadded(w.plan, nrows(b) + outjoin(b, X)) do c
-        setvalue!(w, c, narrowed(w, c, newfeed(w.plan, c, i)))
+        setvalue!(w, c, w[newfeed(w.plan, c, i)])
     end
     note!(w, X)
     return nothing
@@ -1099,10 +1086,10 @@ function blockparams!(w::Rewrite, X::Int, r::Int)
     ps = params(b, r)
     kind(b, X) === K_ANYLOOP || return last(ps) + 1
     for k in 1:length(ps)
-        isdropped(w.plan, ps[k]) || setvalue!(w, ps[k], narrowed(w, ps[k], operand(b, X, k)))
+        isdropped(w.plan, ps[k]) || setvalue!(w, ps[k], w[operand(b, X, k)])
     end
     eachadded(w.plan, nrows(b) + r) do c
-        setvalue!(w, c, narrowed(w, c, newfeed(w.plan, c, X)))
+        setvalue!(w, c, w[newfeed(w.plan, c, X)])
     end
     note!(w, X)
     return last(ps) + 1

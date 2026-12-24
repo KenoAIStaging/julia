@@ -15,8 +15,7 @@ const ROW_USED = 0x02
 const ROW_COUNTED = 0x04 # it stays, and what it uses has been counted
 const ROW_PASSED = 0x08  # the scan backwards has seen it, and it was not needed
 const ROW_SKIPPED = 0x10 # an operation that goes as a whole
-const ROW_UNDEF = 0x20   # a `param` or `out` that may have no value, see `mayundef`
-# (`scan!` sets REACHED and UNDEF. `live!` sets the others: a row that is needed has USED, COUNTED or both; PASSED and SKIPPED
+# (`scan!` sets REACHED. `live!` sets the others: a row that is needed has USED, COUNTED or both; PASSED and SKIPPED
 # say that it was not needed when the scan came by. SKIPPED is taken back, PASSED stays though the row is counted later.)
 # ... of a region ...
 const REGION_THROWS = 0x01
@@ -176,24 +175,10 @@ isbusy(s::DeadCode, X::Int) = s.reach[firstregion(s.p.ir.body, X)] < X
 function seen!(s::DeadCode, d::Int, x::Operand)
     x = resolve(s.p, x)
     (x === KEEP || x === rowval(d)) && return nothing
-    mayundef(s, x) && (s.row[d] |= ROW_UNDEF)
     x === UNDEF && return nothing
     y = s.same[d]
     s.same[d] = y === NOVALUE || y !== UNDEF && issame(s.p.ir.body, x, y) ? x : UNDEF
     return nothing
-end
-"""
-May there be no value `x`? Then no row may use it but those that hand it on (`DESIGN.md` 4.5), so it gets no `refine`. What
-comes round a loop is not known inside of it.
-"""
-function mayundef(s::DeadCode, x::Operand)
-    x === UNDEF && return true
-    isrow(x) && isbinder(kind(s.p, rowof(x))) || return false
-    d = rowof(x)
-    (isadded(s.p, d) || s.row[d] & ROW_UNDEF !== 0x00) && return true
-    kind(s.p, d) === K_PARAM || return false
-    j = binderjoin(s.p, d)[1]
-    return j != 0 && kind(s.p.ir.body, owner(s.p.ir.body, j)) === K_ANYLOOP
 end
 function seenfeed!(s::DeadCode, f::Feed)
     for q in 1:f.count
@@ -324,25 +309,11 @@ function foldbinders!(s::DeadCode, state::PassState, ds::UnitRange{Int}, X::Int)
         (x === NOVALUE || x === UNDEF || isforwarded(p, d) || isdropped(p, d)) && continue
         x = resolve(p, x)
         (x === rowval(d) || !isvisible(p, x, X)) && continue
-        T = rowtype(p, d)
-        if !⊑(state.lattice, argextype(x, p), T)
-            # The join says more than the value does, because all ways here say it. With `undef`, one of them does not.
-            (isrow(x) && T !== Union{} && s.row[d] & ROW_UNDEF === 0x00 && !hasunordered(p.ir.body)) || continue
-            (kind(p, rowof(x)) === K_GC_PRESERVE_BEGIN || iscolumnused(p, ds, d)) && continue
-            x = insertafter!(p, d, K_REFINE, (x,), T, FLAGS_VALUE)
-        end
+        # The join may say more than the value does. That may be true only where the join is used (see `Plan`), so it is no
+        # `refine`. Then the join stays, as a phi node does today.
+        ⊑(state.lattice, argextype(x, p), rowtype(p, d)) || continue
         forward!(p, d, x)
     end
-end
-
-"Does an extra column of one of the rows `ds` name row `d`, one of them? Then a new row behind them cannot take its place."
-function iscolumnused(p::Plan, ds::UnitRange{Int}, d::Int)
-    isempty(p.ir.columns) && return false
-    used = RefValue{Bool}(false)
-    for i in ds
-        columnuses(x -> (resolve(p, x) === rowval(d) && (used[] = true); nothing), p, i)
-    end
-    return used[]
 end
 
 "What follows from the types about row `d`, which is no binder, operation or terminator. It may be one that the plan adds."
@@ -692,7 +663,7 @@ end
 """
 Is there no need for the operation in row `X`, which stays? A `block` can go, as the walk of `rebuild` will decide, if one
 `exit` at most leaves it, at the end, with values. A `loop` that is never restarted is at most a `block`, unless a
-parameter starts without a value. Neither goes if the walk would give a `refine` a value that may be missing.
+parameter starts without a value.
 """
 function dissolves(s::DeadCode, X::Int)
     p = s.p
@@ -702,10 +673,9 @@ function dissolves(s::DeadCode, X::Int)
     r = firstregion(b, X)
     e = Int(s.exits[r])
     atend = e != 0 && e == terminator(b, r)
-    atend && refinesmissing(s, e, lastrow(b, X)) && return false
     if k === K_ANYLOOP
         i = first(params(b, r)) - 1
-        return s.region[r] & OP_CONTINUED === 0x00 && !givesundef(s, X, i) && !refinesmissing(s, X, i)
+        return s.region[r] & OP_CONTINUED === 0x00 && !givesundef(s, X, i)
     end
     isunordered(b, r) === isunordered(b, regionof(b, X)) || return false
     e == 0 || atend && !givesundef(s, e, lastrow(b, X)) || return false
@@ -716,17 +686,6 @@ function givesundef(s::DeadCode, i::Int, base::Int)
     xs = operands(s.p, i)
     for q in 1:length(xs)
         isused(s, base + q) && resolve(s.p, xs[q]) === UNDEF && return true
-    end
-    return false
-end
-"Does it give one that is used a value that may be missing, and whose type says less?"
-function refinesmissing(s::DeadCode, i::Int, base::Int)
-    p = s.p
-    xs = operands(p, i)
-    for q in 1:length(xs)
-        isused(s, base + q) || continue
-        x = resolve(p, xs[q])
-        x !== UNDEF && mayundef(s, x) && !p.le(argextype(x, p), rowtype(p, base + q))::Bool && return true
     end
     return false
 end
@@ -864,7 +823,7 @@ function dead!(p::Plan, state::PassState)
     if s.hasunion && narrow!(s, state)
         fill!(s.uses, Int32(0))
         for d in 1:length(s.row)
-            s.row[d] &= ROW_REACHED | ROW_UNDEF
+            s.row[d] &= ROW_REACHED
         end
         fill!(s.lastfeeder, Int32(0))
         empty!(s.stashes)

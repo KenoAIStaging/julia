@@ -128,8 +128,8 @@ constoperand!(p::Plan, @nospecialize(T)) =
 
 The uses of row `d` name `x`, and still know what the type of `d` says: where that is more than what the type of `x`
 says, there is a `refine`. It stands before row `d`, or behind it if `after`: for a row that becomes the check which `x`
-needs. `false`, and nothing happens, if `forward!` would say so. For a `param` or `out` row use `forward!`: there the
-walk does this. As `forward!`, it does not drop `d`.
+needs. `false`, and nothing happens, if `forward!` would say so. Not for a `param` or `out` row, whose type is no
+promise: use `forward!` there. As `forward!`, it does not drop `d`.
 """
 function forwardvalue!(p::Plan, d::Int, x::Operand; after::Bool=false)
     x = resolve(p, x)

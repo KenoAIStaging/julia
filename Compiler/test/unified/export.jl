@@ -110,8 +110,9 @@ const LATERCONSTANT = 5
 end
 
 @testset "a value with another type further out" begin
-    # The value of a call goes through a `block` whose result has the type `T`.
-    npi(first, S, T; withtry=false) = count(x -> x isa PiNode, exported(closurebody() do b, c, n
+    # A value of type `S` goes through a `block` whose result has the type `T`, with one `exit` or two. That type may hold only
+    # where the result is used, so no `PiNode` says it. How many phi nodes with one value for all are there?
+    nphi(first, S, T; withtry=false, nexits=2) = (code = exported(closurebody() do b, c, n
         withtry && op!(b, K_TRY, (UNDEF,), exits()(b), (T, _) -> (emit!(b, K_PARAM); emit!(b, K_EXIT; aux=T)))
         X, arms = operation!(b, K_IF, 2)
         operand!(b, c)
@@ -124,19 +125,31 @@ end
         x = emit!(b, K_OUT; type=S)
         Y, rs = operation!(b, K_BLOCK, 1)
         open!(b, rs[1])
+        if nexits == 2
+            Z, arms = operation!(b, K_IF, 2)
+            operand!(b, c)
+            open!(b, arms[1])
+            emit!(b, K_CALL, literalval!(b, identity), n)
+            emit!(b, K_EXIT, x; aux=Y)
+            close!(b)
+            open!(b, arms[2])
+            emit!(b, K_EXIT; aux=Z)
+            close!(b)
+        end
         emit!(b, K_EXIT, x; aux=Y)
         close!(b)
         y = emit!(b, K_OUT; type=T)
         emit!(b, K_THROW_UNDEF_IF_NOT, c; aux=literal!(b, :y))
         emit!(b, K_RETURN, y)
-    end))
+    end); @test !any(x -> x isa PiNode, code); count(x -> x isa PhiNode && length(x.values) == 2 && x.values[1] === x.values[2], code))
     one = rowval(3) # the `Int` parameter
-    @test npi(one, Any, Int) == 1
-    @test npi(one, Int, Any) == 0
-    @test npi(one, Core.Const(5), Int) == 0
-    @test npi(UNDEF, Any, Int) == 0 # only a phi node can carry what is undefined
-    @test npi(one, Any, Int; withtry=true) == 1 # a `try` without a scope hands on nothing undefined
-    @test npi(UNDEF, Any, Int; withtry=true) == 0
+    for withtry in (false, true)
+        @test nphi(one, Any, Int; withtry) == 1
+        @test nphi(one, Any, Int; withtry, nexits=1) == 0
+        @test nphi(one, Int, Any; withtry) == 0
+        @test nphi(one, Core.Const(5), Int; withtry) == 0
+        @test nphi(one, Int, Core.Const(5); withtry) == 0 # what only the lattice knows does not need one
+    end
 end
 
 @testset "types, flags, info and locations" begin
