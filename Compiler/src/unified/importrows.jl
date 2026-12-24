@@ -35,6 +35,7 @@ function findvariables!(c::Import)
     zeros!(vars.lastassignment, n)
     empty!(vars.occurrences)
     empty!(vars.list)
+    ends = empty!(vars.work)
     for v_ in g.order
         v = Int(v_)
         nslots == 0 && c.places.hoistof[v] == 0 && continue # all values that it uses are visible
@@ -45,11 +46,14 @@ function findvariables!(c::Import)
             elseif isassignment(x)
                 finduses!(c, v, argument(x, 2))
                 assigned!(c, v, slotid(c, x.args[1]::SlotNumber), false)
+            elseif isa(x, Expr) && x.head === :gc_preserve_end
+                push!(ends, s)
             else
                 finduses!(c, v, x)
             end
         end
     end
+    isempty(ends) || findtokens!(c, ends)
     for v in g.order
         findedgeuses!(c, Int(v))
     end
@@ -170,6 +174,108 @@ function usesstatement!(c::Import, v::Int, s::Int)
         used!(c, v, c.src.nslots + s)
     end
     return nothing
+end
+
+"For the `gc_preserve_end`s in statements `ends`, when all assignments are known: the uses, and `tokens`."
+function findtokens!(c::Import, ends::Vector{Int32})
+    tokens = zeros!(c.vars.tokens, length(c.src.stmts))
+    for s_ in ends
+        s = Int(s_)
+        v = nodeof(c, s)
+        d = tokenof(c, s, v, c.src.stmts[s]::Expr)
+        tokens[s] = d
+        d == 0 || usesstatement!(c, v, d)
+    end
+    return nothing
+end
+"""
+Which statement makes the token that `x`, a `gc_preserve_end` in statement `s` of node `v`, ends? 0 if
+that is not one and the same however control gets here: tokens are never merged. So a handler does not
+end what the body of its `try` began. `v` is 0 if there is no control flow.
+"""
+function tokenof(c::Import, s::Int, v::Int, x::Expr)
+    y = isempty(x.args) ? nothing : x.args[1]
+    while true
+        d = 0
+        if isa(y, SSAValue)
+            d = y.id
+            stmtat(c, d)
+        elseif isa(y, SlotNumber)
+            d = assignmentbefore(c, s, v, slotid(c, y))
+        end
+        d == 0 && return 0
+        u = v == 0 ? 0 : nodeof(c, d)
+        (u == v ? d < s : isreachable(c.g, u) && dominates(c.g, u, v)) || return 0
+        y = c.src.stmts[d]
+        isassignment(y) && (y = argument(y::Expr, 2))
+        isa(y, Expr) && return y.head === :gc_preserve_begin ? d : 0
+        s, v = d, u # a copy
+    end
+end
+"""
+The assignment of variable `i` that statement `s` of node `v` sees, if it is only one. Otherwise 0, or
+one that is not on every way to `s`.
+"""
+function assignmentbefore(c::Import, s::Int, v::Int, i::Int)
+    d = lastassignment(c, (v == 0 ? 1 : Int(c.nodes.first[v])):s-1, i)
+    (d != 0 || v == 0) && return d
+    k = c.vars.lastassignment[i]
+    k == 0 && return 0
+    q = c.vars.occurrences[k]
+    q.next == 0 && return lastassignment(c, stmts(c, Int(q.node)), i)
+    c.searched == i || findassignments!(c, i)
+    return max(Int(c.vars.before[v]), 0)
+end
+"""
+Which assignment of variable `i` has control passed last when it gets to a node, and when it leaves it?
+This is `before` and `after`, -1 if there can be several or none. `after` is 0 where nothing is assigned.
+"""
+function findassignments!(c::Import, i::Int)
+    g, vars = c.g, c.vars
+    c.searched = i
+    before, after = zeros!(vars.before, g.n), zeros!(vars.after, g.n)
+    k = vars.lastassignment[i]
+    while k != 0
+        q = vars.occurrences[k]
+        after[q.node] = lastassignment(c, stmts(c, Int(q.node)), i)
+        k = q.next
+    end
+    before[1] = -1
+    changed = true
+    while changed # 0: not known yet
+        changed = false
+        for v in g.order
+            x = before[v]
+            for e in edges(g, Int(v))
+                x == -1 && break
+                u = Int(g.source[e])
+                y = c.nodes.ending[u] === END_ENTER && g.succ2[u] == v && isassignedinbody(c, i, u) ? Int32(-1) :
+                    after[u] != 0 ? after[u] : before[u]
+                x = y == 0 || x == y ? x : x == 0 ? y : Int32(-1)
+            end
+            changed |= x != before[v]
+            before[v] = x
+        end
+    end
+    return nothing
+end
+function lastassignment(c::Import, range::UnitRange{Int}, i::Int)
+    for s in last(range):-1:first(range)
+        x = c.src.stmts[s]
+        y = isa(x, NewvarNode) ? x.slot : isassignment(x) ? (x::Expr).args[1] : nothing
+        isa(y, SlotNumber) && y.id == i && return s
+    end
+    return 0
+end
+"Does the body of the `try` that node `E` enters assign variable `i`? Then its handler sees that."
+function isassignedinbody(c::Import, i::Int, E::Int)
+    k = c.vars.lastassignment[i]
+    while k != 0
+        q = c.vars.occurrences[k]
+        isinbody(c, Int(q.node), E) && return true
+        k = q.next
+    end
+    return false
 end
 
 # What phis take is used where the jump is. The initial state of a handler is used at the `EnterNode`.
@@ -491,7 +597,8 @@ function comparejumps!(c::Import, j::Int32)
         loadstates!(c, w.jumps[j])
         for k in 1:length(common)
             x, y = common[k], w.states[k]
-            common[k] = State(issame(c.b.ir.body, x.value, y.value) ? x.value : KEEP,
+            common[k] = State(x.value === NOVALUE || y.value === NOVALUE ? NOVALUE : # see `chooseparam!`
+                issame(c.b.ir.body, x.value, y.value) ? x.value : KEEP,
                 x.defined === y.defined ? x.defined : KEEP)
         end
         j = w.jumps[j].next
@@ -524,11 +631,18 @@ function chooseparams!(c::Import, h::Int, l::Int)
     return nothing
 end
 function chooseparam!(c::Import, h::Int, i::Int, maybeundefined::Bool)
-    if islive(c, h, i)
+    if islive(c, h, i) && !istoken(c, i) # so the header has no value for a token
         _, maybe = variabletype(c, h, i)
         push!(c.walk.params, Param(i, maybe && maybeundefined))
     end
     return nothing
+end
+"Is variable `i` the token that a `gc_preserve_begin` makes? Only an `exit` can carry that."
+function istoken(c::Import, i::Int)
+    i > c.src.nslots || return false
+    x = c.src.stmts[i-c.src.nslots]
+    isassignment(x) && (x = (x::Expr).args[2])
+    return isa(x, Expr) && x.head === :gc_preserve_begin
 end
 "The variables that header `h` receives, in `params`; empty if they are not chosen yet."
 paramsof(c::Import, h::Int) =
@@ -824,7 +938,11 @@ function takeedge!(c::Import, u::Int, side::Int)
     return nothing
 end
 
-"The phis of node `v`, to which only node `u` leads, are what they receive."
+"""
+The phis of node `v`, to which only node `u` leads, are what they receive. The type of a phi can say
+more, but it holds only where the value is used: an optimizer narrows it to what the uses need. A
+`refine` is a promise that it holds wherever control gets, so there is none.
+"""
 function onlyedge!(c::Import, v::Int, u::Int)
     undefined = 0
     for i in phisof(c, v)
@@ -834,10 +952,6 @@ function onlyedge!(c::Import, v::Int, u::Int)
         if x === UNDEF
             undefined += 1
             continue
-        end
-        type = stmttype(c, s)
-        if isrow(x) && c.b.ir.type[rowof(x)] !== type
-            x = singlerow!(c, s, K_REFINE, 0, x, Facts(type, c.src.flags[s]))
         end
         setvalue!(c, s, x)
     end
@@ -1082,7 +1196,9 @@ function operand!(c::Import, s::Int, @nospecialize(x))
         d = x.id
         1 <= d <= length(c.src.stmts) || throw(ImportError("a use of a statement that does not exist"))
         y = c.walk.value[c.src.nslots+d]
-        y !== NOVALUE && (c.first <= d <= c.last || dominates(c.g, nodeof(c, d), c.node)) && return y
+        if y !== NOVALUE && (c.first <= d <= c.last || dominates(c.g, nodeof(c, d), c.node))
+            return notoken!(c, d, y)
+        end
         # This is damaged code, unless nothing gets here: inference deletes statements that are dead.
         isdeleted(c, c.src.stmts[d]) || c.node != 0 && !isreachable(c.g, nodeof(c, d)) ||
             throw(ImportError("a use before the definition"))
@@ -1101,7 +1217,7 @@ function operand!(c::Import, s::Int, @nospecialize(x))
     elseif isa(x, Expr)
         x.head === :static_parameter && return sparam!(c, s, sparamindex(x))
         y = expression!(c, s, x, Facts(x.head === :boundscheck ? Bool : Any))
-        return y === NOVALUE ? nothingvalue!(c) : y
+        return y === NOVALUE || x.head === :gc_preserve_begin ? nothingvalue!(c) : y
     elseif isa(x, PiNode)
         return singlerow!(c, s, K_REFINE, 0, operand!(c, s, x.val), Facts(x.typ, FLAGS_VALUE))
     elseif isa(x, Symbol) || isa(x, LineNumberNode) || isa(x, GotoNode) || isa(x, NewvarNode)
@@ -1109,6 +1225,11 @@ function operand!(c::Import, s::Int, @nospecialize(x))
     end
     return literalval!(c.b, x)
 end
+"""
+The value `x` of statement `s`, where any value can stand. A token is `nothing` there, as it is to the
+interpreter and to code generation: only a `gc_preserve_end` that names it can do something with it.
+"""
+notoken!(c::Import, s::Int, x::Operand) = c.hastokens && istoken(c, c.src.nslots + s) ? nothingvalue!(c) : x
 
 """
 Lowering writes the constants of `Core` and of top modules like `Base` where a value has to stand, and
@@ -1193,8 +1314,9 @@ function assignment!(c::Import, s::Int, x::Expr)
         isa(from, AnyBinding) ? getglobal!(c, s, from, q) : operand!(c, s, from)
     y === NOVALUE && (y = nothingvalue!(c))
     if isa(to, SlotNumber)
-        assign!(c, s, slotid(c, to), State(y, DEFINED))
+        assign!(c, s, slotid(c, to), State(notoken!(c, s, y), DEFINED))
     elseif isa(to, GlobalRef) || isa(to, Core.BindingPartition)
+        isa(from, Expr) && from.head === :gc_preserve_begin && (y = nothingvalue!(c))
         singlerow!(c, s, K_SETGLOBAL, literal!(c.b, to), y, isa(from, Expr) ? Facts(q.type) : q)
     else
         throw(ImportError("an assignment to something that is no variable"))
@@ -1223,12 +1345,14 @@ function expression!(c::Import, s::Int, x::Expr, q::Facts)
     elseif head === :leave || head === :pop_exception || head === :inbounds || head === :inline || head === :noinline
         return NOVALUE # said by the regions or in the flags
     elseif head === :gc_preserve_end
-        a = isempty(args) ? nothing : args[1]
+        d = c.node != 0 && !isempty(args) && isa(args[1], SlotNumber) ? Int(c.vars.tokens[s]) : tokenof(c, s, c.node, x)
+        token = d == 0 ? NOVALUE : c.walk.value[c.src.nslots+d]
         # Without the end, the values are preserved for longer.
-        isa(a, SSAValue) && istokenhere(c, a.id) && singlerow!(c, s, K_GC_PRESERVE_END, 0, operand!(c, s, a), q)
+        token === NOVALUE || singlerow!(c, s, K_GC_PRESERVE_END, 0, token, q)
         return NOVALUE
     end
     k = kindof(head)
+    k === K_GC_PRESERVE_BEGIN && (c.hastokens = true)
     if k !== K_EXPR
         return valuerow!(c, s, k, 0, operands!(c, s, args), q)
     end
@@ -1314,19 +1438,6 @@ function exceptionparam(c::Import)
         x = Int(h.tree.parent[x])
     end
     return 0
-end
-
-"""
-Can this node name the token that statement `s` made? A handler cannot, if it ends what the body of
-its `try` began. Nor can code that was hoisted out of the region of the token: that is no variable,
-because a token must not be merged with another one.
-"""
-function istokenhere(c::Import, s::Int)
-    x = stmtat(c, s)
-    isa(x, Expr) && x.head === :gc_preserve_begin || return false
-    c.node == 0 && return true
-    d = nodeof(c, s)
-    return isreachable(c.g, d) && dominates(c.g, d, c.node) && !ishidden(c, d, c.node)
 end
 
 "An `UpsilonNode`: it sets one part of the state of a handler. Those before the `try` are its operands."

@@ -140,6 +140,9 @@ struct Variables
     loopassigns::Vector{Occurrence} # here with a variable in the place of the node
     loopassigned::Vector{Int32}   # of a loop: the last variable in `loopassigns` that it assigns
     assignedin::Vector{Int32}     # of a node: the last variable found to be assigned in it
+    tokens::Vector{Int32}         # of a `gc_preserve_end` that names a variable: see `tokenof`
+    before::Vector{Int32}         # see `findassignments!`
+    after::Vector{Int32}
     work::Vector{Int32}           # nodes where a variable was found to be live
 end
 
@@ -239,6 +242,8 @@ mutable struct Import
     nlive::Int              # how many variables are live between nodes ...
     words::Int              # ... and how many words a set of them takes
     const vars::Variables
+    searched::Int           # the variable that `vars.before` is about, or 0
+    hastokens::Bool         # was there a `gc_preserve_begin`?
     node::Int               # whose statements are visited, or 0 if there is no control flow
     first::Int              # these are its statements
     last::Int
@@ -316,6 +321,8 @@ function importcode(src::Code, argtypes::Vector{Any})
     c.b = Builder(empty!(c.b.ir))
     c.meta = nothing
     c.nlive = 0
+    c.searched = 0
+    c.hastokens = false
     c.nothingliteral = NOVALUE
     value = fill!(resize!(c.walk.value, nslots + n), NOVALUE)
     defined = fill!(resize!(c.walk.defined, nslots), UNDEFINED)
@@ -524,10 +531,11 @@ function findsuccessors!(c::Import)
         elseif isdead(c, s, x)
             ending[u] = END_DEAD
         elseif isa(x, GotoIfNot)
-            succ1[u] = next
+            cond = knowncondition(c, x.cond)
             dest = nodeat(c, x.dest)
             next == 0 && throw(ImportError("control flows off the end of the code"))
-            if dest != next # otherwise this only checks the condition
+            succ1[u] = cond === false ? dest : next
+            if dest != next && cond === nothing # otherwise this only checks the condition
                 ending[u] = END_BRANCH
                 succ2[u] = dest
             end
@@ -549,6 +557,18 @@ function findsuccessors!(c::Import)
         end
     end
     return nothing
+end
+"""
+Is it known in code with variables that a condition is always true, or always false? Otherwise `nothing`.
+Then there is no branch, and what is assigned in a `while true` is assigned behind it.
+"""
+function knowncondition(c::Import, @nospecialize(x))
+    c.src.nslots == 0 && return nothing # optimized code
+    isa(x, Bool) && return x
+    isa(x, SSAValue) && isinferred(c) || return nothing
+    stmtat(c, x.id)
+    t = c.src.types[x.id]
+    return isa(t, Core.Const) && isa(t.val, Bool) ? t.val : nothing
 end
 "The node at the target of a jump."
 function nodeat(c::Import, label::Int)

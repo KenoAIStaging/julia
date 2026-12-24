@@ -658,10 +658,32 @@ end
     @test literal(ir.body, x) === Int
     @test rowtype(ir, rowof(y)) === rowtype(ir, rowof(z)) === DataType
     @test rowflag(ir, rowof(y)) & UnifiedIR.FLAG_NOTHROW != 0 && rowflag(ir, rowof(z)) & UnifiedIR.FLAG_NOTHROW == 0
-    # A phi node of one edge can have a narrower type than its value.
+    # A phi node of one edge can have a narrower type than its value, but that is no promise.
     code = Any[callof(:identity, Argument(2)), GotoNode(3), PhiNode(Int32[2], Any[SSAValue(1)]), ReturnNode(SSAValue(3))]
     ir = verified(import_ssa(codeinfo(code; types=Any[Any, Any, Int, Any]), Any[Any, Any], Core.svec()))
-    @test rowtype(ir, row(ir, K_REFINE)) === Int
+    @test nkind(ir, K_REFINE) == 0 && operands(ir.body, row(ir, K_RETURN)) == [rowval(row(ir, K_CALL))]
+end
+
+@testset "the type of a phi node is no promise" begin
+    # `%8` is a `String` where it is used, and `%6` says where. If `_2` is true, `%8` is 1, and the result still 7.
+    x = SSAValue
+    code = Any[GotoIfNot(Argument(2), 3), GotoNode(5), callof(:getfield, Argument(4), 1), GotoNode(5), PhiNode(Int32[2, 4], Any[1, x(3)]),
+        PhiNode(Int32[2, 4], Any[false, true]), GotoIfNot(Argument(3), 13), PhiNode(Int32[7], Any[x(5)]), GotoIfNot(x(6), 12),
+        callof(:sizeof, x(8)), ReturnNode(x(10)), ReturnNode(7), ReturnNode(0)]
+    src = codeinfo(code, 3; types=Any[Any, Any, String, Any, Union{Int,String}, Bool, Any, String, Any, Int, Any, Any, Any])
+    fill!(src.ssaflags, UnifiedIR.FLAGS_VALUE)
+    f(a, b, c) = 0
+    mi = Base.method_instance(f, (Bool, Bool, Base.RefValue{String}))
+    argtypes = Any[Core.Const(f), Bool, Bool, Base.RefValue{String}]
+    function result(ir)
+        interp = Compiler.NativeInterpreter()
+        state = Compiler.IRInterpretationState(interp, Compiler.SpecInfo(src), ir, mi, Any[argtypes[1], Core.Const(true), argtypes[3:4]...],
+            UInt(1), typemax(UInt))
+        return Compiler.ir_abstract_constant_propagation(interp, state)[1]
+    end
+    before() = Compiler.inflate_ir(src, copy(argtypes)) # `result` changes them
+    @test result(before()) === Int
+    @test result(Compiler.export_ircode(verified(Compiler.import_ircode(before())))) === Int
 end
 
 "The import of `code` with the arguments `_2` and `_3`, which are `Int`s and variables, after inference."
@@ -983,6 +1005,151 @@ end
         g = compile(ir)
         @test difference(expected, throwing(() -> outcome(() -> g(a, b)), 0)) === nothing
     end
+end
+
+macro begins(x) esc(Expr(:gc_preserve_begin, x)) end
+macro ends(x) esc(Expr(:gc_preserve_end, x)) end
+# Tokens meet in these. Julia with assertions cannot compile that, so they run in the C interpreter.
+# (`invokelatest` below keeps them out of the code that calls them.)
+module TokensMeet
+Base.Experimental.@compiler_options compile=min
+import ..t, ..@begins, ..@ends
+branches(a, c) = (if c; x = @begins a; else; x = @begins c; end; t(1); @ends x; 0)
+unassigned(a, c) = (if c; x = @begins a; end; t(1); @ends x; 0)
+rounds(a, c) = (x = @begins a; for i in 1:2; t(i); @ends x; x = @begins c; end; 0)
+oneside(a, c) = (x = @begins a; if c; x = @begins c; end; t(1); @ends x; 0)
+otherside(a, c) = (x = @begins a; if c; x = @begins c; else; t(2); end; t(1); @ends x; 0)
+asvalue(a, c) = (x = c ? (@begins a) : (@begins c); y = x; t(1); @ends y; t(y); y) # it is `nothing` as a value
+inhandler(a, c) = (x = @begins a; try; x = @begins c; t(1); catch; @ends x; end; 0)
+function infinally(a, c)
+    x = @begins a
+    try
+        t(1)
+        c && return 1
+    finally
+        @ends x
+    end
+    return 2
+end
+end
+# How many ends each beginning has
+const PRESERVES = Any[
+    ((a, c) -> (x = @begins a; t(1); if c; @ends x; return 1; end; t(2); @ends x; 2)) => [2],
+    ((a, c) -> (x = @begins a; y = @begins c; t(1); @ends y; t(2); @ends x; GC.@preserve a c (GC.@preserve a t(3); t(4)))) => [1, 1, 1, 1],
+    ((a, c) -> (x = @begins a; if c; t(1); end; @ends x; x = @begins c; if c; t(2); end; @ends x; 0)) => [1, 1],
+    ((a, c) -> (x = @begins a; y = x; if c; t(1); end; @ends y; 0)) => [1],
+    ((a, c) -> (for i in 1:2; x = @begins a; t(i); c && continue; @ends x; end; 0)) => [1],
+    function leavesloop(a, c)
+        local x
+        i = 0
+        @label top
+        x = @begins a
+        i = t(i + 1)
+        if i < 3
+            @ends x
+            @goto top
+        end
+        t(3)
+        @ends x
+        return c
+    end => [2],
+    function leavestry(a, c)
+        local x
+        try
+            x = @begins a
+            t(1)
+        catch
+            return 1
+        end
+        c && t(2)
+        @ends x
+        return 2
+    end => [1],
+    TokensMeet.infinally => [2],
+    # Control leaves this loop only behind the assignment
+    ((a, c) -> (local x; i = 0; while true; x = @begins a; i = t(i + 1); (c || i > 2) && break; @ends x; end; t(9); @ends x; 0)) => [2],
+    # What has no end that names one token, and one that would have to go through the parameter of a loop
+    TokensMeet.branches => [0, 0],
+    TokensMeet.oneside => [0, 0],
+    TokensMeet.otherside => [0, 0],
+    TokensMeet.unassigned => [0],
+    TokensMeet.asvalue => [0, 0],
+    TokensMeet.rounds => [0, 0],
+    TokensMeet.inhandler => [0, 0],
+    function headersbehindtry(a, c)
+        local x
+        i = 0
+        try
+            x = @begins a
+            i = t(1)
+            i > 1 && @goto out
+            c ? (@goto p) : (@goto q)
+        catch
+            return 1
+        end
+        @label p
+        i = t(i + 1)
+        @label q
+        i = t(i + 2)
+        i < 6 && @goto p
+        @label out
+        @ends x
+        return i
+    end => [0]]
+@testset "a condition that is always true, or false" begin
+    x = SlotNumber(2)
+    for (c, value) in (true => 1, false => 2)
+        ir = verified(withslots(Any[Expr(:(=), x, 0), GotoIfNot(c, 5), Expr(:(=), x, 1), GotoNode(6), Expr(:(=), x, 2), ReturnNode(x)]))
+        @test nkind(ir, K_IF) == 0 && interpret(ir, Any[nothing]).value === value
+    end
+end
+
+@testset "the ends of `gc_preserve`" begin
+    function nends(ir)
+        b = ir.body
+        token = zeros(Int, nrows(b)) # as in `verify`
+        for i in 1:nrows(b)
+            kind(b, i) === K_GC_PRESERVE_BEGIN && (token[i] = i)
+            kind(b, i) === K_EXIT || continue
+            for (x, d) in zip(operands(b, i), outs(b, target(b, i)))
+                isrow(x) && (token[d] = token[rowof(x)])
+            end
+        end
+        ends = [token[rowof(operand(b, i, 1))] for i in 1:nrows(b) if kind(b, i) === K_GC_PRESERVE_END]
+        code = Compiler.export_codeinfo(ir, like(ir)).code
+        @test count(x -> Meta.isexpr(x, :gc_preserve_end) && Meta.isexpr(code[x.args[1].id], :gc_preserve_begin), code) == length(ends)
+        return [count(==(i), ends) for i in 1:nrows(b) if kind(b, i) === K_GC_PRESERVE_BEGIN]
+    end
+    for (f, expected) in PRESERVES
+        for ir in (fromlowered(f), frominferred(f, (Vector{Int}, Bool)))
+            @test nends(ir) == expected
+            for c in (false, true), at in 0:2
+                out = throwing(() -> outcome(() -> Base.invokelatest(f, [1], c)), at)
+                @test difference(out, throwing(() -> interpret(ir, Any[f, [1], c]), at)) === nothing
+                g = compile(ir)
+                @test difference(out, throwing(() -> outcome(() -> g([1], c)), at)) === nothing
+            end
+        end
+        # Stock's optimizer makes a phi or `PhiCNode` of tokens from some, whose ends are dropped.
+        n = nends(fromoptimized(f, (Vector{Int}, Bool)))
+        parentmodule(f) === TokensMeet ? (@test length(n) == length(expected)) : (@test n == expected)
+    end
+    # Only inference knows that this loop is entered.
+    entered(a, c) = (local x; for i in 1:2; x = @begins a; t(i); c && break; end; @ends x; 0)
+    @test nends(fromlowered(entered)) == [0]
+    @test nends(frominferred(entered, (Vector{Int}, Bool))) == [1]
+    # The ends of two variables, in turn, behind several assignments
+    code = Any[callof(:tuple)]
+    for i in 1:4
+        push!(code, GotoNode(length(code) + 2), Expr(:(=), SlotNumber(2 + i % 2), Expr(:gc_preserve_begin, 1)))
+    end
+    for i in 1:6
+        push!(code, GotoIfNot(SSAValue(1), length(code) + 3), Expr(:gc_preserve_end, SlotNumber(2 + i % 2)))
+    end
+    @test nends(verified(withslots(push!(code, end_()), 2))) == [0, 0, 3, 3]
+    # The variable need not be assigned.
+    @test nends(verified(withslots(Any[GotoIfNot(SlotNumber(1), 3), Expr(:(=), SlotNumber(2), Expr(:gc_preserve_begin, 1)),
+        Expr(:gc_preserve_end, SlotNumber(2)), end_()]))) == [0]
 end
 
 @testset "a value that is never set" begin
