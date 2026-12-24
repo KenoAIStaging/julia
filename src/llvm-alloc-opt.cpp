@@ -95,7 +95,9 @@ static void removeGCPreserve(CallInst *call, Instruction *val)
 
 /**
  * TODO:
- * * Return twice
+ * * Return twice: after a `catch`, a field has the value from before the `try` if it became an SSA
+ *   value, in `splitOnStack` or in SROA after this pass. (#57393 looks the same, but LLVM also does
+ *   it to an object on the heap.)
  * * Handle phi node.
  * * Handle jl_box*
  */
@@ -200,6 +202,7 @@ private:
     Lifetime::Stack lifetime_stack;
     ReplaceUses::Stack replace_stack;
     std::map<BasicBlock*, llvm::WeakVH> first_safepoint;
+    SmallVector<CallInst*, 0> returns_twice_calls;
 };
 
 void Optimizer::pushInstruction(Instruction *I)
@@ -215,6 +218,9 @@ void Optimizer::initialize()
     for (auto &bb: F) {
         for (auto &I: bb) {
             pushInstruction(&I);
+            auto call = dyn_cast<CallInst>(&I);
+            if (call && call->hasFnAttr(Attribute::ReturnsTwice))
+                returns_twice_calls.push_back(call);
         }
     }
 }
@@ -451,7 +457,6 @@ void Optimizer::insertLifetime(Value *ptr, Instruction *orig)
     auto &DT = getDomTree();
     if (!DT.isReachableFromEntry(def_bb))
         return;
-    CallInst::Create(pass.lifetime_start, {ptr}, "", orig->getIterator());
     std::set<BasicBlock*> bbs{def_bb};
     SmallDenseMap<BasicBlock*, unsigned, 4> nuses;
     // Collect all BB where the allocation is live
@@ -530,6 +535,22 @@ void Optimizer::insertLifetime(Value *ptr, Instruction *orig)
             dominated.append(N->begin(), N->end());
         }
     }
+
+    // The `setjmp` of an exception handler returns a second time if the `try` block throws, and a
+    // `julia.cancellation_point` if the task is reset. The CFG shows neither, so an object that is
+    // live after such a call may still be used where it is dead according to the CFG. We don't know
+    // where the `try` block or the reset region ends, so insert no lifetime markers. Without them,
+    // the object is alive in the whole function.
+    for (auto call: returns_twice_calls) {
+        auto bb = call->getParent();
+        if (!bbs.count(bb) || (bb == def_bb && call->comesBefore(orig)))
+            continue;
+        if (extra_use.count(bb) ||
+            any_of(successors(bb), [&] (BasicBlock *succ) { return succ != def_bb && bbs.count(succ); }) ||
+            any_of(use_info.uses, [&] (Instruction *use) { return use->getParent() == bb && call->comesBefore(use); }))
+            return;
+    }
+    CallInst::Create(pass.lifetime_start, {ptr}, "", orig->getIterator());
 
     // For each BB, find the first instruction(s) where the allocation is possibly dead.
     // If all successors are live, then there isn't one.

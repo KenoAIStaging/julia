@@ -167,6 +167,34 @@ define void @lifetime_no_preserve_end(ptr noalias nocapture noundef nonnull sret
 }
 ; CHECK-LABEL: }{{$}}
 
+declare i32 @__sigsetjmp(ptr, i32) returns_twice
+
+; %sj can return again from @external_function, which the CFG doesn't show. So %live, which is used
+; after the setjmp, gets no lifetime markers. %dead isn't used after it.
+; CHECK-LABEL: @setjmp_lifetime(
+; CHECK-NOT: @llvm.lifetime
+; CHECK: call void @llvm.lifetime.start{{.*}}ptr %dead)
+; CHECK: load i64, ptr %dead
+; CHECK-NEXT: call void @llvm.lifetime.end{{.*}}ptr %dead)
+; CHECK-NEXT: call i32 @__sigsetjmp
+; CHECK-NOT: @llvm.lifetime
+; CHECK: ret i64
+define i64 @setjmp_lifetime(ptr %buf) {
+  %ptls = call ptr @julia.ptls_states()
+  %live = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %ptls, i64 8, ptr addrspace(10) @tag)
+  %live11 = addrspacecast ptr addrspace(10) %live to ptr addrspace(11)
+  %live_ptr = call ptr @julia.pointer_from_objref(ptr addrspace(11) %live11)
+  %dead = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %ptls, i64 8, ptr addrspace(10) @tag)
+  %dead11 = addrspacecast ptr addrspace(10) %dead to ptr addrspace(11)
+  %dead_ptr = call ptr @julia.pointer_from_objref(ptr addrspace(11) %dead11)
+  %x = load i64, ptr addrspace(11) %dead11, align 8
+  %sj = call i32 @__sigsetjmp(ptr %buf, i32 0)
+  %y = load i64, ptr addrspace(11) %live11, align 8
+  store i64 %x, ptr addrspace(11) %live11, align 8
+  call void @external_function()
+  ret i64 %y
+}
+; CHECK-LABEL: }{{$}}
 
 ; CHECK-LABEL: @initializers
 ; Small allocations (1, 2, 3 bytes) all round up to 8 bytes, giving i64

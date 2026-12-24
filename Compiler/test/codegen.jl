@@ -1116,6 +1116,21 @@ function foo54599()
     pkgid.uuid !== nothing ? pkgid.uuid : false
 end
 
+# e is read after the catch, so its lifetime on the stack must not end before the call of error()
+@inline catch_object_try(f) = try f() catch end
+function catch_object(x::Float64)
+    e = Ref{Cint}()
+    @ccall frexp(x::Cdouble, e::Ref{Cint})::Cdouble
+    catch_object_try() do
+        if x < 0
+            e[] = -1
+            error()
+        end
+    end
+    return e[]
+end
+@test catch_object(-8.0) == -1
+
 #this function used to crash allocopt due to a no predecessors bug
 barnopreds() = Base.inferencebarrier(true) ? (Base.PkgId(Test),1) : nothing
 function foonopreds()
