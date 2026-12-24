@@ -4179,6 +4179,47 @@ end
     end
 end
 
+# An error outside of a worker is reported as a failure of the package, and ends a request for it.
+# Here it comes from logging that precompilation is disabled, or from looking for cache files.
+struct ThrowingLogger <: Logging.AbstractLogger end
+Logging.min_enabled_level(::ThrowingLogger) = Logging.Debug # the level of this message with `-q`
+Logging.shouldlog(::ThrowingLogger, args...) = true
+Logging.catch_exceptions(::ThrowingLogger) = false
+Logging.handle_message(::ThrowingLogger, level, message, args...; kws...) =
+    startswith(message, "Disabled precompiling") && error("logging failed")
+@testset "merged requests for packages that fail outside of a worker" begin
+    mkdepottempdir() do depot
+        started = joinpath(depot, "started")
+        signal = joinpath(depot, "signal")
+        project_path = write_precompile_env(depot, [
+            ("BlockingPkg", "c2300000-0000-0000-0000-000000000001", String[]),
+            ("NoPrecompilePkg", "c2300000-0000-0000-0000-000000000002", String[]),
+            ("LoopPkg", "c2300000-0000-0000-0000-000000000003", String[]),
+        ])
+        write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+        write(joinpath(depot, "dev", "NoPrecompilePkg", "src", "NoPrecompilePkg.jl"), "__precompile__(false)\nmodule NoPrecompilePkg end")
+        errors = Dict("NoPrecompilePkg" => r"NoPrecompilePkg \n *logging failed", "LoopPkg" => r"LoopPkg \n *IOError: stat")
+        Sys.iswindows() && delete!(errors, "LoopPkg") # its symlink needs privileges there
+        with_precompile_env(depot, project_path) do
+            t = @async Logging.with_logger(ThrowingLogger()) do
+                Base.Precompilation.precompilepkgs(["BlockingPkg"]; io=IOBuffer(), fancyprint=false)
+            end
+            wait_until(() -> isfile(started))
+            # `stat` throws for a link to itself
+            Sys.iswindows() || symlink("LoopPkg", joinpath(depot, "compiled", "v$(VERSION.major).$(VERSION.minor)", "LoopPkg"))
+            try
+                for name in keys(errors)
+                    request = @async Base.Precompilation.precompilepkgs([name]; _from_loading=true, io=IOBuffer(), fancyprint=false)
+                    @test timedwait(() -> istaskdone(request), 60) === :ok
+                end
+            finally
+                touch(signal)
+            end
+            @test_throws collect(values(errors)) fetch(t)
+        end
+    end
+end
+
 # A package whose cache file lock is held elsewhere waits for it, and says who holds it
 @testset "precompilepkgs waits for a held cache file lock" begin
     mkdepottempdir() do depot
