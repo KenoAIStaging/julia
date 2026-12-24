@@ -1660,10 +1660,12 @@ static const auto pointer_to_objref_func = new JuliaFunction<>{
 static const auto gc_loaded_func = new JuliaFunction<>{
     "julia.gc_loaded",
     // # memory(none) nosync nounwind speculatable willreturn norecurse
-    // declare nonnull noundef ptr(Loaded) @"julia.gc_loaded"(ptr(Tracked) nocapture nonnull noundef readnone, ptr nonnull noundef readnone)
+    // declare nonnull ptr(Loaded) @"julia.gc_loaded"(ptr(Tracked) nocapture nonnull readnone, ptr nonnull readnone)
     //  top:
     //   %metadata GC base pointer is ptr(Tracked)
     //   ret addrspacecast ptr to ptr(Loaded)
+    // Nothing here can be `noundef`, as LLVM may run this call where the pointers are null or
+    // undefined, e.g. in front of a loop that only uses the result under a condition.
     [](LLVMContext &C) { return FunctionType::get(PointerType::get(C, AddressSpace::Loaded),
             {JuliaType::get_prjlvalue_ty(C), getPointerTy(C)}, false); },
     [](LLVMContext &C) {
@@ -1676,10 +1678,9 @@ static const auto gc_loaded_func = new JuliaFunction<>{
         FnAttrs.addMemoryAttr(MemoryEffects::none());
         AttrBuilder RetAttrs(C);
         RetAttrs.addAttribute(Attribute::NonNull);
-        RetAttrs.addAttribute(Attribute::NoUndef);
         return AttributeList::get(C, AttributeSet::get(C,FnAttrs), AttributeSet::get(C,RetAttrs),
-                { Attributes(C, {Attribute::NonNull, Attribute::NoUndef, Attribute::ReadNone}, {NoCaptureAttr(C)}),
-                  Attributes(C, {Attribute::NonNull, Attribute::NoUndef, Attribute::ReadNone}) });
+                { Attributes(C, {Attribute::NonNull, Attribute::ReadNone}, {NoCaptureAttr(C)}),
+                  Attributes(C, {Attribute::NonNull, Attribute::ReadNone}) });
                   },
 };
 
@@ -5440,7 +5441,7 @@ static bool emit_builtin_call(jl_codectx_t &ctx, jl_cgval_t *ret, jl_value_t *f,
                 jl_aliasinfo_t ai = memorybuf_aliasinfo(ctx, layout);
                 LoadInst *fldv = ctx.builder.CreateAlignedLoad(ctx.types().T_prjlvalue, elem, ctx.types().alignof_ptr);
                 fldv->setOrdering(Order);
-                ai.decorateInst(fldv);
+                ai.decorateInst(mark_load_noundef(fldv));
                 Value *isdef = ctx.builder.CreateIsNotNull(fldv);
                 setName(ctx.emission_context, isdef, fname);
                 if (oob) {
@@ -6028,7 +6029,7 @@ isdefined_unknown_idx:
                 Value *addr = emit_ptrgep(ctx, ptr, offs * sizeof(jl_value_t*));
                 // emit this using the same type as emit_getfield_knownidx
                 // so that LLVM may be able to load-load forward them and fold the result
-                fldv = ai.decorateInst(ctx.builder.CreateAlignedLoad(ctx.types().T_prjlvalue, addr, ctx.types().alignof_ptr));
+                fldv = ai.decorateInst(mark_load_noundef(ctx.builder.CreateAlignedLoad(ctx.types().T_prjlvalue, addr, ctx.types().alignof_ptr)));
                 cast<LoadInst>(fldv)->setOrdering(order <= jl_memory_order_notatomic ? AtomicOrdering::Unordered : get_llvm_atomic_order(order));
             }
             else {
@@ -6752,6 +6753,7 @@ static jl_cgval_t emit_checked_var(jl_codectx_t &ctx, Value *bp, jl_sym_t *name,
     if (isvol)
         v->setVolatile(true);
     v->setOrdering(order == AtomicOrdering::NotAtomic ? AtomicOrdering::Unordered : order);
+    mark_load_noundef(v);
     if (ai) {
         ai.decorateInst(v);
     }
