@@ -548,6 +548,7 @@
       ;; this is a hack: nest these statements inside a call so they get closure
       ;; converted together, allowing all needed types to be defined before any methods.
       `(call (core ifelse) (false) (false) (block
+        ,@(if (symbol? name) `((kw-body-of ,mangled ,name)) '())
         ;; forward-declare function so its type can occur in the signature of the inner method below
         ,@(if (or (symbol? name) (globalref? name)) `((method ,name)) '())
         (latestworld-if-toplevel)
@@ -3301,10 +3302,13 @@
     (for-each (lambda (pair) (push-var! tab (car pair) (cdr pair))) renames)
     (for-each (lambda (v) (push-var! tab v `(globalref (thismodule) ,v))) globals)
     (for-each (lambda (v) (push-var! tab v v)) args)
-    (vector lam args locals globals sp renames prev soft? hard? implicit-globals warn-vars tab)))
+    (vector lam args locals globals sp renames prev soft? hard? implicit-globals warn-vars tab '())))
 
 (define (pop-scope! scope)
-  (let ((tab (scope:table scope)))
+  (let ((tab  (scope:table scope))
+        (prev (scope:prev scope)))
+    (if (and prev (eq? (scope:lam prev) (scope:lam scope)))
+        (scope:add-functions! prev (diff (scope:functions scope) (scope:locals scope))))
     (for-each (lambda (v) (pop-var! tab v)) (scope:sp scope))
     (for-each (lambda (v) (pop-var! tab v)) (scope:locals scope))
     (for-each (lambda (pair) (pop-var! tab (car pair))) (scope:renames scope))
@@ -3323,6 +3327,21 @@
 (define (scope:implicit-globals s) (aref s 9))
 (define (scope:warn-vars s) (aref s 10))
 (define (scope:table s)   (aref s 11))
+;; local functions whose first method in this lambda is in this scope, or in an inner
+;; scope that was left, except those that are local to that inner scope
+(define (scope:functions s) (aref s 12))
+(define (scope:add-functions! s fs) (aset! s 12 (append fs (scope:functions s))))
+(define (scope:set-locals! s l) (aset! s 2 l))
+
+;; the innermost scope that contains both `scope` and the first method of the local
+;; function `name` in this lambda, or #f if there is no method yet
+(define (scope-of-first-method name scope)
+  (cond ((memq name (scope:functions scope)) scope)
+        ((or (memq name (scope:locals scope))
+             (not (scope:prev scope))
+             (not (eq? (scope:lam (scope:prev scope)) (scope:lam scope))))
+         #f)
+        (else (scope-of-first-method name (scope:prev scope)))))
 
 (define (var-kind var scope (exclude-top-level-globals #f))
   (if scope
@@ -3504,27 +3523,31 @@
            (if lam
                (set-car! (cddr lam)
                          (append (caddr lam) newnames newnames-def)))
-           (insert-after-meta ;; return the new, expanded scope-block
-            (blockify
-             (let ((new-scope (make-scope lam
-                                          '()
-                                          (append locals-nondef locals-def)
-                                          globals
-                                          '()
-                                          (append (map cons need-rename renamed)
-                                                  (map cons need-rename-def renamed-def))
-                                          scope
-                                          (and soft? (null? argnames))
-                                          hard?
-                                          (if toplevel?
-                                              implicit-globals
-                                              (scope:implicit-globals scope))
-                                          warn-vars)))
-               (begin0
-                (resolve-scopes- blok new-scope '() loc)
-                (pop-scope! new-scope))))
-            (append! (map (lambda (v) `(local ,v)) newnames)
-                     (map (lambda (v) `(local-def ,v)) newnames-def)))
+           (let* ((locals    (append locals-nondef locals-def))
+                  (new-scope (make-scope lam
+                                         '()
+                                         locals
+                                         globals
+                                         '()
+                                         (append (map cons need-rename renamed)
+                                                 (map cons need-rename-def renamed-def))
+                                         scope
+                                         (and soft? (null? argnames))
+                                         hard?
+                                         (if toplevel?
+                                             implicit-globals
+                                             (scope:implicit-globals scope))
+                                         warn-vars))
+                  (body      (resolve-scopes- blok new-scope '() loc))
+                  (locals2   (scope:locals new-scope)))
+             (pop-scope! new-scope)
+             (if (not (eq? locals locals2)) ;; changed by `kw-body-of`
+                 (set! newnames (append (diff locals2 locals)
+                                        (diff newnames (diff locals locals2)))))
+             (insert-after-meta ;; return the new, expanded scope-block
+              (blockify body)
+              (append! (map (lambda (v) `(local ,v)) newnames)
+                       (map (lambda (v) `(local-def ,v)) newnames-def))))
            ))
         ((eq? (car e) 'module)
          (error "\"module\" expression not at top level"))
@@ -3536,10 +3559,25 @@
            ,(resolve-scopes- (cadr e) scope (cddr e) loc)
            ,@(cddr e)))
         ((and (eq? (car e) 'method) (length> e 2))
+         (if (and (eq? (var-kind (cadr e) scope) 'local)
+                  (not (scope-of-first-method (cadr e) scope)))
+             (scope:add-functions! scope (list (cadr e))))
          `(method
            ,(resolve-scopes- (cadr   e) scope)
            ,(resolve-scopes- (caddr  e) scope)
            ,(resolve-scopes- (cadddr e) scope (method-expr-static-parameters e))))
+        ((eq? (car e) 'kw-body-of)
+         ;; The closure for a local function is created with its first method in this
+         ;; lambda, and captures the internal functions that its keyword methods call, so
+         ;; they have to exist there.  If there is a method already, declare the internal
+         ;; function in the innermost scope that contains both methods.
+         (let ((s (and (eq? (var-kind (caddr e) scope) 'local)
+                       (scope-of-first-method (caddr e) scope))))
+           (if (and s (not (eq? s scope)))
+               (begin
+                 (scope:set-locals! scope (diff (scope:locals scope) (list (cadr e))))
+                 (scope:set-locals! s (cons (cadr e) (scope:locals s))))))
+         '(null))
         (else
          (if (and (memq (car e) '(= const)) (symbol? (cadr e))
                   scope (null? (lam:args (scope:lam scope)))
