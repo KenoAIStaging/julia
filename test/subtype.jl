@@ -1741,6 +1741,11 @@ g26453(x::T,y::T) where {S,T>:S} = T
 
 # a tuple type must not replace a variable in the lower bound of another one with `Any`
 @test Tuple{Vector{Int}} <: Tuple{Vector{W} where {V, W>:V}}
+# nor a variable with another one, which could then be diagonal
+@test Tuple{Tuple{Int,String}} <: Tuple{Tuple{V,W} where {V, W<:V}}
+@test Tuple{Tuple{Int,String,Int}} <: Tuple{Tuple{T,T,S} where {T, S>:Vector{T}}}
+# in an invariant parameter, the other one can't be diagonal
+@test (Tuple{Tuple{<:Vector{T}}} where T) === (Tuple{Tuple{Vector{T}}} where T)
 
 # issue #27632
 @test !(Tuple{Array{Int,0}, Int, Vararg{Int}} <: Tuple{AbstractArray{T,N}, Vararg{Int,N}} where {T, N})

@@ -2909,8 +2909,23 @@ static int may_substitute_ub_visit(jl_value_t *v, int pos, jl_typeenv_t *binders
     return 0;
 }
 
+// stops at a free variable outside of invariant parameters
+static int free_covariant_typevar_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *ctx) JL_NOTSAFEPOINT
+{
+    if ((pos & JL_WALK_INVARIANT) || jl_is_known_closed(v))
+        return -1;
+    return jl_is_typevar(v) && !typeenv_has(binders, (jl_tvar_t*)v);
+}
+
+JL_TYPE_WALKER(has_free_covariant_typevar, free_covariant_typevar_visit)
+
 // Check whether `var` may be replaced with its upper bound `ub` in `v where var<:ub`
 // Conditions:
+//  * `ub` has no free variable outside of invariant parameters, which could become
+//    diagonal (`Tuple{V,W} where {V,W<:V}` is not `Tuple{V,V} where V`)
+//  * the lower bound of `var`, which the replacement drops, has no free variable: one
+//    that occurs in an invariant parameter only there could become diagonal
+//    (`Tuple{V,V,W} where {V,W>:Vector{V}}` is not `Tuple{V,V,Any} where V`)
 //  * `var` does not appear in invariant position
 //  * `var` does not appear in the lower bound of another variable (a larger lower
 //    bound makes the type smaller)
@@ -2920,6 +2935,8 @@ JL_TYPE_WALKER(may_not_substitute_ub_walk, may_substitute_ub_visit)
 
 static int may_substitute_ub(jl_value_t *v, jl_tvar_t *var) JL_NOTSAFEPOINT
 {
+    if (jl_has_free_typevars(var->lb) || has_free_covariant_typevar(var->ub, 0, NULL, NULL))
+        return 0;
     may_substitute_ub_ctx_t ctx = { var, 0 };
     return !may_not_substitute_ub_walk(v, 0, NULL, &ctx);
 }
@@ -2970,6 +2987,9 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
                 // just skip normalization
                 // (may happen for bounds inconsistent with the wrapper's bounds)
             }
+            // a bound that named `u->var` may be closed now, so that its variable can be replaced
+            if (t != body)
+                t = normalize_unionalls(t, stack);
         }
         JL_GC_POP();
     }
