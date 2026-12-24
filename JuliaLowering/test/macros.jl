@@ -2015,6 +2015,7 @@ end
     @testset "Return type" begin
         code = "f(; k=1)::typeof(@__FUNCTION__) = f; f() === f"
         @test jl_eval(@newmod(), code)
+        @test fl_eval(@newmod(), code)
         # The argument types are evaluated outside of the function
         @test_throws LoweringError jl_eval(@newmod(), "f(x::typeof(@__FUNCTION__))::Int = 1")
     end
