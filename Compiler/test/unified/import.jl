@@ -1203,3 +1203,258 @@ end
     end
     @test nkind(ir, K_ANYLOOP) == n && maximum(depth) <= 3
 end
+
+#####################################
+# objects that only a handler needs #
+#####################################
+
+# Code generation keeps the object of a value that a handler uses directly alive until the function
+# returns (JuliaLang/julia#52533), but clears the slot of a `PhiCNode` when the `try` is left. So the
+# export gives a handler such a node for an object that nothing else needs, and only then.
+
+@noinline need(@nospecialize x) = Base.donotdelete(x)
+@noinline opaque(throws::Bool) = Base.inferencebarrier(throws)::Bool && error()
+nphic(ir::IR) = count(x -> x isa PhiCNode, Compiler.export_ircode(ir).stmts.stmt)
+
+@testset "which values a handler gets through a `PhiCNode`" begin
+    for (n, f, types) in Any[
+            (1, (a, b) -> (x = string(a); try; opaque(b); catch; need(x); end; nothing), (Int, Bool)),
+            (1, (x, b) -> (try; opaque(b); catch; need(x); end; nothing), (String, Bool)), # inlined, it is a value of the caller
+            (1, (a, b) -> (x = string(a); try; opaque(b); ""; catch; x; end), (Int, Bool)),
+            # the other side of a branch does not follow
+            (1, (a, b) -> (x = string(a); if b; try; opaque(b); catch; need(x); end; else; need(x); end; nothing), (Int, Bool)),
+            # each round has an object of its own
+            (1, (a, b) -> (for i in 1:a; x = string(i); try; opaque(b); catch; need(x); end; end; nothing), (Int, Bool)),
+            # a handler in a handler, a handler in a body
+            (2, (a, b) -> (x = string(a); try; opaque(b); catch; try; opaque(b); catch; need(x); end; end; nothing), (Int, Bool)),
+            (1, (a, b) -> (x = string(a); try; try; opaque(b); catch; need(x); end; opaque(b); catch; end; nothing), (Int, Bool)),
+            (1, (a, b) -> (x = string(a); try; try; opaque(b); catch; end; opaque(b); catch; need(x); end; nothing), (Int, Bool)),
+            (2, (a, b) -> (x = string(a); y = string(b); try; opaque(b); catch; need(x); need(y); need(x); end; nothing), (Int, Bool)),
+            # the body does not get to the use that follows
+            (1, (a, b) -> (x = string(a); try; opaque(b); return nothing; catch; end; need(x); nothing), (Int, Bool)),
+            (2, (a, b) -> (x = string(a); try; opaque(b); return nothing; catch; end; try; opaque(b); catch; need(x); end; nothing), (Int, Bool)),
+            (1, (a, b) -> (x = string(a); if a > 1; try; opaque(b); return nothing; catch; need(x); end; need(x); else; need(x); end; nothing), (Int, Bool)),
+            # it stays alive anyway: the body uses it, or what follows, or the next round
+            (0, (a, b) -> (x = string(a); try; need(x); opaque(b); catch; need(x); end; nothing), (Int, Bool)),
+            (0, (a, b) -> (x = string(a); try; opaque(b); catch; need(x); end; need(x); nothing), (Int, Bool)),
+            (0, (a, b) -> (x = string(a); for i in 1:a; try; opaque(b); catch; need(x); end; end; nothing), (Int, Bool)),
+            (0, (a, b) -> (x = string(a); try; need(x); opaque(b); return nothing; catch; end; need(x); nothing), (Int, Bool)),
+            (0, (a, b) -> (x = string(a); if a > 1; try; opaque(b); return nothing; catch; need(x); end; end; need(x); nothing), (Int, Bool)),
+            (0, (a, b) -> (x = string(a); try; if b; try; need(x); catch; end; end; opaque(b); catch; need(x); end; nothing), (Int, Bool)),
+            # there is no object
+            (0, (a, b) -> (x = a + 1; y = b ? a : nothing; try; opaque(b); catch; need((x, y)); end; nothing), (Int, Bool)),
+            (0, (a, b) -> (x = "constant"; try; opaque(b); catch; need(x); end; nothing), (Int, Bool))]
+        ir = frominferred(f, types)
+        before = exact_text(ir)
+        @test nphic(ir) == n
+        @test exact_text(ir) == before
+        args = types[1] === Int ? 3 : "3"
+        g = compile(ir)
+        @test g(args, true) == f(args, true) && g(args, false) == f(args, false)
+        # the way back finds the same state
+        again = verified(Compiler.import_ircode(Compiler.export_ircode(ir)))
+        @test nphic(again) == n
+    end
+    # a token stays what it is, also behind an operation that hands it on
+    for token in ("%t", "%u")
+        ir = parse_ir("""func(%f, %x::String) {
+        %t = gc_preserve_begin(%x)
+        block ^B {
+          exit ^B (%t)
+        }
+        out %u
+        try ^T (undef) {
+          %a = call error()::Union{}
+          unreachable
+        } catch {
+          param %e
+          gc_preserve_end $token
+          return %x
+        }
+        unreachable
+        }""")
+        code = Compiler.export_ircode(verified(ir)).stmts.stmt
+        start = findfirst(x -> Meta.isexpr(x, :gc_preserve_begin), code)
+        @test only(x for x in code if Meta.isexpr(x, :gc_preserve_end)).args[1] === SSAValue(start)
+    end
+end
+
+@testset "an exception that only a handler in the handler needs" begin
+    @noinline fails(x) = Base.inferencebarrier(true)::Bool && throw(x)
+    for f in Any[
+            () -> try; fails(1); catch e; try; fails(2); catch; return e; end; end,
+            () -> try; fails(1); catch e; try; fails(2); catch; throw((e, 3)); end; end,
+            () -> try; fails(1); catch e; try; fails(2); catch d; try; fails(3); catch; return (d, e); end; end; end,
+            () -> (try; fails(1); return 0; catch e; try; fails(2); return 0; catch; end; return e; end)]
+        ir = frominferred(f, ())
+        @test difference(outcome(f), interpret(ir, Any[f])) === nothing
+        g = compile(ir)
+        @test difference(outcome(f), outcome(g)) === nothing
+    end
+end
+
+mutable struct Object end
+@noinline function object(freed::Ref{Bool})
+    x = Object()
+    finalizer(_ -> (freed[] = true), x)
+    return x
+end
+@noinline function isfreed(freed::Ref{Bool}) # an object that is not needed any more
+    GC.gc(true)
+    GC.gc(true)
+    return freed[]
+end
+"The handlers name the value of a parameter instead, if that is always the same. A pass does that."
+function withoutstate(ir::IR)
+    ir = copy(ir)
+    b = ir.body
+    for T in 1:nrows(b)
+        kind(b, T) === K_TRY && length(regions(b, T)) == 2 || continue
+        f = feed(b, T)
+        for k in 1:f.count
+            p = rowval(binder(f, k))
+            all(g -> g.row == T || g.region != f.region || value(b, g, k) === KEEP, feeds(b, T)) || continue
+            for i in regionrows(b, f.region), j in 1:noperands(b, i)
+                operand(b, i, j) === p && setoperand!(ir, i, j, value(b, f, k))
+            end
+        end
+    end
+    return verified(ir)
+end
+@inline inlinedtry(x, b) = (try; opaque(b); catch; need(x); end; nothing)
+
+@testset "how long the object of a handler lives" begin
+    # what each returns: was the object there as long as it was needed, and is it gone then?
+    for f in Any[
+            (freed, b) -> (x = object(freed); try; opaque(b); catch; need(x); end; (true, isfreed(freed))),
+            (freed, b) -> (x = object(freed); try; opaque(b); catch; try; opaque(b); catch; need(x); end; end; (true, isfreed(freed))),
+            # a `try` in the body stands between the two that need it
+            function (freed, b)
+                x = object(freed)
+                y = string(b)
+                try
+                    try
+                        opaque(false)
+                    catch
+                        need(y)
+                    end
+                    opaque(b)
+                catch
+                    try
+                        opaque(b)
+                    catch
+                        need(x)
+                    end
+                end
+                (true, isfreed(freed))
+            end,
+            # it is needed after a collection in the body or in the handler
+            function (freed, b)
+                x = object(freed)
+                early = false
+                try
+                    early = isfreed(freed)
+                    opaque(b)
+                catch
+                    early |= isfreed(freed)
+                    need(x)
+                end
+                (!early, isfreed(freed))
+            end,
+            # each round needs its own
+            function (freed, b)
+                early = false
+                gone = true
+                for i in 1:2
+                    freed[] = false
+                    x = object(freed)
+                    try
+                        early |= isfreed(freed)
+                        opaque(b)
+                    catch
+                        early |= isfreed(freed)
+                        need(x)
+                    end
+                    gone &= isfreed(freed)
+                end
+                (!early, gone)
+            end]
+        g = compile(frominferred(f, (Base.RefValue{Bool}, Bool)))
+        @test g(Ref(false), false) == (true, true)
+        @test g(Ref(false), true) == (true, true)
+    end
+    # what follows needs it, but only the handler leads there
+    f = function (freed, b)
+        x = object(freed)
+        early = false
+        try
+            opaque(b)
+            @goto out
+        catch
+            early = isfreed(freed)
+        end
+        early |= isfreed(freed)
+        need(x)
+        @label out
+        return (!early, isfreed(freed))
+    end
+    g = compile(frominferred(f, (Base.RefValue{Bool}, Bool)))
+    @test g(Ref(false), false) == (true, true)
+    @test g(Ref(false), true)[1]
+    # the next round and what follows need it, so it lives until the function returns
+    for f in Any[
+            function (freed, b)
+                x = object(freed)
+                early = false
+                for i in 1:3
+                    try
+                        opaque(b)
+                    catch
+                        need(x)
+                    end
+                    early |= i < 3 && isfreed(freed)
+                end
+                !early
+            end,
+            function (freed, b) # the body leaves the loop, so it needs a next round only if it throws
+                x = object(freed)
+                early = false
+                n = 0
+                while true
+                    n += 1
+                    early |= isfreed(freed)
+                    try
+                        opaque(b && n < 3)
+                        break
+                    catch
+                        need(x)
+                    end
+                end
+                !early
+            end,
+            function (freed, b)
+                x = object(freed)
+                try
+                    opaque(b)
+                catch
+                    need(x)
+                end
+                early = isfreed(freed)
+                need(x)
+                !early
+            end]
+        g = compile(frominferred(f, (Base.RefValue{Bool}, Bool)))
+        @test g(Ref(false), false) && g(Ref(false), true)
+    end
+    # the handler hands it on, but it did not run
+    f = (freed, b) -> (x = object(freed); y = try; opaque(b); nothing; catch; x; end; need(y); isfreed(freed))
+    @test compile(frominferred(f, (Base.RefValue{Bool}, Bool)))(Ref(false), false)
+    # optimized code, with the `try` of an inlined function
+    f = (freed, b) -> (x = object(freed); inlinedtry(x, b); isfreed(freed))
+    ir = fromoptimized(f, (Base.RefValue{Bool}, Bool))
+    @test nkind(ir, K_TRY) == 1
+    for new in (ir, withoutstate(ir)), code in (new, Compiler.import_ircode(Compiler.export_ircode(new)))
+        g = compile(code)
+        @test g(Ref(false), false) && g(Ref(false), true)
+    end
+end

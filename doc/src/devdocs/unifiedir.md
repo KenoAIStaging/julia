@@ -199,6 +199,10 @@ jump, phi nodes that get one value, and code that is not reached, so the result 
 An object that the function makes and that the body of a `try` writes to is not part of the state of the `try`. The passes on `IRCode`
 and code generation do not know that a handler sees such an object, so imported code that had variables must not go on through them.
 
+A handler uses values from before its `try` directly. If one may refer to an object, and neither the body nor what follows uses it, export
+hands it to the handler through a `PhiCNode`: code generation clears the slot of that when the `try` is left, but would keep the object of a
+value that a handler uses directly alive until the function returns. A pass need not care: this is decided by the uses that are left.
+
 A `GlobalRef` as an operand of an `IRCode` has to be a constant in all worlds, or one of `Core` or `Base`. A pass that puts the value of
 any other global in place of a `getglobal` row uses the `BindingPartition`, which `UnifiedIR` takes as an operand too.
 

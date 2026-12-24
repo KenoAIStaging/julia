@@ -108,6 +108,7 @@ The body `ir` as an `IRCode`, for packages and for passes that work on that. Thr
 """
 function export_ircode(ir::UnifiedIR.IR)
     x = UnifiedIR.layout(ir, true)
+    ir = x.ir # it can have more rows
     n = length(x.code)
     info = Vector{CallInfo}(undef, n)
     fill!(info, NoCallInfo())

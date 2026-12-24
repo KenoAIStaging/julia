@@ -34,7 +34,7 @@ const EDGE_CATCH = 0x04
 const EDGE_LIST = 0x05  # `block` is the first edge of a list; `row` counts for all of them
 
 mutable struct Layout
-    const ir::IR
+    ir::IR
     const byblock::Bool           # do jumps and phi nodes name blocks, not statements?
     # the result
     const code::Vector{Any}
@@ -56,6 +56,7 @@ mutable struct Layout
     ready::Vector{Int32}          # first region of a `loop`: a region to lay out; such a region: another one
     source::Vector{Operand}       # parameter of a `loop`: the one value that it is given, or `KEEP` if it varies
     tryregion::Vector{Int32}      # region: the innermost region of a `try` that it is, or is in; empty if none
+    passed::Vector{Int32}         # handler: its first row of `passobjects!`, 0 if it has none; empty if none has
     loopinfo::Vector{Int32}       # rows of this kind that still need a jump back
     hasundef::Bool                # does a row hand on `UNDEF`?
     const sparams::Vector{Any}    # what stands for a static parameter
@@ -68,7 +69,7 @@ function Layout(ir::IR, byblock::Bool)
     n, nr = nrows(b), nregions(b)
     x = Layout(ir, byblock, Any[], Any[], UInt32[], Int32[], Int32[1], true, 0, 0, 0,
         Vector{Any}(undef, n), Edge[], zeros(Int32, nr), zeros(Int32, nr), NOINTS, NOINTS,
-        NOOPERANDS, NOINTS, NOINTS, false, Any[], Edge[], Tuple{Int,Int32}[])
+        NOOPERANDS, NOINTS, NOINTS, NOINTS, false, Any[], Edge[], Tuple{Int,Int32}[])
     sizehint!(x.code, n)
     sizehint!(x.type, n)
     sizehint!(x.flag, n)
@@ -131,7 +132,7 @@ firstafterparams(b::Body, r::Int) = (q = b.regions[r]; Int(q.first) + nparams(q)
 # What the walk has to know in advance.
 function prepare!(x::Layout)
     b = x.ir.body
-    hasloop = hastry = false
+    hasloop = hastry = hashandler = false
     noscope = 0 # how many `UNDEF` only say that there is no scope
     for r in 2:nregions(b)
         X = owner(b, r)
@@ -139,7 +140,7 @@ function prepare!(x::Layout)
         hasloop |= k === K_ANYLOOP
         if k === K_TRY
             hastry || (hastry = true; x.tryregion = zeros(Int32, nregions(b)))
-            r == regionof(b, X + 1) && operand(b, X, 1) === UNDEF && (noscope += 1)
+            r == regionof(b, X + 1) ? operand(b, X, 1) === UNDEF && (noscope += 1) : (hashandler = true)
         end
         hastry && (x.tryregion[r] = k === K_TRY ? r % Int32 : x.tryregion[parent(b, r)])
     end
@@ -156,6 +157,7 @@ function prepare!(x::Layout)
     end
     x.hasundef = nundef > noscope
     hastry && findexceptions!(x)
+    hashandler && passobjects!(x) # after this a handler inside another one does not name the exception of that one
     hasloop && findsources!(x)
     return nothing
 end
@@ -192,6 +194,150 @@ function findsources!(x::Layout)
     end
     return nothing
 end
+
+#####################################
+# objects that only a handler needs #
+#####################################
+
+# A handler may use any value from before its `try`. Code generation then keeps the object that the
+# value refers to alive until the function returns. But it clears the slot of a `PhiCNode` when the
+# `try` is left (JuliaLang/julia#52533). So a value that neither the body nor what follows it uses goes
+# through a `PhiCNode`, as in `needs_phic` of `slot2reg`. One that they use too stays alive anyway.
+#
+# `slot2reg` does it in a loop too, for a value from before the loop, if the body always leaves the
+# loop. That takes a phi node at the start of the loop, for the value from the handler. Not done here:
+# such an object lives until the function returns.
+#
+# The body itself does not say this: to a pass, a part of the state that is always the same is that
+# value. So it is decided here, by the uses that are left.
+
+"An operation whose rows are visited, from the last to the first."
+struct OpenOperation
+    loop::Int32  # the innermost loop that it is, or is in; 0 if there is none
+    used::Int32  # the length of `used` where the region ends that is visited ...
+    other::Int32 # ... and that of `other` where the operation ends
+end
+
+"""
+A `try`, a row from before it that its handler needs and its body does not, and that may refer to an object, and the last row to
+which control gets only through the handler: that of the handler, or of the region around the `try` if the body never gets behind
+the `try`. The last `try` comes first.
+"""
+function handleronly(ir::IR)
+    b = ir.body
+    found = NTuple{3,Int32}[]
+    goeson = zeros(Bool, nrows(b)) # does the first region of the operation lead to what follows it?
+    for i in 1:nrows(b)
+        kind(b, i) === K_EXIT || continue
+        X = target(b, i)
+        i <= terminator(b, regionof(b, X + 1)) && (goeson[X] = true)
+    end
+    isused = zeros(Bool, nrows(b)) # may control get from here to a use of the row? But for the next round of a loop.
+    used = Int32[]                 # the rows where this holds, in the order in which that was found
+    other = Int32[]                # those that the later regions of the open operations use
+    open = OpenOperation[]
+    for i in nrows(b):-1:1
+        k = kind(b, i)
+        r = regionof(b, i)
+        if isterminator(k) && r != 1
+            X = owner(b, r)
+            if r == nregions(b) || owner(b, r + 1) != X
+                loop = kind(b, X) === K_ANYLOOP ? X % Int32 : isempty(open) ? Int32(0) : open[end].loop
+                push!(open, OpenOperation(loop, length(used) % Int32, length(other) % Int32))
+            else # the region behind this one ends: control does not get there from here
+                q = open[end]
+                n = kind(b, X) !== K_TRY || goeson[X] ? q.used : length(open) == 1 ? Int32(0) : open[end-1].used
+                while length(used) > n
+                    d = pop!(used)
+                    isused[d] = false
+                    d < X && push!(other, d)
+                end
+                open[end] = OpenOperation(q.loop, length(used) % Int32, q.other)
+            end
+        elseif isoperation(k)
+            q = pop!(open)
+            while length(other) > q.other
+                d = pop!(other)
+                isused[d] && continue
+                # In a loop, the next round needs what was made before the loop.
+                if k === K_TRY && (isempty(open) || d > open[end].loop) && mayrefer(ir.type[d])
+                    push!(found, (i % Int32, d, (goeson[i] ? terminator(b, last(regions(b, i))) : terminator(b, r)) % Int32))
+                end
+                isused[d] = true
+                push!(used, d)
+            end
+        end
+        for d in uses(b, i)
+            isused[d] && continue
+            isused[d] = true
+            push!(used, d % Int32)
+        end
+    end
+    return found
+end
+
+"May a value of this type refer to an object? A constant does not keep one alive."
+function mayrefer(@nospecialize(T))
+    T isa Core.PartialStruct && (T = T.typ)
+    T isa Type || return !(T isa Core.Const)
+    return !(T === Union{} || isbitstype(T) || Base.isbitsunion(T))
+end
+
+"""
+Give each handler a parameter for each object that its body does not need. These rows stand behind the body,
+where the walk does not get: `try!` and `handler!` look for them. `aux` is the row with the value.
+"""
+function passobjects!(x::Layout)
+    found = handleronly(x.ir)
+    isempty(found) && return nothing
+    ir = x.ir = copy(x.ir)
+    b = ir.body
+    x.passed = zeros(Int32, nregions(b))
+    to = zeros(Int32, nrows(b)) # what stands for a row in this handler
+    k = length(found)
+    while k != 0
+        T = Int(found[k][1])
+        r = last(regions(b, T))
+        behind = Int(found[k][3])
+        x.passed[r] = (nrows(b) + 1) % Int32
+        while k != 0 && found[k][1] == T
+            d = Int(found[k][2])
+            push!(b.stmts, Stmt(K_PARAM, r % Int32, Int32(0), Int32(0), d % Int32, location(b, T)))
+            push!(ir.type, ir.type[d])
+            push!(ir.flag, FLAGS_VALUE)
+            isempty(ir.info) || push!(ir.info, nothing)
+            push!(to, Int32(0))
+            to[d] = nrows(b) % Int32
+            k -= 1
+        end
+        for i in Int(b.regions[r].first):behind, j in 1:noperands(b, i)
+            y = operand(b, i, j)
+            isrow(y) && to[rowof(y)] != 0 && setoperand!(b, i, j, rowval(Int(to[rowof(y)])))
+        end
+        for l in k:-1:1 # a handler there takes it from here; one in the body needs none of these
+            found[l][1] > behind && break
+            d = to[found[l][2]]
+            d == 0 || (found[l] = (found[l][1], d, found[l][3]))
+        end
+        for p in passedto(x, r)
+            to[aux(b, p)] = 0
+        end
+    end
+    resize!(x.value, nrows(b))
+    return nothing
+end
+"The rows that `passobjects!` has added for handler `r`."
+function passedto(x::Layout, r::Int)
+    p = q = isempty(x.passed) ? 0 : Int(x.passed[r])
+    p == 0 && return 1:0
+    b = x.ir.body
+    while q < nrows(b) && regionof(b, q + 1) == r
+        q += 1
+    end
+    return p:q
+end
+
+istoken(@nospecialize(stmt)) = stmt isa Expr && stmt.head === :gc_preserve_begin
 
 function sparamtype(ir::IR, k::Int)
     sptypes = ir.sptypes
@@ -590,7 +736,7 @@ function nextregion!(x::Layout, X::Int, r::Int)
     end
     r < nregions(b) && owner(b, r + 1) == X || return 0
     x.pending = Int(x.entry[r+1])
-    kind(b, X) === K_TRY && handler!(x, params(b, r + 1))
+    kind(b, X) === K_TRY && handler!(x, r + 1)
     return r + 1
 end
 
@@ -756,6 +902,13 @@ function try!(x::Layout, X::Int, r::Int)
             x.value[binder(f, j)] = Any[]
             upsilon!(x, X, value(b, f, j), binder(f, j))
         end
+        for p in passedto(x, q)
+            v = x.value[p] = x.value[aux(b, p)]
+            # it can be a constant, or a token, after all
+            (v isa SSAValue ? !istoken(x.code[v.id]) : v isa Argument) || continue
+            x.value[p] = Any[]
+            upsilon!(x, X, rowval(aux(b, p)), p)
+        end
     end
     x.value[X] = SSAValue(add!(x, X, q == 0 ? enternode(x, X, 0) : nothing, Any, rowflag(x.ir, X)))
     q == 0 || (x.entry[q] = edge!(x, X, EDGE_CATCH) % Int32)
@@ -763,13 +916,17 @@ function try!(x::Layout, X::Int, r::Int)
     return nothing
 end
 
-function handler!(x::Layout, ps::UnitRange{Int})
+function handler!(x::Layout, r::Int)
     startblock!(x, true)
     x.handler = lastblock(x)
+    ps = params(x.ir.body, r)
     exception = first(ps)
     used = x.value[exception] === true
     for p in exception+1:last(ps)
         valuestmt!(x, p, PhiCNode(x.value[p]::Vector{Any}))
+    end
+    for p in passedto(x, r)
+        x.value[p] isa Vector{Any} && valuestmt!(x, p, PhiCNode(x.value[p]::Vector{Any}))
     end
     used && valuestmt!(x, exception, Expr(:the_exception))
     return nothing
