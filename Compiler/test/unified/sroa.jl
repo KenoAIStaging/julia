@@ -831,7 +831,7 @@ end
 
 const Dict1 = Base.PersistentDict{Symbol,Int}
 @testset "`KeyValue`" begin
-    instance(f, types...) = Base.method_instance(f, types)
+    instance(f, types...) = calledinstance(f, types)
     objects = Any[instance(KeyValue.set, Type{Dict1}, Nothing, Symbol, Int), instance(KeyValue.set, Dict1, Symbol, Int), instance(KeyValue.get, Dict1, Symbol)]
     text(key, get="invoke &3 KeyValue.get(%b, $key)"; set="invoke &2 KeyValue.set(%a, :b, 2)", k="%k") = """
         func(%f, %k::Symbol, %x::Int) {
