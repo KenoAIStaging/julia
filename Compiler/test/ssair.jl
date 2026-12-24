@@ -174,6 +174,13 @@ let ir = only(Base.code_ircode((c, x) -> calls_throws_in_branch(c, x) + 1, (Int,
     @test Compiler.verify_ir(ir) === nothing
 end
 
+# The same if the statement that throws is the last one of a block that falls through
+throws_at_block_end(c, k, x) = 2 * (c > 0 ? 3x : div(1, k))
+calls_throws_at_block_end(c, x) = throws_at_block_end(c, 0, x)
+let ir = only(Base.code_ircode(calls_throws_at_block_end, (Int, Int)))[1]
+    @test ends_in_terminator(ir)
+end
+
 # Test for bug caused by renaming blocks improperly, related to PR #32145
 let code = Any[
         # block 1

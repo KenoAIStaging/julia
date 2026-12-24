@@ -423,6 +423,9 @@ function ir_abstract_constant_propagation(interp::AbstractInterpreter, irsv::IRI
                 linst = ir[SSAValue(lstmt)]
                 linst[:stmt] = ReturnNode()
                 linst[:type] = Bottom # with another type, DCE could delete it
+            else
+                # The block falls through, so there is no statement left to replace
+                insert_node!(ir, SSAValue(idx), NewInstruction(ReturnNode(), Bottom), #=attach_after=#true)
             end
             return false
         end
