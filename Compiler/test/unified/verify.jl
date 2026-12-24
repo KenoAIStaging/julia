@@ -271,6 +271,10 @@ end
         emit!(b, K_GETGLOBAL; aux=literal!(b, bad ? :x : GlobalRef(Main, :x)))
         ret!(b, n)
     end
+    rule("has fewer operands than its `aux` has places for them") do b, c, n, bad
+        emit!(b, K_FOREIGNCALL, n; aux=literal!(b, Expr(:foreigncall, Expr(:tuple, HOLE), bad ? HOLE : Int)))
+        ret!(b, n)
+    end
     rule("`aux` is out of range") do b, c, n, bad
         emit!(b, K_BOUNDSCHECK; aux=bad ? 3 : 2)
         ret!(b, n)

@@ -83,6 +83,8 @@ function randomrow!(g::Generator)
         value!(g, emit!(b, K_CALL, literalval!(b, +), (anyvalue!(g) for _ in 1:rand(g.rng, 0:3))...; type=Int, flag=rand(g.rng, UInt32(0):UInt32(3))))
     elseif x < 0.5
         value!(g, emit!(b, K_EXT, anyvalue!(g); aux=literal!(b, Descriptor(:delay)), type=Any))
+    elseif x < 0.52
+        value!(g, emit!(b, K_FOREIGNCALL, anyvalue!(g), anyvalue!(g); aux=literal!(b, Expr(:foreigncall, Expr(:tuple, HOLE), HOLE))))
     elseif x < 0.55
         value!(g, emit!(b, K_REFINE, anyvalue!(g); type=Int8))
     elseif x < 0.6

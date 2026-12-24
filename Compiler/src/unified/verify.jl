@@ -108,6 +108,11 @@ function verify_body!(errors::Vector{Problem}, b::Body)
                 push!(errors, Problem(i, "`aux` is not a literal", s.aux))
             elseif inf.auxtype !== Any && !isa(b.literals[s.aux], inf.auxtype)
                 push!(errors, Problem(i, "`aux` is a literal of the wrong type", s.aux))
+            elseif k === K_FOREIGNCALL || k === K_FOREIGNGLOBAL || k === K_CFUNCTION || k === K_EXPR
+                ex = b.literals[s.aux]
+                if isa(ex, Expr) && countholes(ex) > s.noperands
+                    push!(errors, Problem(i, "has fewer operands than its `aux` has places for them", s.noperands))
+                end
             end
         elseif inf.aux === AUX_NUMBER
             if k === K_BOUNDSCHECK ? !(BOUNDSCHECK_OFF <= s.aux <= BOUNDSCHECK_INHERITED) : s.aux < 1

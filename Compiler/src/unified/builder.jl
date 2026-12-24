@@ -28,7 +28,7 @@ mutable struct Builder
     loc::NTuple{3,Int32}   # location of rows that are given none
     standins::Vector{Operand} # what each stands for; `NOVALUE`: not known yet
 end
-const NOSTANDINS = Operand[] # shared by all builders without stand-ins
+const EMPTYVIEW = Operands(Operand[], 0, 0)
 
 function Builder(ir::IR=IR(); unordered::Bool=false)
     body = ir.body
@@ -36,7 +36,7 @@ function Builder(ir::IR=IR(); unordered::Bool=false)
     push!(body.regions, Region(Int32(0), Int32(0), Int32(1), Int32(0),
         unordered ? UNORDERED_BIT : Int32(0)))
     body.unordered = unordered
-    return Builder(ir, 1, unordered ? 1 : 0, NOLOC, NOSTANDINS)
+    return Builder(ir, 1, unordered ? 1 : 0, NOLOC, NOOPERANDS)
 end
 
 "Is the open region unordered?"
@@ -49,12 +49,20 @@ Append a row of any kind that owns no regions, and return its number. Its operan
 `operand!`. For `AUX_LITERAL`, `aux` is `literal!(b, x)`; for `exit` and `stash` it is the row
 of the operation, for `continue` the region.
 """
-function row!(b::Builder, k::Kind, aux::Int=0, @nospecialize(type=Any), flag::UInt32=UInt32(0),
-              @nospecialize(info=nothing), loc::NTuple{3,Int32}=b.loc)
+row!(b::Builder, k::Kind, aux::Int=0, @nospecialize(type=Any), flag::UInt32=UInt32(0),
+     @nospecialize(info=nothing), loc::NTuple{3,Int32}=b.loc) =
+    row!(b, k, EMPTYVIEW, aux, type, flag, info, loc)
+
+"The same with the operands `xs`, which may be a view of any vector but that of the body itself."
+function row!(b::Builder, k::Kind, xs::Operands, aux::Int, @nospecialize(type), flag::UInt32,
+              @nospecialize(info), loc::NTuple{3,Int32})
     ir = b.ir
     body = ir.body
-    push!(body.stmts, Stmt(k, b.region % Int32, length(body.operands) % Int32, Int32(0),
+    push!(body.stmts, Stmt(k, b.region % Int32, length(body.operands) % Int32, length(xs) % Int32,
         aux % Int32, loc))
+    for x in xs
+        push!(body.operands, x)
+    end
     push!(ir.type, type)
     push!(ir.flag, flag)
     i = length(body.stmts)
@@ -201,7 +209,7 @@ unordered region or inside of one: nowhere else can a row use a later one.
 """
 function standin!(b::Builder)
     b.unordered == 0 && error("a row in an ordered region can only use earlier rows")
-    b.standins === NOSTANDINS && (b.standins = Operand[])
+    b.standins === NOOPERANDS && (b.standins = Operand[])
     push!(b.standins, NOVALUE)
     return Operand(length(b.standins) % UInt32 | TAG_STANDIN)
 end

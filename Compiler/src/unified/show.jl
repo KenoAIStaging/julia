@@ -25,9 +25,11 @@
 # value; then, in brackets, `flag`, if it is not 0, and the extra columns that do not have their
 # default value.
 #
-# Text cannot hold every object. In an `IOContext` where `:unifiedir_objects` is a `Vector{Any}`,
-# each object, but for a few whose text is as good, is put there and printed as `&n`, its
-# number; and the call info and the location of rows are printed too. `exact_text` does this.
+# A literal is printed such that its text gives the same object again where that is easy: a number
+# has its type, if one does not see it. But text cannot hold every object. In an `IOContext` where
+# `:unifiedir_objects` is a `Vector{Any}`, each object, but for a few whose text is as good, is put
+# there and printed as `&n`, its number; and the call info and the location of rows are printed
+# too. `exact_text` does this.
 # With text and objects, everything that belongs to the rows can be read back.
 
 using Base: show, print, println, IO, IOContext, sprint, get, repr, string
@@ -43,8 +45,16 @@ function print_object(io::IO, @nospecialize(x))
         end
     elseif x isa Function && isdefined(typeof(x), :instance)
         print(io, nameof(x))
+    elseif x isa Union{Int8,Int16,Int32,Int64,Int128} && !(x isa Int)
+        print(io, typeof(x), "(", x, ")") # which `show` leaves out
+    elseif x isa GlobalRef
+        print(io, "GlobalRef(", x.mod, ", ", repr(x.name), ")")
+    elseif x isa QuoteNode
+        print(io, "QuoteNode(")
+        print_object(io, x.value)
+        print(io, ")")
     else
-        text = repr(x; context=IOContext(io, :limit => true, :compact => true))
+        text = repr(x; context=IOContext(io, :limit => true, :module => Main))
         text = Base.replace(text, '\n' => ' ')
         print(io, length(text) > 100 ? string(Base.first(text, 97), "...") : text)
     end
@@ -117,7 +127,7 @@ function print_stmt(io::IO, b::Body, i::Int)
         return
     elseif k === K_BOUNDSCHECK
         print(io, " ", aux(b, i) == BOUNDSCHECK_OFF ? "off" : aux(b, i) == BOUNDSCHECK_ON ? "on" : "inherited")
-    elseif k === K_GETGLOBAL || k === K_SETGLOBAL
+    elseif a === AUX_LITERAL && kindinfo(k).auxtype === AnyBinding
         print(io, " ")
         print_binding(io, auxvalue(b, i))
     elseif a === AUX_LITERAL
@@ -138,10 +148,11 @@ function print_stmt(io::IO, b::Body, i::Int)
         print(io, " ")
         print_operand(io, b, xs[1])
         print_operands(io, b, xs, 2)
-    elseif k === K_EXT || k === K_EXTOP
-        print(io, isempty(xs) ? "" : k === K_EXTOP ? " " : "")
-        isempty(xs) || print_operands(io, b, xs)
-    elseif k === K_IF || k === K_RETURN || k === K_REFINE || k === K_COPYAST || k === K_GC_PRESERVE_END
+    elseif a === AUX_LITERAL && kindinfo(k).maxoperands > 1
+        # also if there are none, so that one sees where the literal ends
+        k === K_EXT || print(io, " ")
+        print_operands(io, b, xs)
+    elseif kindinfo(k).minoperands == kindinfo(k).maxoperands == 1
         print(io, " ")
         print_operand(io, b, xs[1])
     elseif !isempty(xs)

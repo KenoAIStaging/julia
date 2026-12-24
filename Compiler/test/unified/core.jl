@@ -185,6 +185,40 @@ end
     @test ndiffer > 1000
 end
 
+@testset "a row with its operands" begin
+    b = Builder()
+    n = emit!(b, K_PARAM; type=Int)
+    xs = [n, UNDEF, literalval!(b, 2)]
+    for ys in (Operands(xs, 0, 3), Operands(xs, 1, 1), Operands(xs, 0, 0))
+        i = row!(b, K_CALL, ys, 0, Int, UInt32(1), nothing, (Int32(4), Int32(0), Int32(0)))
+        j = row!(b, K_CALL, 0, Int, UInt32(1), nothing, (Int32(4), Int32(0), Int32(0)))
+        foreach(y -> operand!(b, y), ys)
+        body = b.ir.body
+        @test operands(body, i) == operands(body, j) == ys
+        @test UnifiedIR.location(body, i) == UnifiedIR.location(body, j) && b.ir.type[i] == Int && b.ir.flag[i] == 1
+    end
+    i = row!(b, K_CALL, Operands(xs, 0, 2), 0, Int, UInt32(0), nothing, b.loc)
+    operand!(b, n) # more can follow
+    @test operands(b.ir.body, i) == [n, UNDEF, n]
+end
+
+@testset "expressions with places for operands" begin
+    b = Builder()
+    n = emit!(b, K_PARAM; type=Int)
+    emit!(b, K_EXPR, n; aux=literal!(b, Expr(:method, GlobalRef(Main, :f), HOLE)))
+    emit!(b, K_FOREIGNGLOBAL, n; aux=literal!(b, Expr(:foreignglobal, HOLE)))
+    i = emit!(b, K_FOREIGNGLOBAL; aux=literal!(b, Expr(:foreignglobal, QuoteNode(:x))))
+    emit!(b, K_RETURN, n)
+    ir = finish!(b)
+    @test isempty(verify(ir))
+    @test occursin("expr", shown(ir))
+    @test UnifiedIR.hasvalue(K_EXPR)
+    b = Builder()
+    emit!(b, K_EXPR; aux=literal!(b, 1)) # not an `Expr`
+    emit!(b, K_UNREACHABLE)
+    @test length(verify(finish!(b))) == 1
+end
+
 @testset "operands that come later" begin
     # What a builder does that finds variables while it goes: only when an operation or region
     # ends does it know which values the rows before have to carry.
@@ -446,6 +480,21 @@ end
             exit ^14
           }
           return %7
+        }
+        """
+    # A literal shows its type, and one sees where it ends.
+    ir = body() do b, c, n
+        x = emit!(b, K_CALL, literalval!(b, tuple), (literalval!(b, x) for x in (1, Int8(1), 0x01, 1.0f0, QuoteNode(:x), GlobalRef(Base, :sin)))...)
+        emit!(b, K_EXT; aux=literal!(b, :none))
+        emit!(b, K_SETGLOBAL, x; aux=literal!(b, GlobalRef(Main, :x)))
+        emit!(b, K_RETURN, x)
+    end
+    @test shown(ir) == """
+        func(%1::Bool, %2::Int$(Sys.WORD_SIZE)) {
+          %3 = call tuple(1, Int8(1), 0x01, 1.0f0, QuoteNode(:x), GlobalRef(Base, :sin))::Any
+          %4 = ext :none()::Any
+          setglobal @Main.x %3
+          return %3
         }
         """
     # Different bodies have different exact texts, up to the numbers of literals. Text and objects

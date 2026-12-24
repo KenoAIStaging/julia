@@ -147,7 +147,7 @@ const K_SETGLOBAL          = defkind(:setglobal,          1, 1,   AUX_LITERAL, A
 const K_SPARAM             = defkind(:sparam,             0, 0,   AUX_NUMBER, Any,    true,  true,  false)
 const K_SPARAM_ISDEFINED   = defkind(:sparam_isdefined,   0, 0,   AUX_NUMBER, Any,    true,  true,  false)
 const K_COPYAST            = defkind(:copyast,            1, 1,   AUX_NONE, Any,      true,  true,  false)
-const K_FOREIGNGLOBAL      = defkind(:foreignglobal,      0, 0,   AUX_LITERAL, Any,   true,  true,  false)
+const K_FOREIGNGLOBAL      = defkind(:foreignglobal,      0, ANY, AUX_LITERAL, Any,   true,  true,  false)
 # checks
 const K_THROW_UNDEF_IF_NOT = defkind(:throw_undef_if_not, 1, 1,   AUX_LITERAL, Any,   false, true,  false)
 "`boundscheck`; its `aux` is one of `BOUNDSCHECK_OFF`, `BOUNDSCHECK_ON`, `BOUNDSCHECK_INHERITED`."
@@ -160,10 +160,27 @@ const K_ALIASSCOPE_END     = defkind(:aliasscope_end,     0, 0,   AUX_NONE, Any,
 const K_LOOPINFO           = defkind(:loopinfo,           0, 0,   AUX_LITERAL, Any,   false, false, true)
 const K_COVERAGE           = defkind(:coverage,           0, 0,   AUX_NONE, Any,      false, false, true)
 const K_LATESTWORLD        = defkind(:latestworld,        0, 0,   AUX_NONE, Any,      false, false, true)
+"An expression without a kind of its own, which only the interpreter runs. `aux` is the `Expr`, see `HOLE`."
+const K_EXPR               = defkind(:expr,               0, ANY, AUX_LITERAL, Expr,  true,  false, true)
 "A deleted row."
 const K_NOP                = defkind(:nop,                0, 0,   AUX_NONE, Any,      false, true,  false)
 # operations of packages, without regions
 const K_EXT                = defkind(:ext,                0, ANY, AUX_LITERAL, Any,   true,  true,  false)
+
+"""
+In the `Expr` that is the `aux` of a `foreigncall`, `foreignglobal`, `cfunction` or `expr`: here
+stands an operand. The first operands take the place of each `HOLE`, and the others follow after
+the arguments that are there.
+"""
+struct Hole end
+const HOLE = Hole()
+function countholes(ex::Expr)
+    n = 0
+    for a in ex.args
+        n += a === HOLE ? 1 : isa(a, Expr) ? countholes(a) : 0
+    end
+    return n
+end
 
 const BOUNDSCHECK_OFF = 0
 const BOUNDSCHECK_ON = 1
@@ -258,6 +275,8 @@ Column(name::Symbol, @nospecialize(default); @nospecialize(remap=nothing), @nosp
 emptycolumn(c::Column) = Column(c.name, Any[], c.default, c.remap, c.derive, c.canreplace, c.uses)
 
 const NOCOLUMNS = Column[] # shared by all bodies without columns
+const NOINTS = Int32[]    # the same for vectors that are often not needed
+const NOOPERANDS = Operand[]
 
 """
     IR
@@ -311,6 +330,10 @@ iterate(xs::Operands, k::Int=1) = k > xs.length ? nothing : (xs.pool[xs.offset+k
 operands(b::Body, i::Int) = (s = b.stmts[i]; Operands(b.operands, Int(s.offset), Int(s.noperands)))
 noperands(b::Body, i::Int) = Int(b.stmts[i].noperands)
 operand(b::Body, i::Int, k::Int) = operands(b, i)[k]
+
+"Do the operands `x` and `y` name the same value?"
+issame(b::Body, x::Operand, y::Operand) =
+    x === y || isliteral(x) && isliteral(y) && literal(b, x) === literal(b, y)
 
 struct Uses
     xs::Operands
@@ -612,8 +635,6 @@ function iterate(x::RowOrder, k::Int=1)
     k > x.n && return nothing
     return (isempty(x.rows) ? k : Int(x.rows[k]), k + 1)
 end
-const NOROWS = Int32[]
-
 """
     defsfirst(b)
 
@@ -624,7 +645,7 @@ where rows need each other in a circle, one of them comes before what it needs.
 """
 function defsfirst(b::Body)
     n = nrows(b)
-    b.unordered || return RowOrder(n, NOROWS)
+    b.unordered || return RowOrder(n, NOINTS)
     # The feeds of each join as linked lists: by operation for `out`s, by region for `param`s. What
     # a `continue` carries comes from an earlier iteration.
     outhead = zeros(Int32, n)

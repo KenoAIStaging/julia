@@ -5,6 +5,8 @@
 
 struct Invalid <: Exception end
 
+holes(@nospecialize x) = x === HOLE ? 1 : x isa Expr ? sum(holes, x.args; init=0) : 0
+
 function isvalid(ir::IR)
     try
         checkdefinition(ir)
@@ -36,6 +38,9 @@ function checkdefinition(ir::IR)
         inf.aux == AUX_NONE && must(s.aux == 0)
         if inf.aux == AUX_LITERAL
             must(1 <= s.aux <= length(b.literals) && isa(b.literals[s.aux], inf.auxtype))
+            if s.kind in (K_FOREIGNCALL, K_FOREIGNGLOBAL, K_CFUNCTION, K_EXPR)
+                must(holes(b.literals[s.aux]) <= s.noperands)
+            end
         elseif inf.aux == AUX_NUMBER
             must(s.kind === K_BOUNDSCHECK ? (s.aux in 0:2) : (s.aux >= 1))
         end
