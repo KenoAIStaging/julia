@@ -2785,7 +2785,8 @@ JL_CALLABLE(jl_f__typebody)
 }
 
 // this is a heuristic for allowing "redefining" a type to something identical
-int equiv_type(jl_value_t *ta, jl_value_t *tb) JL_CANSAFEPOINT
+// without `supers`, the supertypes are left to the caller to compare
+int equiv_type(jl_value_t *ta, jl_value_t *tb, int supers) JL_CANSAFEPOINT
 {
     jl_datatype_t *dta = (jl_datatype_t*)jl_unwrap_unionall(ta);
     if (!jl_is_datatype(dta))
@@ -2812,13 +2813,15 @@ int equiv_type(jl_value_t *ta, jl_value_t *tb) JL_CANSAFEPOINT
     jl_value_t *a=NULL, *b=NULL;
     int ok = 1;
     JL_GC_PUSH2(&a, &b);
-    a = jl_rewrap_unionall((jl_value_t*)dta->super, dta->name->wrapper);
-    b = jl_rewrap_unionall((jl_value_t*)dtb->super, dtb->name->wrapper);
-    // if tb recursively refers to itself in its supertype, assume that it refers to ta
-    // before checking whether the supertypes are equal
-    b = jl_substitute_datatype(b, dtb, dta);
-    if (!jl_types_equal(a, b))
-        goto no;
+    if (supers) {
+        a = jl_rewrap_unionall((jl_value_t*)dta->super, dta->name->wrapper);
+        b = jl_rewrap_unionall((jl_value_t*)dtb->super, dtb->name->wrapper);
+        // if tb recursively refers to itself in its supertype, assume that it refers to ta
+        // before checking whether the supertypes are equal
+        b = jl_substitute_datatype(b, dtb, dta);
+        if (!jl_types_equal(a, b))
+            goto no;
+    }
     {
         JL_TRY {
             a = jl_apply_type(dtb->name->wrapper, jl_svec_data(dta->parameters), jl_nparams(dta));
@@ -2851,7 +2854,7 @@ int equiv_type(jl_value_t *ta, jl_value_t *tb) JL_CANSAFEPOINT
 JL_CALLABLE(jl_f__equiv_typedef)
 {
     JL_NARGS(_equiv_typedef, 2, 2);
-    return equiv_type(args[0], args[1]) ? jl_true : jl_false;
+    return equiv_type(args[0], args[1], 1) ? jl_true : jl_false;
 }
 
 // IntrinsicFunctions ---------------------------------------------------------
