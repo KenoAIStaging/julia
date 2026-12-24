@@ -1141,6 +1141,17 @@ end
 end
 @test !f_newvar_in_try()
 
+# In code that isn't inferred, codegen resets the variable, which a `catch` has to see too
+@eval module UninferredNewvar
+    Base.Experimental.@compiler_options infer=false
+    function f_newvar_in_try()
+        $(Expr(:meta, :generated, gen_newvar_in_try))
+        $(Expr(:meta, :generated_only))
+        #= no body =#
+    end
+end
+@test !UninferredNewvar.f_newvar_in_try()
+
 # Test that IRShow debuginfo printing works with IRCode owned by the active Compiler module.
 function irshow_debuginfo_smoke(x)
     y = x + 1
