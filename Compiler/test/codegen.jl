@@ -1821,3 +1821,28 @@ end
     @test switch_table_tuples(-1) == [0, 1, 0, -1, 0, 0, 0, 0, 1]
     @test switch_table_tuples(7) == [1, 0, 0, 0, 1, 0, 0, 0, 1]
 end
+
+# The handler of a `try` in a loop uses `p`, which gets a value that the body of the `try` computes.
+# If the call of `setjmp` is there twice, the handler finds the value of this iteration, not the one before.
+let events = Int[]
+    global @noinline setjmp_event(x::Int) = (push!(events, x); nothing)
+end
+@noinline setjmp_check(b::Bool) = b ? nothing : error()
+function setjmp_in_loop(n::Int, a::Int, b::Int, c::Int, d::Int, e::Int)
+    p = true
+    i = n
+    while true
+        q = i > 1
+        try
+            setjmp_event(a + i); setjmp_event(b * i); setjmp_event(c - i); setjmp_event(d ⊻ i); setjmp_event(e | i)
+            setjmp_check(q)
+        catch
+            return p
+        end
+        p = q
+        i -= 1
+    end
+end
+@test setjmp_in_loop(3, 1, 2, 3, 4, 5)
+@test setjmp_in_loop(1, 1, 2, 3, 4, 5)
+@test count("setjmp(", get_llvm(setjmp_in_loop, NTuple{6,Int}, true, false, true)) == 1

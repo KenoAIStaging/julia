@@ -1405,8 +1405,11 @@ static const auto setjmp_func = new JuliaFunction<TypeFnContextAndTriple>{
         return FunctionType::get(getInt32Ty(C),
             {getPointerTy(C), getInt32Ty(C)}, false);
     },
+    // Not to be duplicated: with a second one at the end of a loop, as loop rotation makes it, the
+    // handler would take a value that is new for each iteration directly from the previous one. But
+    // after a `longjmp` that value may be the one that the `try` has just computed for the next.
     [](LLVMContext &C) { return AttributeList::get(C,
-            Attributes(C, {Attribute::ReturnsTwice}),
+            Attributes(C, {Attribute::ReturnsTwice, Attribute::NoDuplicate}),
             AttributeSet(),
             {}); },
 };
