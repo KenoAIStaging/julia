@@ -4147,6 +4147,42 @@ end
     end
 end
 
+# A run that is cancelled with its launcher still cleans up if another task has a lock of the state
+@testset "precompilepkgs cancelled while $name is locked" for name in (:lock, :pkg_done)
+    BG = Base.Precompilation.BG
+    mkdepottempdir() do depot
+        started = joinpath(depot, "started")
+        signal = joinpath(depot, "signal")
+        project_path = write_precompile_env(depot, [("BlockingPkg", "c2200000-0000-0000-0000-000000000001", String[])])
+        write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+        with_precompile_env(depot, project_path) do
+            source = Base.CancellationTokenSource()
+            output = Pipe()
+            Base.link_pipe!(output; reader_supports_async=true, writer_supports_async=true)
+            t = @async Base.ScopedValues.with(Base.CANCEL_TOKEN => Base.CancellationToken(source)) do
+                Base.Precompilation.precompilepkgs(; io=IOContext(output.in, :force_fancyprint => true))
+            end
+            try
+                wait_until(() -> isfile(started))
+                readuntil(output, "\e[?25l") # the progress display hides the cursor
+                shown = @async readuntil(output, "\e[?25h")
+                run = BG.task
+                @lock getfield(BG, name) begin
+                    Base.cancel!(source)
+                    timedwait(() -> istaskdone(run), 1) # it fails or waits for the lock
+                end
+                @test timedwait(() -> istaskdone(run), 60) === :ok
+                @test !istaskfailed(run)
+                @test_throws TaskFailedException wait(t)
+                @test timedwait(() -> istaskdone(shown), 10) === :ok
+            finally
+                close(output)
+                touch(signal)
+            end
+        end
+    end
+end
+
 # A package whose cache file lock is held elsewhere waits for it, and says who holds it
 @testset "precompilepkgs waits for a held cache file lock" begin
     mkdepottempdir() do depot
