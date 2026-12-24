@@ -2259,6 +2259,46 @@ let src = code_typed1(()) do
     @test count(iscall((src, isdefined)), src.code) == 0
 end
 
+# an exception leads from the middle of a `try`, also of a nested one, to the catch block
+function sroa_catch_set!(r, c::Bool)
+    try
+        try
+            r.x = 2
+            c && error()
+            r.x = 3
+        catch
+            rethrow()
+        end
+    catch
+    end
+    return nothing
+end
+# `y` can be undefined, so SROA has to keep `r`, but that must not make `x` wrong
+mutable struct SROACatch; y::Int; x::Int; SROACatch() = new(); end
+function sroa_catch_set(c::Bool)
+    r = SROACatch()
+    c || (r.y = 7)
+    r.x = 1
+    @inline sroa_catch_set!(r, c)
+    return (r.x, c ? 0 : r.y)
+end
+@test sroa_catch_set(true) == (2, 0)
+# `isdefined` counts as a use, but not if the allocation sets the field (hidden from inference)
+Base.@constprop :none @inline sroa_catch_isdefined(r) = isdefined(r, :x)
+@test (c -> (r = Ref{Any}(); @inline(sroa_catch_set!(r, c)); sroa_catch_isdefined(r)))(true)
+@test !any(isnew, code_typed1((Bool,)) do c
+    r = Ref{Any}(0)
+    @inline sroa_catch_set!(r, c)
+    return sroa_catch_isdefined(r)
+end.code)
+# an object that the `try` doesn't set is still removed
+@test !any(isnew, code_typed1((SROACatch, Bool)) do p, c
+    r = Ref{Int}()
+    c ? (r[] = 1) : (r[] = 2)
+    @inline sroa_catch_set!(p, c)
+    return r[]
+end.code)
+
 # eliminating a `setfield!` must keep its return value
 sroa_setfield_return(y::Int) = setfield!(Ref(0), :x, y)
 let src = code_typed1(sroa_setfield_return, (Int,))

@@ -140,6 +140,10 @@ function has_safe_def(
     isempty(worklist) && return false
     while !isempty(worklist)
         pred = pop!(worklist)
+        # The predecessor 0 of a catch block stands for the exceptions that lead there. The caller
+        # has checked that the `try` doesn't set the field (`is_set_in_try`), so what holds at its
+        # `enter`, which is a predecessor as well, also holds after an exception.
+        pred == 0 && continue
         # if this block has already been examined, bail out to avoid infinite cycles
         pred in seen && return false
         idx = last(ir.cfg.blocks[pred].stmts)
@@ -1829,9 +1833,25 @@ function try_resolve_finalizer!(ir::IRCode, alloc_idx::Int, finalizer_idx::Int, 
     return nothing
 end
 
+# Whether a `try` sets the field, and its catch block or code behind that can still use the field.
+# An exception can lead there from anywhere in the `try`, which the CFG doesn't show. The outer
+# `try`s count, too, because the catch block of an inner one can throw.
+function is_set_in_try(ir::IRCode, handler_info::Union{Nothing,HandlerInfo}, du::SSADefUse,
+                       newidx::Int, live_in_bbs::Vector{Int})
+    for def in du.defs
+        def == newidx && continue
+        while (handler = gethandler(handler_info, def)) !== nothing
+            def = get_enter_idx(handler)
+            (ir[SSAValue(def)][:stmt]::EnterNode).catch_dest in live_in_bbs && return true
+        end
+    end
+    return false
+end
+
 function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}, used_ssas::Vector{Int}, lazydomtree::LazyDomtree, inlining::Union{Nothing,InliningState})
     𝕃ₒ = inlining === nothing ? SimpleInferenceLattice.instance : optimizer_lattice(inlining.interp)
     lazypostdomtree = LazyPostDomtree(ir)
+    handler_info = nothing # computed on first use
     function find_finalizer_useidx(defuse::SSADefUse)
         finalizer_useidx = nothing
         for (useidx, use) in enumerate(defuse.uses)
@@ -1929,10 +1949,9 @@ function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}
             isconst(typ, field) && @goto skip # we discovered an attempt to mutate a const field, which must error
             push!(fielddefuse[field].defs, def)
         end
-        # Check that the defexpr has defined values for all the fields
-        # we're accessing. In the future, we may want to relax this,
-        # but we should come up with semantics for well defined semantics
-        # for uninitialized fields first.
+        # Compute where the fields need φ-nodes, and give up if a `try` sets one of them. This has
+        # to be done for all fields before the next loop. That one gives up if a field can be
+        # undefined, but without the `donotdelete` that another field may need.
         ndefuse = length(fielddefuse)
         blocks = Vector{Tuple{#=phiblocks=#Vector{Int},#=allblocks=#BitSet}}(undef, ndefuse)
         for fidx in 1:ndefuse
@@ -1940,6 +1959,30 @@ function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}
             isempty(du.uses) && continue
             push!(du.defs, defidx)
             ldu = compute_live_ins(ir.cfg, du)
+            live_in_bbs = ldu.live_in_bbs
+            if length(du.defs) > 1 && fidx + 1 > length(defexpr.args) &&
+                    any(use::SSAUse->use.kind === :isdefined, du.uses)
+                # `ldu` leaves out the `isdefined` uses
+                live_in_bbs = compute_live_ins(ir.cfg, du.defs, Int[use.idx for use in du.uses]).live_in_bbs
+            end
+            # catch blocks have a virtual predecessor
+            if length(du.defs) > 1 && any(bb::Int->0 in ir.cfg.blocks[bb].preds, live_in_bbs)
+                if handler_info === nothing
+                    handler_info = compute_trycatch(ir)
+                end
+                if is_set_in_try(ir, handler_info, du, defidx, live_in_bbs)
+                    # Keep the object as it is. LLVM doesn't know, either, that an exception leads
+                    # from the middle of the `try` to the catch block. Once the object has escaped,
+                    # LLVM has to assume that a function like `jl_throw` reads it, and that `setjmp`
+                    # changes it. So it keeps the `setfield!`s before a call of such a function, and
+                    # loads the field again in the catch block.
+                    # TODO: remove the escape when codegen takes care of this (#57393)
+                    insert_node!(ir, defidx, NewInstruction(
+                        Expr(:call, GlobalRef(Core, :donotdelete), SSAValue(defidx)), Nothing),
+                        #=attach_after=#true)
+                    @goto skip
+                end
+            end
             if isempty(ldu.live_in_bbs)
                 phiblocks = Int[]
             else
@@ -1947,6 +1990,15 @@ function sroa_mutables!(ir::IRCode, defuses::IdDict{Int,Tuple{SPCSet,SSADefUse}}
             end
             allblocks = union!(BitSet(phiblocks), ldu.def_bbs)
             blocks[fidx] = phiblocks, allblocks
+        end
+        # Check that the defexpr has defined values for all the fields
+        # we're accessing. In the future, we may want to relax this,
+        # but we should come up with semantics for well defined semantics
+        # for uninitialized fields first.
+        for fidx in 1:ndefuse
+            du = fielddefuse[fidx]
+            isempty(du.uses) && continue
+            allblocks = blocks[fidx][2]
             if fidx + 1 > length(defexpr.args)
                 for i = 1:length(du.uses)
                     use = du.uses[i]
