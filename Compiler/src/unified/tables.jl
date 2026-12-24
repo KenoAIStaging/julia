@@ -226,15 +226,23 @@ function kindof(head::Symbol)
 end
 
 kindinfo(k::Kind) = KINDS[k.id]
+# Passes ask these of every row, so the answers for all kinds are the bits of a number.
+kindbits(f) = (bits = UInt64(0); for id in 1:length(KINDS); f(KINDS[id]) && (bits |= UInt64(1) << id); end; bits)
+@assert length(KINDS) < 64
+isamong(k::Kind, bits::UInt64) = !iszero(bits >> (k.id % UInt64) & 1)
+const HASVALUE = kindbits(x -> x.value)
+const TERMINATORS = kindbits(x -> x.terminator)
+const OPERATIONS = kindbits(x -> x.maxregions !== Int32(0))
+const DELETABLE = kindbits(x -> x.deletable)
 "Does a row of this kind have a value? (The results of an operation are its `out` rows.)"
-hasvalue(k::Kind) = kindinfo(k).value
+hasvalue(k::Kind) = isamong(k, HASVALUE)
 "Does a row of this kind end its region?"
-isterminator(k::Kind) = kindinfo(k).terminator
+isterminator(k::Kind) = isamong(k, TERMINATORS)
 "Does a row of this kind own regions?"
-isoperation(k::Kind) = kindinfo(k).maxregions !== Int32(0)
+isoperation(k::Kind) = isamong(k, OPERATIONS)
 isbinder(k::Kind) = k === K_PARAM || k === K_OUT
 "May a row of this kind go if nothing uses it? Then its flags decide; otherwise never."
-isdeletable(k::Kind) = kindinfo(k).deletable
+isdeletable(k::Kind) = isamong(k, DELETABLE)
 "Does such a row mean something by its place? Then it does not stand in an unordered region."
 ispositional(k::Kind) = kindinfo(k).positional
 "Do the regions of such an operation run in an activation of their own?"
