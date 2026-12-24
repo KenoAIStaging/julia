@@ -39,5 +39,6 @@ unified/splice
 unified/sroa
 unified/switch
 unified/text
+unified/unordered
 unified/values
 unified/verify
