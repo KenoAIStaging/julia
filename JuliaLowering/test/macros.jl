@@ -2020,6 +2020,16 @@ end
         @test_throws LoweringError jl_eval(@newmod(), "f(x::typeof(@__FUNCTION__))::Int = 1")
     end
 
+    @testset "Default values" begin
+        for run in (jl_eval, fl_eval)
+            @test run(@newmod(), "f(x, y...=@__FUNCTION__; k=1) = only(y); f(0; k=2) === f")
+            @test run(@newmod(), "f(; j=1, k=@__FUNCTION__) = k; f(; j=2) === f")
+        end
+        # JuliaLowering validates the default values in these forms separately
+        @test jl_eval(@newmod(), "f(x, y=(@__FUNCTION__,)...) = y; f(0) === f")
+        @test jl_eval(@newmod(), "f = (x; k=@__FUNCTION__) -> k; f(0) === f")
+    end
+
     @test jl_eval(test_mod, """
         @eval let f=[ ()->$(Expr(:thisfunction)) for i = 1:1 ][1]; f() === f; end
     """; edition=JL_OLD_EDITION)
