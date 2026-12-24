@@ -1340,14 +1340,16 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
             Value *y_vboxed = y.Vboxed;
             Value *x_ptr = NULL;
             Value *y_ptr = NULL;
+            // n.b. a constant in a union can have inline roots, which `data_pointer` does not accept. They are not
+            // needed for the pointer, which is to the complete constant; `ifelse_roots` below still gets them.
             if (!x.isghost && x.constant) {
-                x_ptr = data_pointer(ctx, x);
+                x_ptr = data_pointer(ctx, mark_julia_const(ctx, x.constant));
                 x_vboxed = boxed(ctx, x);
             } else if (!x.isghost && x.V != NULL) {
                 x_ptr = maybe_decay_tracked(ctx, x.V);
             }
             if (!y.isghost && y.constant) {
-                y_ptr = data_pointer(ctx, y);
+                y_ptr = data_pointer(ctx, mark_julia_const(ctx, y.constant));
                 y_vboxed = boxed(ctx, y);
             } else if (!y.isghost && y.V != NULL) {
                 y_ptr = maybe_decay_tracked(ctx, y.V);
