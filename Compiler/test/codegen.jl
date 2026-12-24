@@ -1996,3 +1996,30 @@ end
     @test Base.invokelatest(handler_preserved, 2, true) == 100
     @test Base.invokelatest(handler_preserved, 2, false) == 200
 end
+
+# MemCpyOpt must not give a value that the handler of a `try` needs the stack slot of a copy that
+# the body changes. The copy is not used after the handler, but the value is when the loop repeats.
+@noinline handler_tuple(n::Int) = ntuple(i -> i + n, 9)
+@inline function handler_attempt(t::NTuple{9,Int}, i::Int, j::Int, count::Base.RefValue{Int})
+    try
+        m = HandlerObject(t)
+        handler_set!(m, handler_get(m, i) + 100, i)
+        count[] += 1
+        handler_throw(count[] < 3)
+        return handler_get(m, j)
+    catch
+        return nothing
+    end
+end
+function handler_retry(n::Int, i::Int, j::Int, count::Base.RefValue{Int})
+    t = handler_tuple(n)
+    while true
+        r = handler_attempt(t, i, j, count)
+        r === nothing || return r
+    end
+end
+@testset "values on the stack in a `try` that is repeated" begin
+    # without constant propagation
+    @test Base.invokelatest(handler_retry, 0, 2, 2, Ref(0)) == 102
+    @test Base.invokelatest(handler_retry, 0, 2, 3, Ref(0)) == 3
+end
