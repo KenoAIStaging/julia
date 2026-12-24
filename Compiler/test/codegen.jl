@@ -613,6 +613,8 @@ let str = """
     @assert load((r, z) -> (n = (r[]::Two).n; y = r[]; (ifelse(y isa Obj, y, z).o, n)), r, Two(4096, z.o), z, true) === (z.o, 4096)
     # a type without a layout
     @assert load((r, z) -> (y = r[]; y isa Tuple{Vararg{Num}} ? (@inbounds y[1]) : nothing), r, 4096, z, true) === nothing
+    # the owner of a `Memory` that has none
+    @assert load((r, z) -> (m = Memory{Int}(undef, 1); m[1] = 4096; r[] = m; GC.gc(); o = ccall(:jl_genericmemory_owner, Any, (Any,), m); GC.gc(); z[1] ? (o, 1) : 1), r, 0, (true,), true) === (r[], 1)
     # a known type object
     @assert load((r, z) -> (y = r[]; y === Vector{Int} && isdefined(y, :types) ? y.types : nothing), r, Ref((1, 2, 3, 4096)), z, true) === nothing
     # only the branch shows the type

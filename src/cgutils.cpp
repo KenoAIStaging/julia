@@ -3910,7 +3910,9 @@ static Value *emit_genericmemoryowner(jl_codectx_t &ctx, Value *t) JL_CANSAFEPOI
     addr = emit_ptrgep(ctx, m, JL_SMALL_BYTE_ALIGNMENT);
     Value *foreign = ctx.builder.CreateICmpNE(addr, decay_derived(ctx, LI));
     return emit_guarded_test(ctx, foreign, t, [&] () JL_CANSAFEPOINT {
-            addr = ctx.builder.CreateConstInBoundsGEP1_32(ctx.types().T_jlgenericmemory, m, 1);
+            // the reference is only there if the check above succeeds, see `narrowed_objref_func`
+            Value *base = ctx.builder.CreateCall(prepare_call(narrowed_objref_func), {t, Constant::getNullValue(ctx.types().T_prjlvalue)});
+            addr = ctx.builder.CreateConstInBoundsGEP1_32(ctx.types().T_jlgenericmemory, decay_derived(ctx, base), 1);
             LoadInst *owner = ctx.builder.CreateAlignedLoad(ctx.types().T_prjlvalue, addr, Align(sizeof(void*)));
             jl_aliasinfo_t ai = ctx.alias().memoryptr;
             ai.decorateInst(owner);

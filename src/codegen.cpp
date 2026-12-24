@@ -1655,13 +1655,14 @@ static const auto pointer_to_objref_func = new JuliaFunction<>{
 };
 // Returns its first argument, an object that codegen now takes for a more specific type, usually
 // because of a check at run time. The second argument is this type (for `Type{T}`, the type of the
-// object `T`). Loads of the object's fields use the result as their base: LLVM can move a load in front
-// of a check if it knows that the memory can be read, for example from the size of an allocation. If the
-// object has another type, a value loaded as a reference may be anything, and the GC would mark it if it
-// is still alive at a safepoint. LLVM only learns that the memory behind the result can be read from
-// another access through an equal call, so from one that is only done if the object has the same type.
-// That is why the type is an argument. AllocOpt replaces the call by the object if it sees that the
-// object was allocated with this type. The other calls are replaced right before the GC roots are placed.
+// object `T`), or null if the check was that a Memory has an owner. Loads of the object's fields use
+// the result as their base: LLVM can move a load in front of a check if it knows that the memory can be
+// read, for example from the size of an allocation. If the check fails, a value loaded as a reference
+// may be anything, and the GC would mark it if it is still alive at a safepoint. LLVM only learns that
+// the memory behind the result can be read from another access through an equal call, so from one that
+// is only done after the same check. That is why the type is an argument. AllocOpt replaces the call by
+// the object if it sees that the object was allocated with this type. The other calls are replaced right
+// before the GC roots are placed.
 static const auto narrowed_objref_func = new JuliaFunction<>{
     "julia.narrowed_objref",
     [](LLVMContext &C) { return FunctionType::get(JuliaType::get_prjlvalue_ty(C),
