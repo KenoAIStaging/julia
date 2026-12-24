@@ -1639,6 +1639,27 @@ precompile_test_harness("package_callbacks") do dir
     end
 end
 
+# Distributed loads a package on the workers if `toplevel_load[]` is true in the package callback.
+# That is so for each package that a task asks for, also while another task loads one, but not for
+# their dependencies.
+precompile_test_harness("toplevel_load") do dir
+    write(joinpath(dir, "TopLoadDep.jl"), "module TopLoadDep end")
+    write(joinpath(dir, "TopLoadUser.jl"), "module TopLoadUser using TopLoadDep end")
+    write(joinpath(dir, "TopLoadOther.jl"), "module TopLoadOther end")
+    seen = Dict{String,Bool}()
+    push!(Base.package_callbacks, function (pkg)
+        seen[pkg.name] = Base.toplevel_load[]
+        # TopLoadUser is still being loaded then
+        pkg.name == "TopLoadDep" && wait(@async Base.require(Main, :TopLoadOther))
+    end)
+    try
+        Base.require(Main, :TopLoadUser)
+    finally
+        pop!(Base.package_callbacks)
+    end
+    @test seen == Dict("TopLoadDep" => false, "TopLoadOther" => true, "TopLoadUser" => true)
+end
+
 # Ensure that module-loading plays nicely with Base.delete_method
 # wrapped in function scope, so we can test world errors
 precompile_test_harness("delete_method") do dir

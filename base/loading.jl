@@ -3064,7 +3064,12 @@ end
 
 # require always works in Main scope and loads files from node 1
 # XXX: (this is deprecated, but still used by Distributed)
-const toplevel_load = Ref(true)
+# A task that is loading a package has false here. So in a package callback it is true for a package
+# that was asked for, and false for its dependencies.
+struct ToplevelLoad end
+const toplevel_load = ToplevelLoad()
+getindex(::ToplevelLoad) = get(task_local_storage(), :toplevel_load, true)::Bool
+setindex!(::ToplevelLoad, x::Bool) = task_local_storage(:toplevel_load, x)
 
 const _require_world_age = Ref{UInt}(typemax(UInt))
 
