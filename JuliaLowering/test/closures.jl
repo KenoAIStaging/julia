@@ -1699,6 +1699,7 @@ end
         end
     end; f())
     @test_throws UndefVarError(:y, :local) jl_eval(Module(), ex_capture_from_inner_scope)
+    @test_throws UndefVarError(:y, :local) fl_eval(Module(), ex_capture_from_inner_scope)
 
     # flisp's "scan the thunk for non-short method defs upon seeing a short
     # method def" behaviour is not currently implemented
