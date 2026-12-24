@@ -28,6 +28,7 @@ unified/plan
 unified/roundtrip
 unified/run
 unified/splice
+unified/sroa
 unified/text
 unified/values
 unified/verify

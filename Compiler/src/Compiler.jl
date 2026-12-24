@@ -197,6 +197,7 @@ include("ssair/unified_passes/values.jl")
 include("ssair/unified_passes/dead.jl")
 include("ssair/unified_passes/splice.jl")
 include("ssair/unified_passes/decide.jl")
+include("ssair/unified_passes/sroa.jl")
 
 include("bootstrap.jl")
 include("linkpolicy.jl")
