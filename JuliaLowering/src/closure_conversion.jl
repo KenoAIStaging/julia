@@ -551,11 +551,13 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
         name = ex[1]
         is_closure = head(name) == :bindingid && get_binding(ctx, name).kind === :local
         cap_rewrite = is_closure ? ctx.closure_infos[closure_key(ctx, name)] : nothing
+        # The signature of a local method is evaluated at top level (see below), so a
+        # method defined in it can stay in place, after the variables that it uses.
         ctx2 = ClosureConversionCtx(
             ctx.bindings, ctx.mod,
             ctx.closure_bindings, cap_rewrite,
             ctx.top_bindings, ctx.lambda_bindings, ctx.sp_typevars,
-            ctx.toplevel, true, ctx.toplevel_pure, ctx.toplevel_stmts,
+            ctx.toplevel || is_closure, true, ctx.toplevel_pure, ctx.toplevel_stmts,
             ctx.closure_infos, ctx.closure_structs)
         tvs = map_cl_convert(ctx2, ex[2])
         assign_fname = !is_closure ? nothing : let ck = closure_key(ctx, name)
