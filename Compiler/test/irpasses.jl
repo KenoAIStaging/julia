@@ -2299,6 +2299,46 @@ let src = code_typed1(()) do
     @test count(iscall((src, isdefined)), src.code) == 0
 end
 
+# an exception leads from the middle of a `try`, also of a nested one, to the catch block
+function sroa_catch_set!(r, c::Bool)
+    try
+        try
+            r.x = 2
+            c && error()
+            r.x = 3
+        catch
+            rethrow()
+        end
+    catch
+    end
+    return nothing
+end
+# `y` can be undefined, so SROA has to keep `r`, but that must not make `x` wrong
+mutable struct SROACatch; y::Int; x::Int; SROACatch() = new(); end
+function sroa_catch_set(c::Bool)
+    r = SROACatch()
+    c || (r.y = 7)
+    r.x = 1
+    @inline sroa_catch_set!(r, c)
+    return (r.x, c ? 0 : r.y)
+end
+@test sroa_catch_set(true) == (2, 0)
+# `isdefined` counts as a use, but not if the allocation sets the field (hidden from inference)
+Base.@constprop :none @inline sroa_catch_isdefined(r) = isdefined(r, :x)
+@test (c -> (r = Ref{Any}(); @inline(sroa_catch_set!(r, c)); sroa_catch_isdefined(r)))(true)
+@test !any(isnew, code_typed1((Bool,)) do c
+    r = Ref{Any}(0)
+    @inline sroa_catch_set!(r, c)
+    return sroa_catch_isdefined(r)
+end.code)
+# an object that the `try` doesn't set is still removed
+@test !any(isnew, code_typed1((SROACatch, Bool)) do p, c
+    r = Ref{Int}()
+    c ? (r[] = 1) : (r[] = 2)
+    @inline sroa_catch_set!(p, c)
+    return r[]
+end.code)
+
 # eliminating a `setfield!` must keep its return value
 sroa_setfield_return(y::Int) = setfield!(Ref(0), :x, y)
 let src = code_typed1(sroa_setfield_return, (Int,))
@@ -2582,3 +2622,35 @@ read_after_nested_handler(b::Bool) = (r = Ref(1); store_in_nested_try!(r, 2, b);
         @test !any(isnew, src.code)
     end
 end
+
+# the same with a field that `new` leaves undefined: here SROA walks back through the catch block,
+# whose virtual predecessor 0 it used as an index
+mutable struct SROAUndefTry
+    x::Int
+    y::Any
+    SROAUndefTry() = new(1)
+end
+const SROA_UNDEF_TRY_CALLS = Ref(0)
+@noinline sroa_undef_try_g(b::Bool) = (SROA_UNDEF_TRY_CALLS[] += 1; b ? error() : nothing)
+@inline function sroa_undef_try_h(b::Bool)
+    try
+        sroa_undef_try_g(b)
+    catch
+    end
+    nothing
+end
+function sroa_undef_try(b::Bool, c::Bool)
+    u = SROAUndefTry()
+    if c
+        u.y = 5
+    else
+        u.y = 6
+    end
+    sroa_undef_try_h(b)
+    return u.y
+end
+let src = code_typed1(sroa_undef_try, (Bool, Bool))
+    @test !any(isnew, src.code)
+end
+@test sroa_undef_try(true, true) == sroa_undef_try(false, true) == 5
+@test sroa_undef_try(true, false) == sroa_undef_try(false, false) == 6

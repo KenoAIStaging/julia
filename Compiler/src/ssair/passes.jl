@@ -113,7 +113,10 @@ function compute_value_for_use(ir::IRCode, domtree::DomTree, allblocks::BitSet,
         if !haskey(phinodes, curblock)
             # If this happens, we need to search the predecessors for defs. Which
             # one doesn't matter - if it did, we'd have had a phinode
-            return compute_value_for_block(ir, domtree, allblocks, du, phinodes, fidx, first(ir.cfg.blocks[useblock].preds))
+            # (0 is the virtual predecessor of a catch block)
+            preds = ir.cfg.blocks[useblock].preds
+            pred = preds[findfirst(!iszero, preds)::Int]
+            return compute_value_for_block(ir, domtree, allblocks, du, phinodes, fidx, pred)
         end
         # The use is the phinode
         return phinodes[curblock]
@@ -140,6 +143,9 @@ function has_safe_def(
     isempty(worklist) && return false
     while !isempty(worklist)
         pred = pop!(worklist)
+        # the virtual predecessor of a catch block, which has the value from before the
+        # `:enter` (otherwise `stored_for_handler`)
+        pred == 0 && continue
         # if this block has already been examined, bail out to avoid infinite cycles
         pred in seen && return false
         idx = last(ir.cfg.blocks[pred].stmts)
