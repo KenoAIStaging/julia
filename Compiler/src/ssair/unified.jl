@@ -2,6 +2,104 @@
 
 # Between `UnifiedIR` and the types that belong to `Compiler`.
 
+"What inference found out about the variables where each block starts, for `UnifiedIR.slotstate`."
+struct SlotStates{L<:AbstractLattice}
+    lattice::L
+    states::Vector{Union{Nothing,BBEntryState}}
+end
+function UnifiedIR.slotstate(x::SlotStates, block::Int, slot::Int)
+    state = x.states[block]
+    state === nothing && return nothing # inference does not get there
+    vt = state.vartable[slot]
+    return vt.typ, vt.undef
+end
+UnifiedIR.narrows(x::SlotStates, @nospecialize(from), @nospecialize(to)) = !⊑(x.lattice, from, to)
+
+"""
+    import_ircode(ir::IRCode)::UnifiedIR.IR
+    import_ircode(ir::IRCode, ci::CodeInfo, sv::OptimizationState)::UnifiedIR.IR
+
+The `IRCode` as a tree of regions. With `ci` and `sv` it is what `convert_to_ircode!` made of an
+inferred `ci`, its variables become values, and what nobody needs is gone, as after the first
+`compact!`: see `dropunused!`. `ir` is not changed. The location of a row is what `ir.debuginfo` has
+for its statement. Throws an `UnifiedIR.ImportError` if the code is damaged.
+"""
+import_ircode(ir::IRCode) =
+    import_ircode(ir, ir.argtypes, ir.stmts.type, true, 0, Symbol[], UnifiedIR.NOTYPES, nothing, Base.tls_world_age())
+import_ircode(ir::IRCode, ci::CodeInfo, sv::OptimizationState) =
+    dropunused!(import_ircode(ir, sv.slottypes[1:Int(ci.nargs)], ci.ssavaluetypes::Vector{Any}, false,
+        length(ci.slotnames), ci.slotnames, sv.slottypes, SlotStates(optimizer_lattice(sv.inlining.interp), sv.bb_states),
+        get_inference_world(sv.inlining.interp)))
+function import_ircode(ir::IRCode, argtypes::Vector{Any}, types::Vector{Any}, blocklabels::Bool, nslots::Int,
+                       slotnames::Vector{Symbol}, slottypes::Vector{Any}, @nospecialize(states), world::UInt)
+    @assert isempty(ir.new_nodes) "`compact!` comes first"
+    infos = UnifiedIR.NOTYPES
+    for x in ir.stmts.info
+        x === NoCallInfo() && continue
+        infos = Any[x === NoCallInfo() ? nothing : x for x in ir.stmts.info]
+        break
+    end
+    starts = Int[first(block.stmts) for block in ir.cfg.blocks]
+    push!(starts, length(ir.stmts) + 1)
+    new = UnifiedIR.importcode(UnifiedIR.Code(ir.stmts.stmt, types, ir.stmts.flag, infos, ir.stmts.line, starts,
+        blocklabels, nslots, slotnames, slottypes, ir.sptypes, states, world), argtypes)
+    if !isempty(ir.meta)
+        new.meta = new.meta === nothing ? copy(ir.meta) : append!(copy(ir.meta), new.meta)
+    end
+    new.valid_worlds = ir.valid_worlds
+    new.debuginfo = ir.debuginfo
+    return new
+end
+
+"""
+    dropunused!(ir::UnifiedIR.IR)
+
+Put known constants in place of the calls that compute them, then delete the rows that nobody uses
+and whose flags allow it. The inliner would otherwise paste the bodies of calls whose values nobody
+needs, and what is left of their branches keeps the rest alive.
+"""
+function dropunused!(ir::UnifiedIR.IR)
+    b = ir.body
+    n = UnifiedIR.nrows(b)
+    nuses = zeros(Int32, n)
+    for i in 1:n, k in 1:UnifiedIR.noperands(b, i)
+        x = UnifiedIR.operand(b, i, k)
+        UnifiedIR.isrow(x) || continue
+        d = UnifiedIR.rowof(x)
+        T, kd = ir.type[d], UnifiedIR.kind(b, d)
+        # a global keeps its name
+        if isa(T, Const) && UnifiedIR.isdeletable(kd) && kd !== UnifiedIR.K_GETGLOBAL && is_inlineable_constant(T.val)
+            UnifiedIR.setoperand!(ir, i, k, UnifiedIR.literalval!(ir, T.val))
+        else
+            nuses[d] += Int32(1)
+        end
+    end
+    # Definitions come before uses, but for the values that a loop hands to itself.
+    for i in n:-1:1
+        nuses[i] == 0 && UnifiedIR.isdeletable(UnifiedIR.kind(b, i)) || continue
+        has_flag(ir.flag[i], IR_FLAGS_REMOVABLE) && ir.type[i] !== Bottom || continue
+        for d in UnifiedIR.uses(b, i)
+            nuses[d] -= Int32(1)
+        end
+        UnifiedIR.deleterow!(ir, i)
+    end
+    return ir
+end
+
+"""
+    import_ssa(src::CodeInfo, mi::MethodInstance)::UnifiedIR.IR
+
+Optimized code of `mi`, as it is stored. See `UnifiedIR.import_ssa`.
+"""
+function import_ssa(src::CodeInfo, mi::MethodInstance)
+    argtypes = src.slottypes === nothing ?
+        va_process_argtypes(fallback_lattice, matching_cache_argtypes(fallback_lattice, mi), src.nargs, src.isva, mi) :
+        src.slottypes[1:src.nargs]
+    ir = UnifiedIR.import_ssa(src, argtypes, sptypes_from_meth_instance(mi))
+    ir.valid_worlds = world_range(src)
+    return ir
+end
+
 """
     export_ircode(ir::UnifiedIR.IR)::IRCode
 

@@ -8,8 +8,10 @@ statements and a tree of regions. There are no basic blocks, no phi nodes and no
     Julia-SSA-form-IR) and does not use it yet.
 
 The sources are in `Compiler/src/unified/`: `tables.jl` (the tables and the functions that read them), `builder.jl` (making a body),
-`edit.jl` (changes in place), `verify.jl` and `show.jl`. Their docstrings are the reference; this page is what one needs to read a body
-and to review a pass. Its examples are run by `Compiler/test/unified/run.jl`.
+`edit.jl` (changes in place), `verify.jl`, `show.jl`, `cfg.jl` (dominators and loops of code with jumps), `import.jl` and `importrows.jl`
+(from code with jumps), and `export.jl` (back to it). `Compiler/src/ssair/unified.jl` has what needs types of the compiler, such as `IRCode`.
+Their docstrings are the reference; this page is what one needs to read a body and to review a pass. Its examples are run by
+`Compiler/test/unified/run.jl`.
 
 ## Reading a body
 
@@ -185,6 +187,21 @@ each kind. It takes time linear in the size. It cannot see the following, which 
 Where there are unordered regions, or extra columns (`ir.columns`), a pass also asks `canreplace(ir, i, j)` before it lets the users of
 row `i` use row `j`, and it keeps a dependency on a call that has an effect even if it knows the value.
 
+## From and to code with jumps
+
+`Compiler.import_ircode(ir)` and `Compiler.import_ssa(src, mi)` make a body from an `IRCode` or from stored code, `Compiler.export_ircode(ir)`
+and `Compiler.export_codeinfo(ir, like)` go back. `UnifiedIR.import_slots(src, argtypes, sptypes)` takes lowered code; its variables become values.
+Import throws an `ImportError` for damaged code, export an `ExportError` for unordered regions and for operations of a package.
+
+A round trip keeps all statements that are not control flow, with their types, flags and locations. It does not keep blocks that only
+jump, phi nodes that get one value, and code that is not reached, so the result has other numbers.
+
+An object that the function makes and that the body of a `try` writes to is not part of the state of the `try`. The passes on `IRCode`
+and code generation do not know that a handler sees such an object, so imported code that had variables must not go on through them.
+
+A `GlobalRef` as an operand of an `IRCode` has to be a constant in all worlds, or one of `Core` or `Base`. A pass that puts the value of
+any other global in place of a `getglobal` row uses the `BindingPartition`, which `UnifiedIR` takes as an operand too.
+
 ## Testing a pass
 
 The tools are in `Compiler/test/unified/`. Include `setup.jl` first; it finds the `Compiler` that is to be tested.
@@ -247,5 +264,10 @@ k = findfirst(fails, programs)
 small = shrink(fails, programs[k])
 @test nrows(small.body) < nrows(programs[k].body)
 ```
+
+**Natively** (`compile.jl`). `compile(ir)` exports a body and makes a function of it, without inference or optimizer. `outcome` runs it, and
+`difference` compares the two outcomes. The first parameter of the body stands for the function, as in `randomprogram(rng, size; self=true)`.
+Leave out programs that write to an object in the body of a `try`, as `roundtrip.jl` does: code generation does not know yet that a
+handler sees such an object, and can lose the write although the body is right.
 
 Such a test needs a control like this one: a mistake put into the pass, to see that the test finds it.

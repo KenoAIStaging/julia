@@ -10,15 +10,16 @@ This module is loaded before the compiler can infer anything, and needs nothing 
 (`show.jl` is loaded later, like `ssair/show.jl`), and as in `Compiler` an assignment to a
 field does not convert the value.
 
-The functions that `tables.jl`, `builder.jl` and `edit.jl` document are the interface. How
-the rows are packed is private to these three files and `verify.jl`.
+The functions that `tables.jl`, `builder.jl` and `edit.jl` document are the interface for passes.
+How the rows are packed is private to this module: `verify.jl`, the import (`import.jl`,
+`importrows.jl`) and the export (`export.jl`) read the tables directly.
 """
 baremodule UnifiedIR
 
 using Core.IR
 using Base
 
-import Base: copy, empty!, getindex, isempty, iterate, length, size
+import Base: copy, empty!, getindex, isempty, iterate, length, resize!, size
 
 const getproperty = Core.getfield
 const setproperty! = Core.setfield!
@@ -35,6 +36,9 @@ include("tables.jl")
 include("builder.jl")
 include("edit.jl")
 include("verify.jl")
+include("cfg.jl")
+include("import.jl")
+include("importrows.jl")
 include("export.jl")
 
 if isdefined(Base, :end_base_include)

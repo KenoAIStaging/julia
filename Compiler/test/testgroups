@@ -21,6 +21,8 @@ abioverride
 verifytrim
 unified/core
 unified/export
+unified/import
+unified/roundtrip
 unified/run
 unified/text
 unified/verify
