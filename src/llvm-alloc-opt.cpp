@@ -1391,6 +1391,10 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
                     operands.push_back(ref);
                 }
                 auto new_call = builder.CreateCall(pass.gc_preserve_begin_func, operands);
+                // The mark keeps LLVM from copying a `begin` whose `end` can get removed, see
+                // `emit_gc_preserve_uses`
+                if (call->cannotDuplicate())
+                    new_call->setCannotDuplicate();
                 new_call->takeName(call);
                 call->replaceAllUsesWith(new_call);
                 call->eraseFromParent();
