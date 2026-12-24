@@ -210,7 +210,7 @@ static int fields_use_free_typevars(jl_datatype_t *dt, jl_svec_t *types, jl_type
 
 // Does the layout of a field or union member of type `v` depend on the typevars free outside
 // `env`? With `unset`, a live object may hold no value of `v` (a field `new` leaves unset, a
-// union member, a `Type{X}` parameter), so `v` may also turn into `Union{}`, laid out unlike it.
+// union member), so `v` may also turn into `Union{}`, laid out unlike it.
 static int layout_uses_free_typevars(jl_value_t *v, jl_typeenv_t *env, int unset) JL_CANSAFEPOINT
 {
     while (1) {
@@ -274,8 +274,9 @@ static int layout_uses_free_typevars(jl_value_t *v, jl_typeenv_t *env, int unset
         else if (jl_is_some_Type(v)) {
             if (layout_always_boxed(v, env))
                 return 0;
-            unset = 1;
-            v = jl_some_Type_T(v);
+            // a reference to a type, whatever the layout of `X`, unless `X` becomes `Union{}`:
+            // `Type{Union{}}` needs no space
+            return bottom_walk(jl_some_Type_T(v), 0, env, NULL);
         }
         else if (jl_is_vararg(v)) {
             jl_vararg_t *vm = (jl_vararg_t*)v;

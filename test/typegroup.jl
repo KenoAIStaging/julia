@@ -550,6 +550,16 @@ using Test
         end
         @test fieldtype(TG_TypeSelf, 1) === Type{TG_TypeSelf}
         @test_throws "bound of T references TG_TypeBound" @eval struct TG_TypeBound{T<:Type{TG_TypeBound}} end
+        struct TG_TypeParam{T}
+            a::Type{TG_TypeParam{T}}
+        end
+        @test TG_TypeParam{Int}(TG_TypeParam{Int}).a === TG_TypeParam{Int}
+        # passes without the fix: the layout has to depend on `T`, since `Type{Union{}}` needs no space
+        struct TG_TypeBottom{T}
+            a::Type{T}
+            b::Int8
+        end
+        @test sizeof(TG_TypeBottom{Union{}}) == 1
     end
 
     @testset "TypeApp reflection" begin
