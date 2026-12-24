@@ -1602,6 +1602,9 @@ end
 
 function handle_finalizer_call!(ir::IRCode, idx::Int, stmt::Expr, info::FinalizerInfo,
                                 state::InliningState)
+    # An earlier run of this pass may have added what it found out
+    length(stmt.args) == 3 || return nothing
+
     # Finalizers don't return values, so if their execution is not observable,
     # we can just not register them
     if is_removable_if_unused(info.effects)
@@ -1668,6 +1671,8 @@ function handle_invoke_expr!(todo::Vector{Pair{Int,Any}}, ir::IRCode,
             end
         end
     end
+    # A call that inference has evaluated can still be an `:invoke`, if it throws. That result has no source to inline.
+    call_result isa LocalInferenceResult || (call_result = nothing)
     item = resolve_todo(mi, call_result, edge, info, flag, state)
     handle_single_case!(todo, ir, idx, stmt, item)
     return nothing

@@ -2026,6 +2026,21 @@ let i::Int, continue_::Bool
     @test findfirst(iscall((ir, Core.Intrinsics.mul_int)), ir.stmts.stmt) === nothing
 end
 
+# calls that the first run turned into something that the second one has to leave alone
+Base.@assume_effects :foldable @noinline multi_inlining_throws(n) = n > 3 ? throw(ArgumentError("large")) : n
+multi_inlining3() = multi_inlining_throws(10)
+mutable struct MultiInliningObject; x::Int; end
+Base.@assume_effects :nothrow :notaskstate @noinline multi_inlining_finalizer(x) = (Base.donotdelete(x); nothing)
+multi_inlining4(o) = (Core.finalizer(multi_inlining_finalizer, o); o)
+let interp = Compiler.NativeInterpreter()
+    rerun(f, types) = Compiler.ssa_inlining_pass!(only(Base.code_ircode(f, types; optimize_until="CC: INLINING", interp))[1],
+        Compiler.InliningState(interp), false)
+    @test count(isinvoke(:multi_inlining_throws), rerun(multi_inlining3, ()).stmts.stmt) == 1
+    ir = rerun(multi_inlining4, (MultiInliningObject,))
+    call = only(filter(iscall((ir, Core.finalizer)), ir.stmts.stmt))
+    @test length(call.args) == 5 && call.args[5] isa Core.CodeInstance
+end
+
 # Test special purpose inliner for Core.ifelse
 f_ifelse_1(a, b) = Core.ifelse(true, a, b)
 f_ifelse_2(a, b) = Core.ifelse(false, a, b)
