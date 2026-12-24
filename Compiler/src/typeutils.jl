@@ -14,18 +14,27 @@ isconstType(@nospecialize t) = isTypeEgal(t) || (isTypeEq(t) && type_parameter(t
 """
     isTypeDataType(@nospecialize t)::Bool
 
-For a type `t` test whether ∀S s.t. `isa(S, rewrap_unionall(Core.TypeEgal{t}, ...))`,
-we have `isa(S, DataType)`. In particular, if a statement is typed as `Core.TypeEgal{t}`
-(potentially wrapped in some `UnionAll`), then we are guaranteed that this statement
-will be a `DataType` at runtime. Note that this does not hold for a statement typed as
-`Type{t}`, which may also be a `Union` or `UnionAll` rep that is `==` to `t` (#61323).
+Test whether `t` is a `DataType` such that every value of type `Type{t}` (wrapped in
+`UnionAll`s if `t` has free typevars) is a `DataType` or a `UnionAll`, but not another kind
+of type that is `==` to `t`. This is conservative, and rejects these `DataType`s:
+
+- `Tuple` types are covariant, so they may be `==` to a `Union`. For example,
+  `Tuple{Union{Int,Float64}} == Union{Tuple{Int},Tuple{Float64}}`.
+- `Core.TypeofBottom` is `==` to `Type{Union{}}`, which is a `Core.TypeEq`.
+
+A `UnionAll` is always possible, since every type except `Union{}` is `==` to one, e.g.
+`Int == Union{U,V} where {U<:Int,V<:Int}` (#61323). So even if this returns `true`, callers
+that need the value to be a `DataType` have to check that separately. If it is one, it has
+the same `name` as `t`.
+
+For `Core.TypeEgal{t}`, checking `isa(t, DataType)` is enough, since `t` is its only value.
 """
 function isTypeDataType(@nospecialize t)
     isType(t) && return false
     isa(t, DataType) || return false
-    # Could be Union{} at runtime
+    # Could be `Type{Union{}}` at runtime, which is a `TypeEq`
     t === Core.TypeofBottom && return false
-    # Return true if `t` is not covariant
+    # Could be a `Union` at runtime if `t` is covariant
     return t.name !== Tuple.name
 end
 
