@@ -596,11 +596,14 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
 
         capture_rewrites = ClosureInfo(
             ck, ex #=unused=#, field_syms, field_inds, capt_sp)
+        # Collect the top-level code from the lambda here.  `map_cl_convert` does it for
+        # other expressions, but isn't called for an opaque closure.
+        toplevel_stmts = ctx.toplevel ? SyntaxList() : ctx.toplevel_stmts
         ctx2 = ClosureConversionCtx(
             ctx.bindings, ctx.mod,
             ctx.closure_bindings, capture_rewrites, ctx.top_bindings,
             ctx.lambda_bindings, ctx.sp_typevars, false, false,
-            ctx.toplevel_pure, ctx.toplevel_stmts, ctx.closure_infos,
+            ctx.toplevel_pure, toplevel_stmts, ctx.closure_infos,
             ctx.closure_structs)
         argt = _convert_closures(ctx, ex[2])
         rt_lb = _convert_closures(ctx, ex[3])
@@ -614,7 +617,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             end
             push!(init_closure_args, init_arg)
         end
-        @ast ctx ex [:new_opaque_closure
+        oc = @ast ctx ex [:new_opaque_closure
             argt # arg type tuple
             rt_lb # return_lower_bound
             rt_ub # return_upper_bound
@@ -628,6 +631,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ]
             init_closure_args...
         ]
+        ctx.toplevel ? @ast(ctx, ex, [:block toplevel_stmts... oc]) : oc
     else
         map_cl_convert(ctx, ex)
     end
