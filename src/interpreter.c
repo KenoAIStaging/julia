@@ -441,8 +441,8 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
         jl_value_t *e = jl_array_ptr_ref(stmts, ip);
         if (!jl_is_phinode(e)) {
             if (jl_is_expr(e) || jl_is_returnnode(e) || jl_is_gotoifnot(e) ||
-                jl_is_gotonode(e) || jl_is_phicnode(e) || jl_is_upsilonnode(e) ||
-                jl_is_ssavalue(e)) {
+                jl_is_gotonode(e) || jl_is_enternode(e) || jl_is_phicnode(e) ||
+                jl_is_upsilonnode(e) || jl_is_ssavalue(e)) {
                 break;
             }
             // Everything else is allowed in the phi-block for implementation
@@ -464,10 +464,9 @@ static size_t eval_phi(jl_array_t *stmts, interpreter_state *s, size_t ns, size_
         for (unsigned i = 0; i < nphiblockstmts; i++) {
             jl_value_t *e = jl_array_ptr_ref(stmts, to + i);
             if (!jl_is_phinode(e)) {
-                // IR verification guarantees that the only thing that gets
-                // evaluated here are constants, so it doesn't matter if we
-                // update the locals or the phis, but let's be consistent
-                // for simplicity.
+                // In front of a phi node, there can be constants, pi nodes and reads of
+                // globals. Such a read can throw, so if they follow an `enter`, its handler
+                // must be installed before this call.
                 phis[i] = eval_value(e, s);
                 continue;
             }
@@ -627,6 +626,46 @@ static jl_value_t *upsilon_phic(jl_array_t *stmts, size_t ns, size_t upsilon_ip)
     return jl_nothing;
 }
 
+// Run the upsilon node at the current statement and those after it with at most deleted nodes
+// (`nothing`) in between, and return the index of the next statement. If they are in front of a
+// branch back to the catch block, their operands can be the phic nodes that they assign. A store
+// replaces the value of the phic node, so evaluate all operands first. (Nothing after them uses
+// the old values, since lowering only emits unconditional branches to a catch block.)
+static NOINLINE size_t eval_upsilons(jl_array_t *stmts, interpreter_state *s, size_t ns) JL_CANSAFEPOINT
+{
+    size_t ip = s->ip;
+    size_t n = 1;
+    for (size_t i = 1; ip + i < ns; i++) {
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, ip + i);
+        if (jl_is_upsilonnode(stmt))
+            n = i + 1;
+        else if (stmt != jl_nothing)
+            break;
+    }
+    jl_value_t **vals;
+    JL_GC_PUSHARGS(vals, n);
+    for (size_t i = 0; i < n; i++) {
+        jl_value_t *stmt = jl_array_ptr_ref(stmts, ip + i);
+        jl_value_t *val = stmt == jl_nothing ? NULL : jl_fieldref_noalloc(stmt, 0);
+        vals[i] = val ? eval_value(val, s) : NULL;
+    }
+    for (size_t i = 0; i < n; i++) {
+        // The Upsilon's own SSA slot caches the PhiC it stores to.
+        jl_value_t *phic = s->locals[jl_source_nslots(s->src) + ip + i];
+        if (phic == NULL) {
+            phic = upsilon_phic(stmts, ns, ip + i);
+            s->locals[jl_source_nslots(s->src) + ip + i] = phic;
+        }
+        if (phic != jl_nothing) {
+            ssize_t id = ((jl_ssavalue_t*)phic)->id - 1;
+            s->locals[jl_source_nslots(s->src) + id] = vals[i];
+        }
+    }
+    JL_GC_POP();
+    s->ip = ip + n - 1;
+    return ip + n;
+}
+
 static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip, int toplevel)
 {
     jl_handler_t __eh;
@@ -652,10 +691,12 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
         if (ip >= ns)
             jl_error("`body` expression must terminate in `return`. Use `block` instead.");
         jl_value_t *stmt = jl_array_ptr_ref(stmts, ip);
-        assert(!jl_is_phinode(stmt));
         size_t next_ip = ip + 1;
-        assert(!jl_is_phinode(stmt) && !jl_is_phicnode(stmt) && "malformed IR");
-        if (jl_is_gotonode(stmt)) {
+        assert(!jl_is_phinode(stmt) && "malformed IR");
+        if (jl_is_phicnode(stmt)) {
+            // the upsilon nodes have already assigned the value
+        }
+        else if (jl_is_gotonode(stmt)) {
             next_ip = jl_gotonode_label(stmt) - 1;
         }
         else if (jl_is_gotoifnot(stmt)) {
@@ -671,31 +712,11 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             return eval_value(jl_returnnode_value(stmt), s);
         }
         else if (jl_is_upsilonnode(stmt)) {
-            // The Upsilon's own SSA slot caches the PhiC it stores to.
-            jl_value_t *phic = s->locals[jl_source_nslots(s->src) + ip];
-            if (phic == NULL) {
-                phic = upsilon_phic(stmts, ns, ip);
-                s->locals[jl_source_nslots(s->src) + ip] = phic;
-            }
-            jl_value_t *val = jl_fieldref_noalloc(stmt, 0);
-            if (val)
-                val = eval_value(val, s);
-            if (phic != jl_nothing) {
-                ssize_t id = ((jl_ssavalue_t*)phic)->id - 1;
-                s->locals[jl_source_nslots(s->src) + id] = val;
-            }
+            next_ip = eval_upsilons(stmts, s, ns);
         }
         else if (jl_is_enternode(stmt)) {
             jl_enter_handler(ct, &__eh);
-            // The catch block starts with its PhiC nodes, which hold what the
-            // Upsilons stored to them and are never executed themselves.
-            size_t catch_ip = jl_enternode_catch_dest(stmt);
-            if (catch_ip) {
-                catch_ip -= 1;
-                while (catch_ip < ns && jl_is_phicnode(jl_array_ptr_ref(stmts, catch_ip)))
-                    catch_ip += 1;
-                // store current top of exception stack for restore in pop_exception.
-            }
+            // store current top of exception stack for restore in pop_exception.
             s->locals[jl_source_nslots(s->src) + ip] = jl_box_ulong(jl_excstack_state(ct));
             if (jl_enternode_scope(stmt)) {
                 jl_value_t *old_scope = ct->scope; // Identical to __eh.scope
@@ -707,7 +728,7 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
                 ct->scope = new_scope;
                 if (!jl_setjmp(__eh.eh_ctx, 0)) {
                     ct->eh = &__eh;
-                    eval_body(stmts, s, next_ip, toplevel);
+                    eval_body(stmts, s, eval_phi(stmts, s, ns, next_ip), toplevel);
                     jl_unreachable();
                 }
                 JL_GC_POP();
@@ -715,22 +736,21 @@ static jl_value_t *eval_body(jl_array_t *stmts, interpreter_state *s, size_t ip,
             else {
                 if (!jl_setjmp(__eh.eh_ctx, 0)) {
                     ct->eh = &__eh;
-                    eval_body(stmts, s, next_ip, toplevel);
+                    eval_body(stmts, s, eval_phi(stmts, s, ns, next_ip), toplevel);
                     jl_unreachable();
                 }
             }
 
             if (s->continue_at) { // means we reached a :leave expression
                 jl_eh_restore_state_noexcept(ct, &__eh);
-                ip = s->continue_at;
+                next_ip = s->continue_at;
                 s->continue_at = 0;
-                continue;
             }
             else { // a real exception
                 jl_eh_restore_state(ct, &__eh);
-                ip = catch_ip;
-                assert(jl_enternode_catch_dest(stmt) != 0);
-                continue;
+                if (jl_enternode_catch_dest(stmt) == 0)
+                    jl_rethrow(); // this `enter` only set the scope, which is restored now
+                next_ip = jl_enternode_catch_dest(stmt) - 1;
             }
         }
         else if (jl_is_expr(stmt)) {
