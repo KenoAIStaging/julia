@@ -20,6 +20,7 @@ special_loading
 abioverride
 verifytrim
 unified/core
+unified/decide
 unified/export
 unified/import
 unified/plan
