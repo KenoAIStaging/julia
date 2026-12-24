@@ -5412,6 +5412,7 @@ f(x) = yt(x)
             ((latestworld-if-toplevel)
              (if (null? (cadr lam))
                (emit `(latestworld)))
+             (if tail (emit-return tail '(null)))
              '(null))
 
             ;; other top level expressions
