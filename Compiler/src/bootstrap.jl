@@ -89,7 +89,7 @@ function bootstrap!()
                 State = PassState{typeof(optimizer_lattice(NativeInterpreter())), InliningState{NativeInterpreter}, Opt}
                 pushfirst!(fs,
                     Tuple{typeof(UnifiedIR.copyrow!), UnifiedIR.Rewrite},
-                    Tuple{typeof(import_ircode), IRCode, CodeInfo, Opt},
+                    Tuple{typeof(import_inferred), CodeInfo, Opt},
                     Tuple{typeof(applyplan), Plan, State},
                     Tuple{typeof(dead!), Plan, State},
                     Tuple{typeof(export_ircode), UnifiedIR.IR},

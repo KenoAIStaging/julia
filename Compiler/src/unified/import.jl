@@ -42,11 +42,16 @@ struct Code
     sptypes::Any
     states::Any             # what inference knows of the variables, see `slotstate`, or `nothing`
     world::UInt             # in which the globals of inferred code are looked up: that of its inference, or of the caller
+    marks::Vector{UInt8}    # what else is known of each statement: `MARK_DEAD` and so on; empty: nothing
 end
+const MARK_DEAD = 0x01    # control does not get to this statement
+const MARK_THROWS = 0x02  # ... or not further
+const MARK_COVERED = 0x04 # a `coverage` row comes before it
+const NOMARKS = UInt8[]
 const NOTYPES = Any[]
 const NOSTARTS = Int[]
 const NOCODE = Code(NOTYPES, NOTYPES, UInt32[], NOTYPES, NOINTS, NOSTARTS, false, 0, Symbol[], NOTYPES,
-    nothing, nothing, UInt(0))
+    nothing, nothing, UInt(0), NOMARKS)
 
 # How a node ends
 const END_JUMP = 0x00   # to `succ1`
@@ -303,7 +308,7 @@ function import_codeinfo(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(spt
     types isa Vector{Any} || (types = NOTYPES)
     slottypes isa Vector{Any} && !isempty(types) || (slottypes = NOTYPES)
     ir = importcode(Code(src.code, types, src.ssaflags, NOTYPES, NOINTS, NOSTARTS, false, nslots, src.slotnames,
-        slottypes, sptypes, nothing, Base.tls_world_age()), argtypes)
+        slottypes, sptypes, nothing, Base.tls_world_age(), NOMARKS), argtypes)
     ir.valid_worlds = src.min_world:src.max_world
     ir.edges = src.edges
     ir.debuginfo = src.debuginfo
@@ -313,7 +318,8 @@ end
 function importcode(src::Code, argtypes::Vector{Any})
     n, nslots = length(src.stmts), src.nslots
     n == 0 && throw(ImportError("no code"))
-    length(src.flags) == n && (isempty(src.types) || length(src.types) == n) ||
+    length(src.flags) == n && (isempty(src.types) || length(src.types) == n) &&
+        (isempty(src.marks) || length(src.marks) == n) ||
         throw(ImportError("not one type and one flag for each statement"))
     c = takeimport()
     c.src = src
@@ -345,8 +351,7 @@ function importcode(src::Code, argtypes::Vector{Any})
         walk!(c)
     else # no control flow
         c.node, c.first, c.last = 0, 1, n
-        statements!(c, 1, n)
-        src.stmts[n] isa ReturnNode || row!(c.b, K_UNREACHABLE, 0, Union{}, UInt32(0), nothing, stmtloc(c, n))
+        laststatements!(c, 1, n)
     end
     ir = exactcopy(finish!(c.b))
     ir.sptypes = src.sptypes
@@ -374,6 +379,8 @@ function empty!(ir::IR)
 end
 
 isinferred(c::Import) = !isempty(c.src.types)
+ismarked(c::Import, s::Int, mark::UInt8) = !isempty(c.src.marks) && c.src.marks[s] & mark != 0
+iscovered(c::Import, s::Int) = ismarked(c, s, MARK_COVERED)
 stmttype(c::Import, s::Int) = isinferred(c) ? c.src.types[s] : Any
 function stmtloc(c::Import, s::Int)
     s == 0 && return NOLOC
@@ -480,6 +487,7 @@ function splitafterpops!(c::Import)
             begins[s+1] = 1
             onlyleaving = true
         end
+        iscovered(c, s) && (onlyleaving = false) # the row for that comes before the statement
     end
     return nothing
 end
@@ -524,7 +532,9 @@ function findsuccessors!(c::Import)
         s = laststmt(c, u)
         x = c.src.stmts[s]
         next = u < g.n ? u + 1 : 0
-        if isa(x, ReturnNode)
+        if ismarked(c, s, MARK_DEAD | MARK_THROWS)
+            ending[u] = END_DEAD
+        elseif isa(x, ReturnNode)
             ending[u] = isdefined(x, :val) ? END_RETURN : END_DEAD
         elseif isa(x, GotoNode)
             succ1[u] = nodeat(c, x.label)
@@ -534,6 +544,10 @@ function findsuccessors!(c::Import)
             cond = knowncondition(c, x.cond)
             dest = nodeat(c, x.dest)
             next == 0 && throw(ImportError("control flows off the end of the code"))
+            if c.src.flags[s] & FLAG_NOTHROW != 0
+                # Inference knows more than the type of the condition says, for example that `x` is no `Int`.
+                cond = isdeadnode(c, dest) ? true : isdeadnode(c, next) ? false : cond
+            end
             succ1[u] = cond === false ? dest : next
             if dest != next && cond === nothing # otherwise this only checks the condition
                 ending[u] = END_BRANCH
@@ -545,7 +559,7 @@ function findsuccessors!(c::Import)
             succ1[u] = next
             if isa(x, EnterNode)
                 handler = x.catch_dest == 0 ? 0 : nodeat(c, x.catch_dest)
-                if handler != 0 && isdeleted(c, c.src.stmts[c.nodes.first[handler]])
+                if handler != 0 && (isdeadnode(c, handler) || isdeleted(c, c.src.stmts[c.nodes.first[handler]]))
                     handler = 0 # inference found that nothing throws
                 end
                 if handler != 0 || isdefined(x, :scope)
@@ -577,6 +591,8 @@ function nodeat(c::Import, label::Int)
     return nodeof(c, c.src.starts[label])
 end
 
+"Is it marked that control does not get to node `v`?"
+isdeadnode(c::Import, v::Int) = ismarked(c, Int(c.nodes.first[v]), MARK_DEAD)
 "Has inference deleted this statement, because control does not get there? It does that in code with variables."
 isdeleted(c::Import, @nospecialize(x)) = isa(x, Core.Const) && isinferred(c) && c.src.nslots != 0
 # In such code there need not be an `unreachable` after a statement of type `Union{}`.
@@ -921,6 +937,7 @@ function onlyleaves(c::Import, v::Int)
         elseif !(x === nothing || isa(x, GotoNode))
             return false
         end
+        iscovered(c, s) && return false
     end
     return true
 end
@@ -1014,7 +1031,7 @@ function findlargestexits!(c::Import)
     for k in length(g.order):-1:2
         v = g.order[k]
         s = laststmt(c, Int(v))
-        if !(c.nodes.first[v] == s && isa(c.src.stmts[s], GotoNode))
+        if !(c.nodes.first[v] == s && isa(c.src.stmts[s], GotoNode) && !iscovered(c, s))
             size[v] += Int32(1)
         end
         size[g.idom[v]] += size[v]

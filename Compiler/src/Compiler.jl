@@ -193,6 +193,7 @@ include("optimize.jl")
 
 include("unified/UnifiedIR.jl")
 include("ssair/unified.jl")
+include("ssair/unified_passes/front.jl")
 include("ssair/unified_passes/values.jl")
 include("ssair/unified_passes/dead.jl")
 include("ssair/unified_passes/globals.jl")

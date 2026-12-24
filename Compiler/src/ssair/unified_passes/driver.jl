@@ -66,16 +66,16 @@ end
 const UNIFIED_REFUSED = RefusedCount(0)
 
 """
-    run_unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int)::Union{IRCode,Nothing}
+    run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int)::Union{IRCode,Nothing}
 
-What `convert_to_ircode!` made of an inferred `ci`, after all passes that work on `UnifiedIR`. `stage` is the number of
-the pass in `ALL_PASS_NAMES` after which to stop, from 3 on. The result is `nothing` if the import or an export refuses the
-body. Then `ir` and `ci` are as they were, but for worlds that are fewer and edges that are more than needed. Any other
+The code `ci`, as inference leaves it, after all passes that work on `UnifiedIR`. `stage` is the number of the pass in
+`ALL_PASS_NAMES` after which to stop, from 3 on. The result is `nothing` if the import or an export refuses the body.
+Then `ci` and `opt` are as they were, but for worlds that are fewer and edges that are more than needed. Any other
 exception is a mistake and is not caught, like one in the other passes.
 """
-function run_unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int)
+function run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int)
     try
-        new = unified_passes(ir, ci, opt, stage)
+        new = unified_passes(ci, opt, stage)
         @zone "CC: UIR_EXPORT" ir = export_ircode(new)
         return ir
     catch e
@@ -86,8 +86,14 @@ function run_unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, st
 end
 
 "The same before the export."
-function unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int=length(ALL_PASS_NAMES))
-    @zone "CC: UIR_IMPORT" new = checked(import_ircode(ir, ci, opt))
+function unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int=length(ALL_PASS_NAMES))
+    @zone "CC: UIR_IMPORT" new = checked(import_inferred(ci, opt))
+    return unified_passes(new, opt, stage)
+end
+# From what `convert_to_ircode!` makes of `ci`, to compare with. Goes away with that.
+unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int=length(ALL_PASS_NAMES)) =
+    unified_passes(checked(import_ircode(ir, ci, opt)), opt, stage)
+function unified_passes(new::UnifiedIR.IR, opt::OptimizationState, stage::Int)
     stage <= 3 && return new                    # COMPACT_1
     state = PassState(opt)
     new = inline(new, state)

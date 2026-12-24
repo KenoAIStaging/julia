@@ -48,7 +48,7 @@ function findvariables!(c::Import)
                 assigned!(c, v, slotid(c, x.args[1]::SlotNumber), false)
             elseif isa(x, Expr) && x.head === :gc_preserve_end
                 push!(ends, s)
-            else
+            elseif !(isa(x, GotoIfNot) && isdecided(c, s, x))
                 finduses!(c, v, x)
             end
         end
@@ -132,6 +132,13 @@ function used!(c::Import, v::Int, i::Int)
     vars.lastuse[i] = length(vars.occurrences)
     return nothing
 end
+
+"""
+Did inference find that `x`, statement `s`, always goes the same way and does not throw? Then nobody reads its
+condition. See also `findsuccessors!`.
+"""
+isdecided(c::Import, s::Int, x::GotoIfNot) = c.src.flags[s] & FLAG_NOTHROW != 0 &&
+    (ismarked(c, s + 1, MARK_DEAD) || ismarked(c, x.dest, MARK_DEAD))
 
 "Is an expression more than data: does it use the values that it names?"
 usesvalues(head::Symbol) = !(head === :leave || head === :pop_exception || head === :gc_preserve_end ||
@@ -850,13 +857,13 @@ function visitnode!(c::Import, v::Int)
     k = c.nodes.ending[v]
     if k === END_BRANCH || k === END_ENTER
         statements!(c, lo, hi - 1)
+        iscovered(c, hi) && coverage!(c, hi)
         return nest!(c, v)
-    end
-    statements!(c, lo, hi)
-    if k === END_JUMP
+    elseif k === END_JUMP
+        statements!(c, lo, hi)
         takeedge!(c, v, 1)
-    elseif k === END_DEAD && !isa(c.src.stmts[hi], ReturnNode)
-        row!(c.b, K_UNREACHABLE, 0, Union{}, UInt32(0), nothing, stmtloc(c, hi))
+    else
+        laststatements!(c, lo, hi)
     end
     return nothing
 end
@@ -1129,10 +1136,26 @@ end
 Facts(@nospecialize(type), flag::UInt32=UInt32(0)) = Facts(type, flag, nothing)
 facts(c::Import, s::Int) = Facts(stmttype(c, s), c.src.flags[s], isempty(c.src.infos) ? nothing : c.src.infos[s])
 
+"The statements of a node behind which control does not go on, up to the first that always throws."
+function laststatements!(c::Import, lo::Int, hi::Int)
+    s = lo
+    while s < hi && !ismarked(c, s, MARK_DEAD | MARK_THROWS)
+        s += 1
+    end
+    statements!(c, lo, ismarked(c, s, MARK_DEAD) ? s - 1 : s)
+    if ismarked(c, s, MARK_DEAD | MARK_THROWS) || !isa(c.src.stmts[s], ReturnNode)
+        row!(c.b, K_UNREACHABLE, 0, Union{}, FLAG_NOTHROW, nothing, stmtloc(c, s))
+    end
+    return nothing
+end
+"The row that counts that control gets to statement `s`."
+coverage!(c::Import, s::Int) = row!(c.b, K_COVERAGE, 0, Nothing, UInt32(0), nothing, stmtloc(c, s))
+
 function statements!(c::Import, lo::Int, hi::Int)
     code = c.src.stmts
     for s in lo:hi
         x = code[s]
+        iscovered(c, s) && coverage!(c, s)
         if isa(x, Expr)
             y = x.head === :(=) ? assignment!(c, s, x) : expression!(c, s, x, facts(c, s))
             setvalue!(c, s, y === NOVALUE ? nothingvalue!(c) : y)
@@ -1166,7 +1189,13 @@ function otherstatement!(c::Import, s::Int, @nospecialize(x))
         # Not in a handler, so there is nothing that could set it.
         undefinedvalues!(c, 1, stmtloc(c, s))
         return bindphi!(c, s, K_OUT)
-    elseif isa(x, GotoIfNot) # both targets are the same: this only checks the condition
+    elseif isa(x, GotoIfNot) # both targets are the same, or one of them is never reached: this only checks the condition
+        if ismarked(c, s, MARK_THROWS)
+            args = Any[Core.typeassert, x.cond, Bool]
+            valuerow!(c, s, K_CALL, 0, operands!(c, s, args), facts(c, s))
+            return nothing
+        end
+        isdecided(c, s, x) && return nothing
         cond = operand!(c, s, x.cond)
         isbool(c.b.ir, cond) && return nothing
         X, rs = operation!(c.b, K_IF, 2, 0, c.src.flags[s], stmtloc(c, s))

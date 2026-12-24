@@ -33,22 +33,25 @@ import_ircode(ir::IRCode, ci::CodeInfo, sv::OptimizationState) =
 function import_ircode(ir::IRCode, argtypes::Vector{Any}, types::Vector{Any}, blocklabels::Bool, nslots::Int,
                        slotnames::Vector{Symbol}, slottypes::Vector{Any}, @nospecialize(states), world::UInt)
     @assert isempty(ir.new_nodes) "`compact!` comes first"
-    infos = UnifiedIR.NOTYPES
-    for x in ir.stmts.info
-        x === NoCallInfo() && continue
-        infos = Any[x === NoCallInfo() ? nothing : x for x in ir.stmts.info]
-        break
-    end
+    infos = callinfos(ir.stmts.info)
     starts = Int[first(block.stmts) for block in ir.cfg.blocks]
     push!(starts, length(ir.stmts) + 1)
     new = UnifiedIR.importcode(UnifiedIR.Code(ir.stmts.stmt, types, ir.stmts.flag, infos, ir.stmts.line, starts,
-        blocklabels, nslots, slotnames, slottypes, ir.sptypes, states, world), argtypes)
+        blocklabels, nslots, slotnames, slottypes, ir.sptypes, states, world, UnifiedIR.NOMARKS), argtypes)
     if !isempty(ir.meta)
         new.meta = new.meta === nothing ? copy(ir.meta) : append!(copy(ir.meta), new.meta)
     end
     new.valid_worlds = ir.valid_worlds
     new.debuginfo = ir.debuginfo
     return new
+end
+
+"What `UnifiedIR` keeps: `nothing` in the place of `NoCallInfo()`, and an empty vector if there is nothing else."
+function callinfos(infos::Vector{CallInfo})
+    for x in infos
+        x === NoCallInfo() || return Any[x === NoCallInfo() ? nothing : x for x in infos]
+    end
+    return UnifiedIR.NOTYPES
 end
 
 """

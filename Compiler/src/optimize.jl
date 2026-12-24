@@ -1173,15 +1173,16 @@ function run_passes_ipo_safe(
 
     __stage__ = 0  # used by @pass
     # NOTE: The pass name MUST be unique for `optimize_until::String` to work
-    @pass "CC: CONVERT"   ir = convert_to_ircode!(ci, sv)
-    # `slot2reg` has no counterpart that ends where it does, so whoever stops there gets `slot2reg`
-    if OptimizationParams(sv.inlining.interp).unified && !matchpass(optimize_until, 2, "CC: SLOT2REG")
-        unified = run_unified_passes(ir, ci, sv, stagenumber(optimize_until))
+    # The import has no counterpart that ends where the first two passes do, so whoever stops there gets those.
+    stage = stagenumber(optimize_until)
+    if OptimizationParams(sv.inlining.interp).unified && stage > 2
+        unified = run_unified_passes(ci, sv, stage)
         if unified !== nothing
             ir = unified
             optimize_until === nothing ? (@goto __verify__) : (@goto __done__)
         end
     end
+    @pass "CC: CONVERT"   ir = convert_to_ircode!(ci, sv)
     @pass "CC: SLOT2REG"  ir = slot2reg(ir, ci, sv)
     # TODO: Domsorting can produce an updated domtree - no need to recompute here
     @pass "CC: COMPACT_1" ir = compact!(ir)
