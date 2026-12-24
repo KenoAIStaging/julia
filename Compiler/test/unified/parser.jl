@@ -20,7 +20,8 @@
 # - `#` starts a comment; empty lines and the width of the indentation mean nothing.
 #
 # Literals, types, names of globals without a module, and the values of `flag` and of extra
-# columns are Julia code, evaluated in the module `mod`. `&n` is the object `objects[n]`.
+# columns are Julia code, evaluated in the module `mod`. `&n` is the object `objects[n]`. If a
+# column has a `remap`, `%x` in its values is an operand.
 
 struct TextError <: Exception
     line::Int
@@ -351,7 +352,8 @@ function parse_ir(text::String; mod::Module=@__MODULE__, objects::Vector{Any}=An
             else
                 c = column(ir, Symbol(name))
                 c === nothing && fail("there is no column `$name`")
-                c.values[i] = startswith(x, "%") ? operand(String(x)) : object(x)
+                c.values[i] = startswith(x, r"%\w+$") ? operand(String(x)) :
+                    object(c.remap === nothing ? x : replace(x, r"%\w+" => v -> "rowval($(row(values, v[2:end])))"))
             end
         end
         if isoperation(k)

@@ -8,14 +8,17 @@
 #######################
 
 """
-    copybody(ir; order, drop, swap) -> IR
+    copybody([f,] ir; order, drop, swap, self) -> IR
 
 Copy each row through a `Builder`. `order(rows)` says in which order the rows of an unordered
 region stand, each with what belongs to it; `drop(i)` whether row `i` and what is in it is left out,
 in which case its uses become a literal; `swap(i)` whether the regions of row `i` change places.
+`self`: put a parameter for the function before the others. `f(b, i, operands)` may append rows in
+place of row `i`, which is no operation, and return its new value, or `nothing`: then it is copied.
 By default the copy is equal to `ir`.
 """
-function copybody(ir::IR; order=identity, drop=i -> false, swap=i -> false)
+copybody(ir::IR; kw...) = copybody((b, i, xs) -> nothing, ir; kw...)
+function copybody(f, ir::IR; order=identity, drop=i -> false, swap=i -> false, self::Bool=false)
     old = ir.body
     new = Builder(emptycopy(ir); unordered=isunordered(old, 1))
     literal!(new, :unused) # so that literals get other numbers
@@ -33,6 +36,9 @@ function copybody(ir::IR; order=identity, drop=i -> false, swap=i -> false)
     end
     function rest!(i::Int, j::Int) # what a row has besides kind, type, flags, info and location
         foreach(x -> operand!(new, moverow(x)), operands(old, i))
+        columns!(i, j)
+    end
+    function columns!(i::Int, j::Int)
         for (c, d) in zip(ir.columns, new.ir.columns)
             d.values[j] = c.remap === nothing ? c.values[i] : c.remap(c.values[i], moverow)
         end
@@ -70,11 +76,16 @@ function copybody(ir::IR; order=identity, drop=i -> false, swap=i -> false)
                 close!(new)
             end
         else
+            n = nrows(new.ir.body)
+            x = isbinder(k) || isterminator(k) ? nothing : f(new, i, Operand[moverow(x) for x in operands(old, i)])
+            foreach(j -> columns!(i, j), n+1:nrows(new.ir.body))
+            x === nothing || return is!(i, x)
             j = row!(new, k, a, rowtype(ir, i), rowflag(ir, i), rowinfo(ir, i), location(old, i))
             rest!(i, j)
             is!(i, rowval(j))
         end
     end
+    self && emit!(new, K_PARAM)
     region!(1)
     return finish!(new)
 end
