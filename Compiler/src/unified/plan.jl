@@ -1206,7 +1206,8 @@ end
 ###########
 
 """
-    splicebody!(w, callee::IR, args::Vector{Operand}; type=Any, target=0, loc=w.b.loc, sparams, context=nothing)::Operand
+    splicebody!(w, callee::IR, args::Vector{Operand}; type=Any, target=0, loc=w.b.loc, sparams, context=nothing,
+                action, replace=nothing)::Operand
 
 The rows of `callee`, whose body has no unordered region, at the end of the new body. `args` are the values of its
 parameters, one for each. The result is what it returns, or `NOVALUE` if it never does, and then the open region has ended.
@@ -1218,15 +1219,19 @@ parameters, one for each. The result is what it returns, or `NOVALUE` if it neve
 - `sparams`: the values of its static parameters, for operands that name one
 - `context`: a function `(x::Rewrite, i)` that is called, like a callback, for each row whose meaning depends on the
   call (`iscontextual`). Within it, `x` is the walk over the callee. `nothing`: they are copied.
+- `action`: that of a `Plan` for `callee` which adds nothing and forwards nothing; empty if all is copied. `replace` is
+  called like `context` for each row that it marks with `CALLBACK`.
 """
 function splicebody!(w::Rewrite, callee::IR, args::Vector{Operand}; @nospecialize(type=Any), target::Int=0,
-                     loc::NTuple{3,Int32}=w.b.loc, sparams::Vector{Operand}=NOOPERANDS, @nospecialize(context=nothing))
+                     loc::NTuple{3,Int32}=w.b.loc, sparams::Vector{Operand}=NOOPERANDS, @nospecialize(context=nothing),
+                     action::Vector{UInt8}=NOACTIONS, @nospecialize(replace=nothing))
     b = w.b
     cb = callee.body
     np = length(params(cb, 1))
     @assert !cb.unordered && !isunordered(b) "not in an unordered region"
     @assert length(args) == np "one value for each parameter"
     x = calleewalk!(w, callee)
+    x.plan.action = action
     x.offset = appendliterals!(b, cb)
     x.sparams = sparams
     x.context = context
@@ -1234,16 +1239,16 @@ function splicebody!(w::Rewrite, callee::IR, args::Vector{Operand}; @nospecializ
     for i in 1:np
         x.map[i] = args[i]
     end
-    n = countreturns(cb)
+    n = countreturns(cb, action)
     around = b.loc
     block = 0
-    if target == 0 && n > 0 && !(n == 1 && kind(cb, nrows(cb)) === K_RETURN)
+    if target == 0 && n > 0 && !(n == 1 && kind(cb, nrows(cb)) === K_RETURN && !isdropped(x.plan, nrows(cb)))
         block, rs = operation!(b, K_BLOCK, 1, 0, FLAGS_VALUE)
         open!(b, first(rs))
         target = block
     end
     x.target = target
-    walk!(x, nothing, np + 1)
+    walk!(x, replace, np + 1)
     b.loc = around
     if block != 0
         close!(b)
@@ -1251,10 +1256,10 @@ function splicebody!(w::Rewrite, callee::IR, args::Vector{Operand}; @nospecializ
     end
     return n == 0 ? NOVALUE : target == 0 ? x.returned : UNDEF
 end
-function countreturns(b::Body)
+function countreturns(b::Body, action::Vector{UInt8})
     n = 0
     for i in 1:nrows(b)
-        b.stmts[i].kind === K_RETURN && activation(b, i) == 1 && (n += 1)
+        b.stmts[i].kind === K_RETURN && activation(b, i) == 1 && (isempty(action) || action[i] !== DROP) && (n += 1)
     end
     return n
 end
@@ -1271,6 +1276,7 @@ function calleewalk!(w::Rewrite, callee::IR)
     x.old = callee
     x.plan = p
     x.returned = NOVALUE
+    x.exits = NOINTS
     if length(x.map) < nrows(b)
         x.map = novalues(nrows(b))
     else

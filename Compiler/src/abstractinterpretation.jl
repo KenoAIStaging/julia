@@ -1400,6 +1400,10 @@ function semi_concrete_eval_call(interp::AbstractInterpreter,
     proof = inference_proof(call_result)
     inferred = inf_result.src
     src_inlining_policy(interp, mi, inferred, NoCallInfo(), IR_FLAG_NULL) || return nothing # hack to work-around test failures caused by #58183 until both it and #48913 are fixed
+    if OptimizationParams(interp).unified
+        evaluation = evaluatebody(interp, edge, mi, arginfo.argtypes, inferred, proof_worlds(proof), sv)
+        evaluation === nothing || return evaluated_call_result(result, edge, proof, evaluation)
+    end
     irsv = IRInterpretationState(interp, edge, mi, arginfo.argtypes, inferred,
                                  proof_worlds(proof))
     irsv === nothing && return nothing

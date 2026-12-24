@@ -10,6 +10,7 @@ A callee to be inlined. An `InliningCase` has this in the place of an `InliningT
 - `ir`: its body. The location `(line, 0, 0)` of a row is the number of the statement in `debuginfo`. Others may use
   it at the same time, so nothing in it is changed.
 - `nargs`, `isva`: of the method, the function included. `ir` has `nargs` parameters.
+- `action`: empty, or what to do with each row where constant evaluation has found out more, see `planactions`
 """
 struct InlineCallee
     mi::MethodInstance
@@ -17,7 +18,10 @@ struct InlineCallee
     nargs::Int
     isva::Bool
     debuginfo::DebugInfo
+    action::Vector{UInt8}
 end
+InlineCallee(mi::MethodInstance, ir::UnifiedIR.IR, nargs::Int, isva::Bool, debuginfo::DebugInfo) =
+    InlineCallee(mi, ir, nargs, isva, debuginfo, UnifiedIR.NOACTIONS)
 
 """
     inlinecallee(mi::MethodInstance, src)::InlineCallee
@@ -52,6 +56,11 @@ function inlinecallee(mi::MethodInstance, ir::IRCode)
 end
 inlinecallee(mi::MethodInstance, ir::IRCode, spec_info::SpecInfo, debuginfo::DebugInfo) =
     InlineCallee(mi, importnumbered(ir), spec_info.nargs, spec_info.isva, debuginfo)
+
+function inlinecallee(mi::MethodInstance, x::EvaluatedBody)
+    (; nargs, isva) = x.decoded.spec_info
+    return InlineCallee(mi, x.ir, nargs, isva, x.ir.debuginfo::DebugInfo, planactions(x))
+end
 
 # The locations of `ir` belong to its own `debuginfo`. Without them, each row gets the number of its statement.
 function importnumbered(ir::IRCode)
@@ -188,7 +197,7 @@ function inlinebody!(w::Rewrite, d::Int, callee::InlineCallee, args::Vector{Oper
     end
     b.loc = around
     return splicebody!(w, callee.ir, args; type=rowtype(w.plan, d), target, loc,
-        context=CalleeContext(mi, spvals, boundscheck, 𝕃))
+        context=CalleeContext(mi, spvals, boundscheck, 𝕃), callee.action, replace=constantrow!)
 end
 
 function hascoverage(b::Body)

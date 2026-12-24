@@ -1551,8 +1551,10 @@ function semiconcrete_result_item(result::SemiConcreteResult,
     src_inlining_policy(state.interp, mi, result.ir, info, flag) ||
         return compileable_specialization(code, result.effects, et, info, state)
 
-    preserve_local_sources = OptimizationParams(state.interp).preserve_local_sources
-    ir, _, debuginfo = retrieve_ir_for_inlining(mi, result.ir, preserve_local_sources)
+    body = result.ir
+    state.unified && isa(body, AbstractEvaluatedBody) && return inlinecallee(mi, body)
+    preserve_local_sources = isa(body, IRCode) && OptimizationParams(state.interp).preserve_local_sources
+    ir, _, debuginfo = retrieve_ir_for_inlining(mi, semiconcrete_ircode(result), preserve_local_sources)
     state.unified && return inlinecallee(mi, ir, result.spec_info, debuginfo)
     return InliningTodo(mi, ir, result.spec_info, debuginfo, result.effects)
 end

@@ -44,13 +44,16 @@ struct ConcreteResult <: InferredCallResult
     end
 end
 
+# `EvaluatedBody` in ssair/unified_passes/evaluate.jl
+abstract type AbstractEvaluatedBody end
+
 struct SemiConcreteResult <: InferredCallResult
     edge::CodeInstance
-    ir::IRCode
+    ir::Union{IRCode,AbstractEvaluatedBody} # see `semiconcrete_ircode`
     effects::Effects
     spec_info::SpecInfo
     proof::Union{Nothing,InferenceProof}
-    SemiConcreteResult(edge::CodeInstance, ir::IRCode, effects::Effects, spec_info::SpecInfo;
+    SemiConcreteResult(edge::CodeInstance, ir::Union{IRCode,AbstractEvaluatedBody}, effects::Effects, spec_info::SpecInfo;
                        proof::Union{Nothing,InferenceProof}=nothing) =
         new(edge, ir, effects, spec_info, proof)
 end

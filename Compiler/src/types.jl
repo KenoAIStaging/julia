@@ -263,9 +263,11 @@ struct InferenceCache
     results::Vector{InferenceCacheEntry}
     # Index from MethodInstance to indices in `results` where linfo === mi
     index::IdDict{MethodInstance, Vector{Int}}
+    # Optimized code that constant evaluation has read, as `DecodedBody`s (only with `OptimizationParams.unified`)
+    decoded::IdDict{CodeInstance, Any}
 end
 
-InferenceCache() = InferenceCache(Vector{InferenceCacheEntry}(), IdDict{MethodInstance, Vector{Int}}())
+InferenceCache() = InferenceCache(Vector{InferenceCacheEntry}(), IdDict{MethodInstance, Vector{Int}}(), IdDict{CodeInstance, Any}())
 
 function Base.push!(cache::InferenceCache, entry::InferenceCacheEntry)
     if entry isa InferenceResult

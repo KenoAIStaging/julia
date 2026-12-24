@@ -160,7 +160,7 @@ function src_inlining_policy(::AbstractInterpreter,
     if isa(src, MaybeCompressed)
         src_inlineable = is_stmt_inline(stmt_flag) || is_inlineable(src)
         return src_inlineable
-    elseif isa(src, IRCode)
+    elseif isa(src, Union{IRCode,AbstractEvaluatedBody})
         return true
     end
     @assert !isa(src, CodeInstance) # handled by caller
