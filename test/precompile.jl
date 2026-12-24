@@ -4642,6 +4642,47 @@ precompile_test_harness("Preferences hash collision (issue #59344), part 2") do 
     end
 end
 
+# A run can start as soon as the one before it ends. The call that started the earlier one, here
+# reading the keys of a terminal, still notices the end.
+if !Sys.iswindows() # child-on-fake-pty tests are skipped on Windows (see misc.jl)
+    @testset "precompilation run that starts when another one ends" begin
+        isdefined(Main, :FakePTYs) || @eval Main include("testhelpers/FakePTYs.jl")
+        mkdepottempdir() do depot
+            project_path = write_precompile_env(depot, [
+                ("FirstPkg", "c1900000-0000-0000-0000-000000000001", String[]),
+                ("LatePkg", "c1900000-0000-0000-0000-000000000002", String[])])
+            script = """
+                (; BG, precompilepkgs) = Base.Precompilation
+                load(name) = precompilepkgs([Base.identify_package(name)]; _from_loading=true, ignore_loaded=false)
+                channel = BG.work_channel
+                late = @async begin
+                    while BG.work_channel === channel || isopen(BG.work_channel)
+                        yield()
+                    end
+                    load("LatePkg")
+                end
+                try load("FirstPkg") catch end
+                wait(late; throw=false)
+                exit()
+                """
+            cmd = addenv(`$(Base.julia_cmd()) --startup-file=no -i --project=$project_path -e $script`,
+                         "JULIA_DEPOT_PATH" => depot, "TERM" => "dumb")
+            pts, ptm = Main.FakePTYs.open_fake_pty()
+            p = run(cmd, pts, pts, pts; wait=false)
+            Base.close_stdio(pts)
+            timeout = Timer(_ -> kill(p, Base.SIGKILL), 300)
+            try
+                read(ptm)
+            catch # EIO once the child has closed its end of the pty
+            end
+            wait(p)
+            close(timeout)
+            close(ptm)
+            @test success(p)
+        end
+    end
+end
+
 # Workspace sub-environment precompilation should not precompile packages from other sub-environments
 @testset "workspace sub-environment precompilation scoping" begin
     mkdepottempdir() do depot

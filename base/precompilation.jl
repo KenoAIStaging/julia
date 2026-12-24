@@ -1696,6 +1696,8 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
 
     @lock BG begin
         completed_at = BG.completed_at
+        # The run to monitor. It is over when `BG.task` is no longer this task. `BG.completed_at`
+        # doesn't tell, since the next run can start, and reset it, before anyone here looks at it.
         task = BG.task
     end
 
@@ -1763,12 +1765,12 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
                 end
                 try
                     while true
-                        completed = @lock BG (BG.completed_at !== nothing)
+                        completed = @lock BG (BG.task !== task)
                         if completed || exit_requested[] || cancel_requested[] || interrupt_requested[]
                             break
                         end
                         Base.wait_readnb(stdin, 1)
-                        completed = @lock BG (BG.completed_at !== nothing)
+                        completed = @lock BG (BG.task !== task)
                         if completed || exit_requested[] || cancel_requested[] || interrupt_requested[]
                             break
                         end
@@ -1881,7 +1883,7 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
                 # and drain_work_channel! hasn't processed it).
                 # Also check completed_pkgids in case the package was added and
                 # removed before we started watching.
-                while get(BG.pending_pkgids, wait_for_pkg, 0) == 0 && wait_for_pkg ∉ BG.completed_pkgids && BG.completed_at === nothing
+                while get(BG.pending_pkgids, wait_for_pkg, 0) == 0 && wait_for_pkg ∉ BG.completed_pkgids && BG.task === task
                     wait(BG.pkg_done)
                 end
                 # Now wait for it to finish
@@ -1905,7 +1907,7 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
         # Wait for task completion or user action
         @lock BG.task_done begin
             while !exit_requested[] && !cancel_requested[] && !interrupt_requested[]
-                BG.completed_at !== nothing && break
+                BG.task !== task && break
                 wait(BG.task_done)
             end
         end
