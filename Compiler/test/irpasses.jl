@@ -928,6 +928,34 @@ let # Test that CFG simplify doesn't mess up when chaining past return blocks
     @test isa(ret_2, Compiler.ReturnNode) && ret_2.val == 2
 end
 
+# Test that `cfg_simplify!` keeps the edges of a φ-node apart if one of them comes through several
+# empty blocks. Block 3 leads to the φ-node directly, and also through both empty blocks, so one of
+# these has to stay.
+for (first_empty, second_empty) in ((6, 7), (7, 6))
+    code = Any[
+        # Block 1
+        GotoIfNot(Argument(2), 7),
+        # Block 2
+        GotoIfNot(Argument(3), 6),
+        # Block 3
+        GotoIfNot(Argument(4), first_empty),
+        # Block 4
+        PhiNode(Int32[3, second_empty], Any[1, 2]),
+        ReturnNode(SSAValue(4)),
+        # Blocks 5 and 6 (empty)
+        nothing,
+        nothing,
+    ]
+    code[first_empty] = GotoNode(second_empty)
+    code[second_empty] = GotoNode(4)
+    ir = make_ircode(code; slottypes=Any[Tuple{}, Bool, Bool, Bool])
+    ir = Compiler.cfg_simplify!(ir)
+    Compiler.verify_ir(ir)
+    f = Core.OpaqueClosure(ir)
+    @test f(true, true, true) === 1
+    @test f(true, true, false) === 2
+end
+
 let # Test that CFG simplify doesn't try to merge every block in a loop into
     # its predecessor
     code = Any[

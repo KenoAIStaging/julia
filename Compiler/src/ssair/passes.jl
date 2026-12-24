@@ -2399,6 +2399,24 @@ function ascend_eliminated_preds(bbs::Vector{BasicBlock}, pred::Int)
     return pred
 end
 
+# The blocks that take the place of `preds` once `dropped_bbs` are gone. They went through
+# `ascend_eliminated_preds`, like the edges of the φ-nodes that they are compared with.
+function remaining_preds(bbs::Vector{BasicBlock}, dropped_bbs::Vector{Int}, preds::Vector{Int})
+    remaining = BitSet()
+    visited = BitSet() # the blocks can form a loop
+    worklist = copy(preds)
+    while !isempty(worklist)
+        pred = ascend_eliminated_preds(bbs, pop!(worklist))
+        if isempty(searchsorted(dropped_bbs, pred))
+            push!(remaining, pred)
+        elseif pred ∉ visited
+            push!(visited, pred)
+            append!(worklist, bbs[pred].preds)
+        end
+    end
+    return remaining
+end
+
 # Compute (renamed) successors and predecessors given (renamed) block
 function compute_succs(merged_succ::Vector{Int}, bbs::Vector{BasicBlock}, result_bbs::Vector{Int}, bb_rename_succ::Vector{Int}, i::Int)
     orig_bb = follow_map(merged_succ, result_bbs[i])
@@ -2479,20 +2497,32 @@ function cfg_simplify!(ir::IRCode)
                 #   #3 - ϕ(#2 => true, #1 => false)
                 #
                 # where we rely on the empty basic block to disambiguate the ϕ-node's value
-
+                #
+                # If blocks before or after this one are dropped as well, this is about the
+                # predecessors and the successor that remain.
+                dest = succ
+                for _ in dropped_bbs # no more steps than this, in case they form a loop
+                    isempty(searchsorted(dropped_bbs, dest)) && break
+                    dest = bbs[dest].succs[1]
+                end
                 found_interference = false
-                preds = Int[ascend_eliminated_preds(bbs, pred) for pred in bb.preds]
-                for idx in bbs[succ].stmts
+                preds = nothing
+                for idx in bbs[dest].stmts
                     stmt = ir[SSAValue(idx)][:stmt]
                     stmt === nothing && continue
                     isa(stmt, PhiNode) || break
+                    if preds === nothing
+                        preds = remaining_preds(bbs, dropped_bbs, bb.preds)
+                    end
                     for edge in stmt.edges
+                        # This does not find edges from other dropped blocks, but they can't interfere.
+                        # Some predecessor would have to lead here through dropped blocks on both
+                        # ways out of a branch. `legalize_bb_drop_pred!` only drops the fall-through
+                        # block if the branch goes to its successor, so both ways are the same edge.
                         edge = ascend_eliminated_preds(bbs, Int(edge))
-                        for pred in preds
-                            if pred == edge
-                                found_interference = true
-                                @goto done
-                            end
+                        if edge in preds
+                            found_interference = true
+                            @goto done
                         end
                     end
                 end
