@@ -836,6 +836,39 @@ let ir = Base.code_ircode((Int,Int); optimize_until="CC: INLINING") do a, b
     @test call2.args[2] === SSAValue(invoke_idx+1)
 end
 
+# The order of inserted nodes, also after a call that throws, if the block after it is dead or there is none
+let call(x) = Expr(:call, throw, x)
+    code = Any[
+        # block 1
+        #= %1: =# GotoIfNot(Argument(2), 4)
+        # block 2
+        #= %2: =# call(:stmt2)
+        # block 3 (dead)
+        #= %3: =# GotoNode(3)
+        # block 4
+        #= %4: =# call(:stmt4)
+        #= %5: =# call(:stmt5)
+    ]
+    ir = make_ircode(code; ssavaluetypes=Any[Any, Union{}, Any, Any, Union{}], slottypes=Any[Any,Bool], verify=false)
+    Compiler.kill_edge!(ir, 2, 3)
+    insert(target, x, pos, attach_after) = insert_node!(target, SSAValue(pos), NewInstruction(call(x), Union{}), attach_after)
+    insert(ir, 1, 5, false)
+    compact = Compiler.IncrementalCompact(ir, #=allow_cfg_transforms=#true)
+    foreach(x -> insert(compact, x, 2, true), 2:5)
+    insert(compact, 6, 2, false)
+    insert(compact, 7, 4, true)
+    insert(compact, 8, 5, true)
+    insert(compact, 9, 5, false)
+    block2 = map(call, [6, :stmt2, 2, 3, 4, 5])
+    block4 = map(call, [:stmt4, 7, 1, 9, :stmt5, 8])
+    peeked = Any[]
+    foreach(stmt -> push!(peeked, stmt), Compiler.CompactPeekIterator(compact, 2, 5))
+    @test peeked == Any[block2; GotoNode(3); block4[1:5]]
+    foreach(identity, compact)
+    ir = Compiler.finish(compact)
+    @test [ir.stmts.stmt[bb.stmts] for bb in ir.cfg.blocks[2:end]] == [block2, block4]
+end
+
 # Issue #50379 - insert_node!(::IncrementalCompact, ...) at end of basic block
 let code = Any[
         # block 1
