@@ -1607,7 +1607,8 @@ function _include_from_serialized(pkg::PkgId, path::String, ocachepath::Union{No
                     path, depmods, #=completeinfo=#false, pkg.name)
             end
         finally
-            lock(require_lock)
+            # our callers release the lock, so we need it even if this task is cancelled
+            lock(require_lock; cancel=nothing)
         end
         if isa(sv, Exception)
             lockfile isa Filesystem.File && release_cachefile_lock(lockfile)
@@ -1741,7 +1742,7 @@ function register_restored_modules(sv::SimpleVector, pkg::PkgId, path::String; i
                 run_module_init(mod, i, init_reports)
             end
         finally
-            lock(require_lock)
+            lock(require_lock; cancel=nothing)
         end
     end
     return restored
@@ -1785,7 +1786,7 @@ function run_package_callbacks(modkey::PkgId)
         errs = current_exceptions()
         @error "Error during package callback" exception=errs
     finally
-        lock(require_lock)
+        lock(require_lock; cancel=nothing)
     end
     nothing
 end
@@ -3515,7 +3516,7 @@ function __require_prelocked(pkg::PkgId, env)
                         @logmsg verbosity "Precompiling $(pkg_log_name(pkg))$(list_reasons(reasons))"
                         return compilecache(pkg, spec; loadable_exts)
                     finally
-                        lock(require_lock)
+                        lock(require_lock; cancel=nothing)
                     end
                 end
             end
@@ -3563,7 +3564,7 @@ function __require_prelocked(pkg::PkgId, env)
         loaded = maybe_root_module(pkg)
     finally
         Core.set_edition(__toplevel__, old_toplevel_edition)
-        lock(require_lock)
+        lock(require_lock; cancel=nothing)
         if uuid !== old_uuid
             ccall(:jl_set_module_uuid, Cvoid, (Any, NTuple{2, UInt64}), __toplevel__, old_uuid)
         end
