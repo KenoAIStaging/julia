@@ -1095,6 +1095,13 @@ function recompute_newinst_flag(newinst::NewInstruction, src::Union{IRCode,Incre
     return recompute_effects_flags(fallback_lattice, newinst.stmt, newinst.type, src)
 end
 
+# Whether compaction has left the place where a pending node was to be inserted. Until the statement at
+# `compact.idx` is placed, nodes can still go to `2idx-1` and `2idx`, unless a block ended in between.
+function is_place_passed(compact::IncrementalCompact, old::OldSSAValue)
+    info = compact.pending_nodes.info[old.id - length(compact.ir.stmts) - length(compact.ir.new_nodes)]
+    return insertion_point(info) < 2compact.idx - 1 || block_for_inst(compact.ir.cfg, info.pos) < compact.active_bb
+end
+
 function insert_node!(compact::IncrementalCompact, @nospecialize(before), newinst::NewInstruction, attach_after::Bool=false)
     newflag = recompute_newinst_flag(newinst, compact)
     if isa(before, SSAValue)
@@ -1116,7 +1123,11 @@ function insert_node!(compact::IncrementalCompact, @nospecialize(before), newins
         end
     elseif isa(before, OldSSAValue)
         pos = before.id
-        if pos < compact.idx
+        # If compaction has left the place of a pending node, insert next to the placed statement. The entry
+        # of a pending node in `ssa_rename` is the node itself until it is placed, and stays so if its dead
+        # block is skipped.
+        if pos < compact.idx || (is_pending(compact, before) && compact.ssa_rename[pos] !== before &&
+                                 is_place_passed(compact, before))
             renamed = compact.ssa_rename[pos]::AnySSAValue
             count_added_node!(compact, newinst.stmt)
             newline = something(newinst.line, compact.result[renamed.id][:line])

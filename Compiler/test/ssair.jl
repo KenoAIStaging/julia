@@ -869,6 +869,19 @@ let call(x) = Expr(:call, throw, x)
     @test [ir.stmts.stmt[bb.stmts] for bb in ir.cfg.blocks[2:end]] == [block2, block4]
 end
 
+# Insert a node after a pending node that is already placed, dropped with a dead block, or renamed to a constant
+for (cond, at, typ, printed) in ((true, 3, Nothing, [2, 3, 1]), (false, 3, Nothing, []), (true, 4, Core.Const(nothing), [2, 3, 1]))
+    call(x) = Expr(:call, print, x)
+    ir = make_ircode(Any[GotoIfNot(cond, 3), call(1), ReturnNode(nothing)])
+    compact = Compiler.IncrementalCompact(ir, #=allow_cfg_transforms=#true)
+    pending = insert_node!(compact, SSAValue(2), NewInstruction(call(2), typ)) # %4
+    for ((old, _), _) in compact
+        old == at && insert_node!(compact, pending, NewInstruction(call(3), Nothing), #=attach_after=#true)
+    end
+    ir = Compiler.compact!(Compiler.finish(compact))
+    @test filter(iscall((ir, print)), ir.stmts.stmt) == map(call, printed)
+end
+
 # Issue #50379 - insert_node!(::IncrementalCompact, ...) at end of basic block
 let code = Any[
         # block 1
