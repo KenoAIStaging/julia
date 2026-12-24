@@ -103,11 +103,11 @@ end
     n = @atomic Compiler.UNIFIED_REFUSED.n
     # A jump into a handler, which no lowering makes. `switch.jl` has the same from the start of the optimizer on.
     code() = Any[Core.EnterNode(4), nothing, Core.GotoNode(4), Core.ReturnNode(Core.Argument(2))]
-    ir = Compiler.convert_to_ircode!(opt.src, opt)
-    resize!(ir.stmts, 4)
-    ir = Compiler.IRCode(Compiler.InstructionStream(code(), Any[Any for _ in 1:4], Compiler.CallInfo[Compiler.NoCallInfo() for _ in 1:4], zeros(Int32, 12), zeros(UInt32, 4)),
-        Compiler.compute_basic_blocks(code()), ir.debuginfo, ir.argtypes, ir.meta, ir.sptypes, ir.valid_worlds)
-    @test Compiler.run_unified_passes(ir, opt.src, opt, 9) === nothing
+    opt.src.code, opt.src.ssavaluetypes, opt.src.ssaflags = code(), Any[Any for _ in 1:4], zeros(UInt32, 4)
+    opt = Compiler.OptimizationState(opt.linfo, opt.src, NativeInterpreter())
+    before = copy(opt.src.code)
+    @test Compiler.run_unified_passes(opt.src, opt, 9) === nothing
+    @test opt.src.code == before
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1
 end
 
