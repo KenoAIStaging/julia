@@ -236,7 +236,7 @@ Base.@kwdef mutable struct PrecompileSession
     configs::Vector{Config}
     io::IOContext
     logio::IOContext
-    logcalls::Union{Nothing, CoreLogging.LogLevel}
+    logcalls::CoreLogging.LogLevel # always set: loading can merge a request into any session
     fancyprint::Bool
     brief::Bool # only the header, reasons, failures and summary, without a line per package
     hascolor::Bool
@@ -3461,19 +3461,14 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
     # and a CI log shows unexpected precompilation without per-package noise. Progress
     # animation in the background can garble other output (#59599). `-q` silences it all.
     logio = io
-    logcalls = nothing
+    logcalls = !isinteractive() && Base.JLOptions().quiet != 0 ? CoreLogging.Debug : CoreLogging.Info
     brief = false
-    if _from_loading
-        if isinteractive()
-            logcalls = CoreLogging.Info
-        elseif Base.JLOptions().quiet != 0
+    if _from_loading && !isinteractive()
+        fancyprint′ = false
+        if Base.JLOptions().quiet != 0
             logio = IOContext{IO}(devnull)
-            fancyprint′ = false
-            logcalls = CoreLogging.Debug
         else
-            fancyprint′ = false
             brief = true
-            logcalls = CoreLogging.Info
         end
     end
     fancyprint = fancyprint′

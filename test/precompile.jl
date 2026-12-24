@@ -4147,6 +4147,38 @@ end
     end
 end
 
+# A package with `__precompile__(false)` can be loaded during a run that the user started. This is
+# logged as without a run, so not with `-q`.
+@testset "loading a package that disables precompilation during a run" for flags in (``, `-q`)
+    mkdepottempdir() do depot
+        started = joinpath(depot, "started")
+        signal = joinpath(depot, "signal")
+        project_path = write_precompile_env(depot, [
+            ("BlockingPkg", "c2200000-0000-0000-0000-000000000001", String[]),
+            ("NoPrecompilePkg", "c2200000-0000-0000-0000-000000000002", String[]),
+        ])
+        write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+        write(joinpath(depot, "dev", "NoPrecompilePkg", "src", "NoPrecompilePkg.jl"), "__precompile__(false)\nmodule NoPrecompilePkg end")
+        script = """
+            run = @async Base.Precompilation.precompilepkgs(["BlockingPkg"]; io=IOBuffer(), fancyprint=false)
+            while !isfile($(repr(started))); sleep(0.05); end
+            Timer(_ -> touch($(repr(signal))), 60) # ends the run if loading waits for it
+            using NoPrecompilePkg
+            @assert !istaskdone(run)
+            touch($(repr(signal)))
+            wait(run)
+            """
+        julia = `$(filter(!=("-q"), collect(Base.julia_cmd())))`
+        cmd = addenv(`$julia $flags --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
+        io = IOBuffer()
+        passed = success(pipeline(cmd; stderr=io))
+        output = String(take!(io))
+        passed &= occursin("Info: Disabled precompiling NoPrecompilePkg", output) == isempty(flags)
+        @test passed
+        passed || println(output)
+    end
+end
+
 # A package whose cache file lock is held elsewhere waits for it, and says who holds it
 @testset "precompilepkgs waits for a held cache file lock" begin
     mkdepottempdir() do depot
