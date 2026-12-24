@@ -339,6 +339,20 @@ function convert_local_function_decl(ctx, ex)
     sp_syms = mapsyntax(sp->newleaf(sp, :symbol,
                                     get_binding(ctx, syntax_id(sp)).name),
                         capt_sp)
+    for sp in capt_sp
+        # The typevar of a static parameter of a global method in a loop is created
+        # in the loop, but this closure's type and methods are defined in front of
+        # it (`toplevel_stmts`).  The `:method` case in `_convert_closures` has
+        # removed that typevar from `sp_typevars`, so create another one here.  The
+        # bounds can use variables of the loop, so leave them out; a method of the
+        # closure can then be less specific than outside of a loop.
+        get!(ctx.sp_typevars, syntax_id(sp)) do
+            tv = ssavar(ctx, sp)
+            push!(ctx.toplevel_stmts, @ast ctx sp [:(=) tv [:call
+                "TypeVar"::core get_binding(ctx, sp).name::symbol]])
+            syntax_id(tv)
+        end
+    end
     field_is_nospec = Bool[
         !boxed && get_binding(ctx, id).is_nospecialize &&
             !is_self_captured(ctx, binding_ex(ctx, id))
@@ -520,10 +534,17 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
         mtable = head(ex[1]) === :bindingid &&
             haskey(ctx.closure_bindings, closure_key(ctx, ex[1])) ?
             @ast(ctx, ex[1], (::nothing)) : _convert_closures(ctx, ex[1])
+        sig = _convert_closures(ctx, ex[2])
+        if isnothing(cr) && !ctx.toplevel
+            # A global method in a loop stays there with its typevars, but the
+            # methods of the closures in its body are lifted out of the loop
+            # (see `map_cl_convert`), so they can't use these typevars.
+            foreach(sp->delete!(ctx.sp_typevars, syntax_id(sp)), sps)
+        end
         @ast ctx ex [:method
             mtable
             [:call "svec"::core
-                _convert_closures(ctx, ex[2])
+                sig
                 [:call "svec"::core tvs...]
                 (::sourcelocation)]
             closure_convert_lambda(ctx, ex[3], sps)
