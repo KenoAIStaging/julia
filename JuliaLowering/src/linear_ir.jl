@@ -1308,8 +1308,10 @@ function compile_lambda(outer_ctx, ex)
         outer_ctx, k === :toplevel_lambda, lbs)
     if numchildren(ex) == 5
         tmp = ssavar(ctx, ex[5], "rett")
-        ctx.rettype_ssa[] = tmp
         compile(ctx, @ast(ctx, ex[5], [:(=) tmp ex[5]]), false, false)
+        # Set after compiling `ex[5]`: a `return` in it (which `try ... finally` also
+        # generates) can't convert to the type that it is about to compute
+        ctx.rettype_ssa[] = tmp
     end
     for arg in children(lambda_args)
         head(arg) == :placeholder && continue

@@ -1065,6 +1065,33 @@ end
     @test test_mod.f_kw_rett2(T=Float64) isa Vector{Vector{Float64}}
     @test test_mod.f_kw_rett2(T=Float64) == [Float64[1.0,2.0],Float64[3.0,4.0]]
 
+    # Control flow in the return type
+    @testset "$run: $rett" for (rett, args_results) in [
+            "try; Int; finally; push!(log, 1); end"           => (2.0 => 2,)
+            "@lock lk Int"                                    => (2.0 => 2,)
+            "try; error(); catch; Int; finally; sin(1); end"  => (2.0 => 2,)
+            "@label l try; break l Int; finally; sin(1); end" => (2.0 => 2,)
+            "try; return Int; finally; push!(log, 1); end"    => (2.0 => Int,)
+            "(x === 1 && return \"early\"; Int)"              => (1 => "early", 2.0 => 2)
+        ], run in (jl_eval, fl_eval)
+        mod = @newmod()
+        run(mod, "log = []; lk = ReentrantLock()")
+        f = run(mod, "f(x)::($rett) = x; f")
+        g = run(mod, """
+            function g(x, _=0; k=0)::($rett)
+                try
+                    return x
+                finally
+                    push!(log, k)
+                end
+            end; g""")
+        for (x, result) in args_results
+            @test f(x) === result
+            @test g(x) === result
+        end
+        @test !islocked(mod.lk)
+    end
+
     # Throwing of UndefKeywordError
     JuliaLowering.include_string(test_mod, """
     function f_kw_no_default(; x)
