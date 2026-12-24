@@ -1688,8 +1688,7 @@ end
     @test_warn "Method definition g() in module anonymous at" @test_throws UndefVarError fl_eval(Module(), ex_undef_inner)
     @test_warn "Method definition g() in module anonymous at" @test_throws UndefVarError jl_eval(Module(), ex_undef_inner)
 
-    # flisp's "scan the thunk for non-short method defs upon seeing a short
-    # method def" behaviour is not currently implemented
+    # `function g end` doesn't create the closure if there are methods
     ex_undef_inner_short = :(function f()
         for i in 1:0
             function g end
@@ -1698,7 +1697,21 @@ end
         g()
     end; f())
     @test fl_eval(Module(), ex_undef_inner_short) == 2
-    @test_broken jl_eval(Module(), ex_undef_inner_short; edition=JL_NEW_EDITION) == 2
+    @test jl_eval(Module(), ex_undef_inner_short; edition=JL_NEW_EDITION) == 2
+    # so they can be in an inner scope (`@doc` uses the value of the declaration)
+    @test jl_eval(Module(), """
+    let fs = Any[]
+        @doc "g" function g end
+        for i in 1:2
+            g() = 0
+            g(x; k=1) = i
+            push!(fs, g)
+        end
+        (fs[1](0), fs[2](0))
+    end
+    """) === (1, 2)
+    # and a variable that is assigned after it doesn't need a Box
+    @test jl_eval(Module(), "let; function g end; y = 1; g() = y; g.y; end") === 1
 end
 
 @testset "keyword methods in an inner scope of a local function" begin
