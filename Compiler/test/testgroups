@@ -25,5 +25,7 @@ unified/import
 unified/plan
 unified/roundtrip
 unified/run
+unified/splice
 unified/text
+unified/values
 unified/verify

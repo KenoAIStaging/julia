@@ -193,6 +193,8 @@ include("optimize.jl")
 
 include("unified/UnifiedIR.jl")
 include("ssair/unified.jl")
+include("ssair/unified_passes/values.jl")
+include("ssair/unified_passes/splice.jl")
 
 include("bootstrap.jl")
 include("linkpolicy.jl")

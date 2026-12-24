@@ -44,9 +44,9 @@ end
 
 struct InliningCase
     sig  # Type
-    item # Union{InliningTodo, InvokeCase, ConstantCase}
+    item # Union{InliningTodo, InlineCallee, InvokeCase, ConstantCase}
     function InliningCase(@nospecialize(sig), @nospecialize(item))
-        @assert isa(item, Union{InliningTodo, InvokeCase, ConstantCase}) "invalid inlining item"
+        @assert isa(item, Union{InliningTodo, InlineCallee, InvokeCase, ConstantCase}) "invalid inlining item"
         return new(sig, item)
     end
 end
@@ -868,6 +868,7 @@ function resolve_todo(mi::MethodInstance, call_result::Union{Nothing,LocalInfere
     src_inlining_policy(state.interp, mi, src, info, flag) ||
         return compileable_specialization(target, effects, et, info, state)
 
+    state.unified && return inlinecallee(mi, src)
     ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, true)
     return InliningTodo(mi, ir, spec_info, debuginfo, effects)
 end
@@ -1019,7 +1020,7 @@ function handle_single_case!(todo::Vector{Pair{Int,Any}},
         # Do, well, nothing
     else
         isinvoke && invoke_rewrite!(stmt)
-        push!(todo, idx=>(case::InliningTodo))
+        push!(todo, idx=>(case::Union{InliningTodo,InlineCallee}))
     end
     return nothing
 end
@@ -1507,6 +1508,7 @@ function semiconcrete_result_item(result::SemiConcreteResult,
 
     preserve_local_sources = OptimizationParams(state.interp).preserve_local_sources
     ir, _, debuginfo = retrieve_ir_for_inlining(mi, result.ir, preserve_local_sources)
+    state.unified && return inlinecallee(mi, ir, result.spec_info, debuginfo)
     return InliningTodo(mi, ir, result.spec_info, debuginfo, result.effects)
 end
 
@@ -1630,7 +1632,7 @@ function handle_finalizer_call!(ir::IRCode, idx::Int, stmt::Expr, info::Finalize
         # NOTE we don't append `item1` to `stmt` here so that we don't serialize
         # `Core.Compiler` data structure into the global cache
         item1 = cases[1].item
-        if isa(item1, InliningTodo)
+        if isa(item1, Union{InliningTodo,InlineCallee})
             code = get(code_cache(state), item1.mi, nothing) # COMBAK: this seems like a bad design, can we use stmt_info instead to store the correct info?
             if code isa CodeInstance
                 push!(stmt.args, true)

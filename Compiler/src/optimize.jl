@@ -171,7 +171,10 @@ struct InliningState{Interp<:AbstractInterpreter}
     edges::Vector{Any}
     interp::Interp
     opt_cache::IdDict{MethodInstance,CodeInstance}
+    unified::Bool # are callees wanted as `UnifiedIR`?
 end
+InliningState(edges::Vector{Any}, interp::AbstractInterpreter, opt_cache::IdDict{MethodInstance,CodeInstance}) =
+    InliningState(edges, interp, opt_cache, false)
 function InliningState(sv::InferenceState, interp::AbstractInterpreter,
                        opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
     return InliningState(sv.edges, interp, opt_cache)
