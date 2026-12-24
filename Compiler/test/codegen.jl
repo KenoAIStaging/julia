@@ -1931,3 +1931,76 @@ msan_abi_cfunction() = @cfunction(msan_abi_callback, Cdouble, (Cint, MSanABIPair
         @test occursin("call void @__msan_warning_with_origin_noreturn", ir)
     end
 end
+
+# The GC pointers of a variable that is undefined must be null in the GC frame. LLVM may leave
+# them undefined, then they are whatever is in the same register or stack slot, here an integer.
+@noinline undefined_root_gc() = (GC.gc(false); nothing)
+@noinline undefined_root_string(n::Int) = string(n)::String
+const undefined_root_uses = Ref(0)
+@noinline undefined_root_use(s::String) = (undefined_root_uses[] += ncodeunits(s); nothing)
+const undefined_root_integers = [0x23456788 * i for i in 1:7]
+@noinline undefined_root_stack(n) = (t = ntuple(i -> n * i, 64); Base.donotdelete(t); nothing)
+@noinline function undefined_root_caller(f::F, c::Bool, r) where {F}
+    v = undefined_root_integers
+    a1 = v[1]; a2 = v[2]; a3 = v[3]; a4 = v[4]; a5 = v[5]; a6 = v[6]
+    undefined_root_stack(a1)
+    x = @noinline f(c, r)
+    v[7] = a1 ⊻ a2 ⊻ a3 ⊻ a4 ⊻ a5 ⊻ a6
+    return x
+end
+# crashed with -O1
+function undefined_root(c::Bool, r::Base.RefValue{Int})
+    if r[] > 1
+        q = c ? (undefined_root_string(1), 1) : (undefined_root_string(2), 0x02)
+    end
+    undefined_root_gc()
+    return r[] > 1 ? ncodeunits(q[1]) : 0
+end
+# crashed with -O1 to -O3
+function undefined_root_try(c::Bool, r::Int)
+    if r > 1
+        q = c ? (undefined_root_string(1), 1) : (undefined_root_string(2), 0x02)
+    end
+    try
+        undefined_root_gc()
+        r > 1 && undefined_root_use(q[1])
+    catch
+    end
+    return 0
+end
+# an object that is only taken apart in part, crashed with -O2
+abstract type UndefinedRoot end
+struct UndefinedRoot1 <: UndefinedRoot
+    r::Base.RefValue{Int}
+    k::Int
+end
+struct UndefinedRoot2 <: UndefinedRoot
+    r::Base.RefValue{Int}
+    s::String
+end
+undefined_root_set!(r::Base.RefValue{Int}, x::Int) =
+    GC.@preserve r unsafe_store!(Base.unsafe_convert(Ptr{Int}, r), x)
+function undefined_root_object(c::Bool, r::Int)
+    if r > 1
+        q = c ? UndefinedRoot1(Ref(r), r) : UndefinedRoot2(Ref(r), undefined_root_string(r))
+    end
+    try
+        r > 1 && undefined_root_set!(q.r, 71)
+        undefined_root_gc()
+        r > 1 && undefined_root_set!(q.r, 72)
+        undefined_root_gc()
+    catch
+    end
+    @isdefined(q) || return 0
+    return q isa UndefinedRoot1 ? q.r[] + q.k : q.r[] + ncodeunits(q.s)
+end
+@testset "GC roots of undefined variables" begin
+    for c in (true, false)
+        @test undefined_root_caller(undefined_root, c, Ref(1)) == 0
+        @test undefined_root_caller(undefined_root, c, Ref(2)) == 1
+        @test undefined_root_caller(undefined_root_try, c, 1) == 0
+        @test undefined_root_caller(undefined_root_try, c, 2) == 0
+        @test undefined_root_caller(undefined_root_object, c, 1) == 0
+        @test undefined_root_caller(undefined_root_object, c, 2) == (c ? 74 : 73)
+    end
+end
