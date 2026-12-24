@@ -623,10 +623,19 @@ let str = """
     @assert load((r, z) -> (u = r[]::Float64; y = r[]; w = y isa Union{Float64,Tuple{Num}} ? y : z; w isa Tuple{Num} ? w[1] : u), r, 2.0e-320, (z.o,), true) === 2.0e-320
     # `ifelse` of a split union and a type that isn't concrete
     @assert load((r, z) -> (y = z.o.n & 1 < 2 ? r[]::Union{Num,Par} : 1.0; Core.ifelse(y isa Par, y, z).o), r, Num(4096), Par{Int}(z.o), true) === z.o
+    # `ifelse` with an object of another type that is not selected
+    @assert load((r, z) -> (y = r[]; ifelse(!(y isa Tuple{Num,Int}), z, y)), r, (4096, 1), (z.o, 2), true) === (z.o, 2)
     """
     # `--check-bounds=yes` would ignore the `@inbounds`, and then LLVM leaves the load where it is
     @test success(`$(Base.julia_cmd()) -O2 --check-bounds=auto --startup-file=no -e $str`)
 end
+
+# `ifelse` with a value that isn't selected, from a split union without data
+function ifelse_no_data(c, r, s)
+    x = Core.ifelse(c, r[], s[])
+    return Core.ifelse(x isa Int, x, 2)
+end
+@test ifelse_no_data(true, Ref{Union{Nothing,typeof(sin)}}(nothing), Ref{Union{Int,Function}}(1)) === 2
 
 # test sret pointing into a struct containing a tracked pointer
 # reduced from TerminalLoggers/ProgressLogging
