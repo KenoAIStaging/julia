@@ -2564,6 +2564,8 @@ end
 function _untyped_arg(a)
     @jl_assert head(a) === :(::) || head(a) === :_typevar a
     aname = setmeta(a[1], :nospecialize, true)
+    # In the generator, the marked argument is only the type of the function
+    setmeta!(aname, :thisfunction_original, false)
     @ast _ a [:(::) aname "Any"::core]
 end
 

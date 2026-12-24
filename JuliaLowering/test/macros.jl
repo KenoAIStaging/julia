@@ -1986,6 +1986,10 @@ end
             foo2() === foo2
         end
         """; edition=JL_OLD_EDITION)
+        # With keywords, the first argument is an internal function
+        kw_code = "@generated g(; k=1) = (f = @__FUNCTION__; :(\$f isa Function && @__FUNCTION__)); g() === g"
+        @test jl_eval(@newmod(), kw_code; edition=JL_OLD_EDITION)
+        @test fl_eval(@newmod(), kw_code)
 
         # Struct constructors
         let
