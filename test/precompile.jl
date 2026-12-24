@@ -4057,7 +4057,7 @@ wait_until(f) = while !f(); sleep(0.05); end
             io1 = IOBuffer()
             io2 = IOBuffer()
             t1 = @async Base.Precompilation.precompilepkgs(["BlockingPkg"]; io=IOContext(io1, :color => false), fancyprint=false)
-            local t2
+            local t2, t3
             try
                 wait_until(() -> isfile(started))
                 @test Base.Precompilation.is_precompiling_in_background()
@@ -4067,18 +4067,24 @@ wait_until(f) = while !f(); sleep(0.05); end
                 pop!(LOAD_PATH)
                 t2 = @async Base.Precompilation.precompilepkgs(["MergedPkg"]; io=IOContext(io2, :color => false), fancyprint=false)
                 wait_until(() -> has_cachefile(depot, "MergedPkg"))
+                # a package that only the environment of the merged request has
+                Base.set_active_project(write_precompile_env(joinpath(depot, "other"), [
+                    ("OtherPkg", "c1000000-0000-0000-0000-000000000003", String[])]))
+                t3 = @async Base.Precompilation.precompilepkgs(["OtherPkg"]; io=IOBuffer())
+                @test timedwait(() -> has_cachefile(depot, "OtherPkg"), 300) === :ok
                 @test !istaskdone(t1)
             finally
                 touch(signal)
             end
             paths1 = fetch(t1)
             paths2 = fetch(t2)
+            @test occursin("OtherPkg", only(fetch(t3)))
             @test any(path -> occursin("BlockingPkg", path), paths1)
             @test length(paths2) == 1 && occursin("MergedPkg", only(paths2))
             @test occursin("Merging precompilation request into existing run...", takestring!(io2))
             output = takestring!(io1)
             @test occursin("✓ MergedPkg", output) && occursin("✓ BlockingPkg", output)
-            @test occursin("2 dependencies successfully precompiled in", output)
+            @test occursin("3 dependencies successfully precompiled in", output)
         end
     end
 end

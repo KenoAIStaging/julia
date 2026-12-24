@@ -3158,7 +3158,9 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                     s.n_total += length(new_dd) * length(request.configs)
                     s.n_batches += 1
                 end
-                new_tasks = spawn_precompile_tasks!(s;
+                # as for the request that started the session, see `do_precompile`
+                cache = request._from_loading ? nothing : Base.LoadingCache()
+                new_tasks = Base.ScopedValues.@with Base.SESSION_LOADING_CACHE => cache spawn_precompile_tasks!(s;
                     direct_deps=new_dd, was_processed=new_wp, configs=request.configs,
                     circular_deps=new_circular, requested_pkgids=effective_pkgids,
                     pkg_names=new_pkg_names, requested_pkgs=request.pkgs,
@@ -3607,8 +3609,8 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
                 requested_pkgids, pkg_names, requested_pkgs, from_loading=_from_loading)
             append!(s.tasks, initial_tasks)
 
-            # Concurrent drainer for injected requests
-            drainer = drain_work_channel!(s, work_channel)
+            # Concurrent drainer for injected requests, which can come from another environment
+            drainer = Base.ScopedValues.@with Base.SESSION_LOADING_CACHE => nothing drain_work_channel!(s, work_channel)
 
             waitall(initial_tasks; failfast=false, throw=false)
             @lock BG close(work_channel)
