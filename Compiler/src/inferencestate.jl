@@ -47,7 +47,10 @@ end
 
 function push!(bsbmp::BitSetBoundedMinPrioritySet, idx::Int)
     if idx <= bsbmp.min
-        if bsbmp.min_exact && bsbmp.min < bsbmp.max && idx != bsbmp.min
+        if !bsbmp.min_exact
+            # an exact `min` must not be in `elems`
+            delete!(bsbmp.elems, idx)
+        elseif bsbmp.min <= bsbmp.max && idx != bsbmp.min
             push!(bsbmp.elems, bsbmp.min)
         end
         bsbmp.min = idx
@@ -65,7 +68,15 @@ function in(idx::Int, bsbmp::BitSetBoundedMinPrioritySet)
     return idx in bsbmp.elems
 end
 
-iterate(bsbmp::BitSetBoundedMinPrioritySet, s...) = iterate(bsbmp.elems, s...)
+function iterate(bsbmp::BitSetBoundedMinPrioritySet)
+    if bsbmp.min_exact && bsbmp.min <= bsbmp.max
+        # `elems` lacks an exact `min`: add it, and make `min` a lower bound
+        push!(bsbmp.elems, bsbmp.min)
+        bsbmp.min_exact = false
+    end
+    return iterate(bsbmp.elems)
+end
+iterate(bsbmp::BitSetBoundedMinPrioritySet, s) = iterate(bsbmp.elems, s)
 
 function append!(bsbmp::BitSetBoundedMinPrioritySet, itr)
     for val in itr
