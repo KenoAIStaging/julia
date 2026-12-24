@@ -192,6 +192,7 @@ include("typeinfer.jl")
 include("optimize.jl")
 
 include("unified/UnifiedIR.jl")
+include("ssair/unified.jl")
 
 include("bootstrap.jl")
 include("linkpolicy.jl")

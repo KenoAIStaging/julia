@@ -18,7 +18,7 @@ baremodule UnifiedIR
 using Core.IR
 using Base
 
-import Base: copy, getindex, isempty, iterate, length, size
+import Base: copy, empty!, getindex, isempty, iterate, length, size
 
 const getproperty = Core.getfield
 const setproperty! = Core.setfield!
@@ -35,6 +35,7 @@ include("tables.jl")
 include("builder.jl")
 include("edit.jl")
 include("verify.jl")
+include("export.jl")
 
 if isdefined(Base, :end_base_include)
     include("show.jl")

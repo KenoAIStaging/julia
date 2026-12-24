@@ -53,16 +53,19 @@ row!(b::Builder, k::Kind, aux::Int=0, @nospecialize(type=Any), flag::UInt32=UInt
      @nospecialize(info=nothing), loc::NTuple{3,Int32}=b.loc) =
     row!(b, k, EMPTYVIEW, aux, type, flag, info, loc)
 
-"The same with the operands `xs`, which may be a view of any vector but that of the body itself."
+"""
+The same with the operands `xs`: a view of another vector, or of the last operands in that of the body,
+which stay where they are.
+"""
 function row!(b::Builder, k::Kind, xs::Operands, aux::Int, @nospecialize(type), flag::UInt32,
               @nospecialize(info), loc::NTuple{3,Int32})
     ir = b.ir
     body = ir.body
-    push!(body.stmts, Stmt(k, b.region % Int32, length(body.operands) % Int32, length(xs) % Int32,
-        aux % Int32, loc))
-    for x in xs
-        push!(body.operands, x)
+    offset = xs.offset % Int32
+    if xs.pool !== body.operands
+        offset = pushoperands!(body, xs)
     end
+    push!(body.stmts, Stmt(k, b.region % Int32, offset, length(xs) % Int32, aux % Int32, loc))
     push!(ir.type, type)
     push!(ir.flag, flag)
     i = length(body.stmts)
@@ -146,16 +149,16 @@ literalval!(b::Builder, @nospecialize(x)) = Operand(literal!(b, x) % UInt32 | TA
 globalval!(b::Builder, x::AnyBinding) = Operand(literal!(b, x) % UInt32 | TAG_GLOBAL)
 
 """
-    operation!(b, kind, n, aux=0, flag=0x00000000, loc=b.loc) -> i, regions
+    operation!(b, kind, n, aux=0, flag=0x00000000, loc=b.loc, xs=no operands) -> i, regions
 
 Append an operation with `n` regions. Its operands follow with `operand!`, then each region, in
 order, between `open!` and `close!`, then its `out` rows. The numbers of all its regions are
 known from here on, so that a `continue` can name one that comes later.
 """
 function operation!(b::Builder, k::Kind, n::Int, aux::Int=0, flag::UInt32=UInt32(0),
-                    loc::NTuple{3,Int32}=b.loc)
+                    loc::NTuple{3,Int32}=b.loc, xs::Operands=EMPTYVIEW)
     @assert isoperation(k)
-    i = row!(b, k, aux, Any, flag, nothing, loc)
+    i = row!(b, k, xs, aux, Any, flag, nothing, loc)
     regions = b.ir.body.regions
     r = length(regions)
     for _ in 1:n

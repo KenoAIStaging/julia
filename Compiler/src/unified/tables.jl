@@ -182,9 +182,48 @@ function countholes(ex::Expr)
     return n
 end
 
+"""
+What the import and the export put in the place of a value of the code when there is none. A type of
+its own, because the compiler compiles itself: `UNDEF`, `KEEP` and the like can be constants of the
+code. So can a `Mark`, but only in a `QuoteNode`, see `quotemark`.
+"""
+struct Mark
+    id::UInt8
+end
+const UNSET = Mark(0x00)    # undefined
+const FROMBODY = Mark(0x01) # what the body of a `try` hands to a `PhiCNode`
+const VARIES = Mark(0x02)   # not the same on all edges
+quotemark(@nospecialize(x)) = isa(x, Mark) ? QuoteNode(x) : x
+
+# The flags of statements that only the regions say, or that the import adds. The same bits as in `optimize.jl`
+const FLAG_NOTHROW = UInt32(1) << 5
+const FLAG_NOUB = UInt32(1) << 10
+"For jumps: consistent, does not throw, no undefined behavior. Without them the analysis of effects thinks that a jump may throw."
+const FLAGS_JUMP = UInt32(1) << 3 | FLAG_NOTHROW | FLAG_NOUB
+"For rows that only name a value: also effect free, and ends"
+const FLAGS_VALUE = FLAGS_JUMP | UInt32(1) << 4 | UInt32(1) << 6
+
 const BOUNDSCHECK_OFF = 0
 const BOUNDSCHECK_ON = 1
 const BOUNDSCHECK_INHERITED = 2
+
+# The heads of the `Expr`s that a row of these kinds stands for: `aux` if it is a literal, then the operands.
+const HEADS = Union{Nothing,Symbol}[nothing for _ in 1:length(KINDS)]
+for k in (K_CALL, K_INVOKE, K_INVOKE_MODIFY, K_NEW, K_SPLATNEW, K_NEW_OPAQUE_CLOSURE, K_COPYAST,
+          K_THROW_UNDEF_IF_NOT, K_GC_PRESERVE_BEGIN, K_GC_PRESERVE_END, K_LATESTWORLD)
+    HEADS[k.id] = KINDS[k.id].name
+end
+HEADS[K_SETGLOBAL.id] = :(=)
+HEADS[K_ALIASSCOPE_BEGIN.id] = :aliasscope
+HEADS[K_ALIASSCOPE_END.id] = :popaliasscope
+HEADS[K_COVERAGE.id] = :code_coverage_effect
+"The kind for an `Expr` with this head, if its arguments are the operands. Otherwise `K_EXPR`."
+function kindof(head::Symbol)
+    for id in 1:length(HEADS)
+        HEADS[id] === head && KINDS[id].aux === AUX_NONE && return Kind(UInt8(id))
+    end
+    return K_EXPR
+end
 
 kindinfo(k::Kind) = KINDS[k.id]
 "Does a row of this kind have a value? (The results of an operation are its `out` rows.)"
