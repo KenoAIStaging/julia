@@ -35,6 +35,7 @@ end
 include("tables.jl")
 include("builder.jl")
 include("edit.jl")
+include("plan.jl")
 include("verify.jl")
 include("cfg.jl")
 include("import.jl")

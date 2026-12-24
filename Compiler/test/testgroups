@@ -22,6 +22,7 @@ verifytrim
 unified/core
 unified/export
 unified/import
+unified/plan
 unified/roundtrip
 unified/run
 unified/text
