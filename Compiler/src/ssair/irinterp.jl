@@ -99,7 +99,7 @@ function abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, sstate::St
     si = StmtInfo(true, sstate.saw_latestworld) # TODO better job here?
     call = abstract_call(interp, arginfo, si, sstate.vtypes, irsv)::Future
     Future{Any}(call, interp, irsv) do call, interp, irsv
-        irsv.ir.stmts[irsv.curridx][:info] = call.info
+        set_curr_stmt_info!(irsv, call.info)
         nothing
     end
     return call

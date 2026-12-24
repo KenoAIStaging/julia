@@ -523,6 +523,24 @@ function gethandler(handler_info::HandlerInfo, pc::Int)
     return handler_info.handlers[handler_idx]
 end
 
+# The handler whose exception `:the_exception` reads at statement `pc`, or `nothing`.
+function get_exception_handler(frame::InferenceState, pc::Int=frame.currpc)
+    handler_info = frame.handler_info
+    handler_info === nothing && return nothing
+    handler_idx = handler_info.handler_at[pc][2]
+    handler_idx == 0 && return nothing
+    return handler_info.handlers[handler_idx]
+end
+
+# Inference of a frame can only be resumed at certain points, the starts of its basic blocks.
+# The members of `frame.ip` are such points: to have statement `pc` visited again, push
+# `resume_point(frame, pc)`; `handler_entry` is the point where `handler` starts.
+resume_point(frame::InferenceState, pc::Int) = block_for_inst(frame.cfg, pc)
+function handler_entry(frame::InferenceState, handler::TryCatchFrame)
+    enter = frame.src.code[handler.enter_idx]::EnterNode
+    return resume_point(frame, enter.catch_dest)
+end
+
 is_nonoverlayed(m::Method) = !isdefined(m, :external_mt)
 is_nonoverlayed(interp::AbstractInterpreter) = !isoverlayed(method_table(interp))
 isoverlayed(::MethodTableView) = error("unsatisfied MethodTableView interface")
@@ -1213,7 +1231,7 @@ function record_ssa_assign!(𝕃ᵢ::AbstractLattice, ssa_id::Int, @nospecialize
         W = frame.ip
         for r in frame.ssavalue_uses[ssa_id]
             if was_reached(frame, r)
-                usebb = block_for_inst(frame.cfg, r)
+                usebb = resume_point(frame, r)
                 if usebb != frame.currbb || r < ssa_id
                     push!(W, usebb)
                 end
@@ -1418,6 +1436,9 @@ function callers_in_cycle(sv::InferenceState)
     return AbsIntCycle(callstack, cycletop == cycleid ? 0 : cycleid, cycletop)
 end
 callers_in_cycle(sv::IRInterpretationState) = AbsIntCycle(sv.callstack, 0, 0)
+
+set_curr_stmt_info!(sv::InferenceState, info::CallInfo) = (sv.stmt_info[sv.currpc] = info; nothing)
+set_curr_stmt_info!(sv::IRInterpretationState, info::CallInfo) = (sv.ir.stmts[sv.curridx][:info] = info; nothing)
 
 get_curr_ssaflag(sv::InferenceState) = sv.ssaflags[sv.currpc]
 get_curr_ssaflag(sv::IRInterpretationState) = sv.ir.stmts[sv.curridx][:flag]

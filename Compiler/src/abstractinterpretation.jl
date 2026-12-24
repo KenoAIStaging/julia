@@ -4,6 +4,7 @@ struct SlotRefinement
     slot::SlotNumber
     typ::Any
     SlotRefinement(slot::SlotNumber, @nospecialize(typ)) = new(slot, typ)
+    SlotRefinement(subject::Int, @nospecialize(typ)) = new(SlotNumber(subject), typ)
 end
 
 # See if the inference result of the current statement's result value might affect
@@ -484,14 +485,12 @@ end
 function from_intermustalias(𝕃ᵢ::AbstractLattice, rt::InterMustAlias, arginfo::ArgInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
     fargs = arginfo.fargs
     if fargs !== nothing && 1 ≤ rt.slot ≤ length(fargs)
-        arg = ssa_def_slot(fargs[rt.slot], vtypes, sv)
-        if isa(arg, SlotNumber)
-            @assert vtypes !== nothing
+        subject = refinement_subject(fargs[rt.slot], vtypes, sv)
+        if subject !== nothing
             argtyp = widenslotwrapper(arginfo.argtypes[rt.slot])
             ⊑ = partialorder(𝕃ᵢ)
             if rt.vartyp ⊑ argtyp
-                vtyp = vtypes[slot_id(arg)]
-                return MustAlias(arg, vtyp.ssadef, rt.vartyp, rt.fldidx, rt.fldtyp)
+                return MustAlias(subject, subject_def(subject, vtypes, sv), rt.vartyp, rt.fldidx, rt.fldtyp)
             end
         end
     end
@@ -516,11 +515,11 @@ function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::
         # and intersect all equivalent arguments with it
         argtyp = argtypes[i]
         if alias === nothing
-            arg = ssa_def_slot(fargs[i], vtypes, sv)
-            if isa(arg, SlotNumber) && widenslotwrapper(argtyp) isa Type
+            subject = refinement_subject(fargs[i], vtypes, sv)
+            if subject !== nothing && widenslotwrapper(argtyp) isa Type
                 # refine the slot itself
                 old = argtyp
-                id = slot_id(arg)
+                id = subject
                 argalias = nothing
             elseif argtyp isa MustAlias && slot == 0
                 # refine the field of slot `argtyp.slot` that this argument aliases:
@@ -583,8 +582,7 @@ function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::
         if alias !== nothing
             return form_mustalias_conditional(alias, thentype, elsetype)
         end
-        @assert vtypes !== nothing
-        return Conditional(slot, vtypes[slot].ssadef, thentype, elsetype) # record a Conditional improvement to this slot
+        return Conditional(slot, subject_def(slot, vtypes, sv), thentype, elsetype) # record a Conditional improvement to this slot
     end
     return widenconditional(rt)
 end
@@ -613,8 +611,8 @@ function collect_slot_refinements(𝕃ᵢ::AbstractLattice, applicable::Vector{M
     slotrefinements = nothing
     for i = 1:length(fargs)
         fargᵢ = fargs[i]
-        if fargᵢ isa SlotNumber
-            fidx = slot_id(fargᵢ)
+        fidx = refinable_operand(fargᵢ, sv)
+        if fidx !== nothing
             argt = widenslotwrapper(argtypes[i])
             if isvarargtype(argt)
                 argt = unwrapva(argt)
@@ -626,10 +624,7 @@ function collect_slot_refinements(𝕃ᵢ::AbstractLattice, applicable::Vector{M
                 sigt = sigt ⊔ fieldtype(match.spec_types, i)
             end
             if sigt ⊏ argt # i.e. signature type is strictly more specific than the type of the argument slot
-                if slotrefinements === nothing
-                    slotrefinements = fill!(Vector{Any}(undef, length(sv.slottypes)), nothing)
-                end
-                slotrefinements[fidx] = sigt
+                slotrefinements = add_refinement!(slotrefinements, fidx, sigt, sv)
             end
         elseif argtypes[i] isa MustAlias
             alias = argtypes[i]::MustAlias
@@ -646,17 +641,11 @@ function collect_slot_refinements(𝕃ᵢ::AbstractLattice, applicable::Vector{M
             if sigt ⊏ argt # i.e. signature type is strictly more specific than the field type
                 newtyp = form_mustalias_refinement(alias, sigt)
                 if newtyp !== nothing
-                    aidx = alias.slot
-                    if slotrefinements === nothing
-                        slotrefinements = fill!(Vector{Any}(undef, length(sv.slottypes)), nothing)
-                    end
                     # TODO: if multiple MustAlias arguments refer to different fields
                     # of the same slot, we only apply the first refinement. Merging
                     # multiple PartialStruct refinements would require a meet operation
                     # on PartialStruct, which is not currently implemented.
-                    if slotrefinements[aidx] === nothing
-                        slotrefinements[aidx] = newtyp
-                    end
+                    slotrefinements = add_refinement!(slotrefinements, alias.slot, newtyp, sv; replace=false)
                 end
             end
         end
@@ -1708,6 +1697,49 @@ end
 # No slots in irinterp
 ssa_def_slot(@nospecialize(arg), ::Union{VarTable,Nothing}, ::IRInterpretationState) = nothing
 
+# Operands and subjects
+# =====================
+# The rules for calls, builtins and conditions learn about the operands of the current statement
+# from the functions below, `abstract_eval_value`, `holds_slot_value` and `widen_stale_slotwrapper`,
+# and not from the statement or the `VarTable`, whose form is known only to `typeinf_local` and them.
+#
+# The subject of a `Conditional`, a `MustAlias` or a refinement is what its `slot` names: a variable
+# whose type the refinement narrows. An operand has a subject if it holds the current value of one.
+
+# The state of variable or argument `e` at the current statement, or `nothing` if it is not known.
+operand_state(e::Union{SlotNumber,Argument}, vtypes::Union{VarTable,Nothing}, ::AbsIntState) =
+    vtypes === nothing ? nothing : vtypes[slot_id(e)]
+
+# The subject whose current value operand `arg` holds, or `nothing`.
+function refinement_subject(@nospecialize(arg), vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+    slot = ssa_def_slot(arg, vtypes, sv)
+    return slot === nothing ? nothing : slot_id(slot)
+end
+
+# The definition of `subject` that is current, for the `ssadef` of a new `Conditional` or `MustAlias`.
+function subject_def(subject::Int, vtypes::Union{VarTable,Nothing}, ::AbsIntState)
+    @assert vtypes !== nothing
+    return vtypes[subject].ssadef
+end
+
+# The subject that the signature of a call refines when operand `arg` is passed to it, or `nothing`.
+# Other than `refinement_subject` this does not look through SSA values.
+refinable_operand(@nospecialize(arg), ::InferenceState) = isa(arg, SlotNumber) ? slot_id(arg) : nothing
+
+# Add `subject => typ` to the refinements that one call makes, `nothing` if there are none yet, and
+# return them. With `replace=false` a refinement of `subject` that is already there stays.
+# Here the refinements are a table indexed by slot. Only `typeinf_local` reads it.
+function add_refinement!(refinements::Union{Nothing,Vector{Any}}, subject::Int, @nospecialize(typ),
+                         sv::InferenceState; replace::Bool=true)
+    if refinements === nothing
+        refinements = fill!(Vector{Any}(undef, length(sv.slottypes)), nothing)
+    end
+    if replace || refinements[subject] === nothing
+        refinements[subject] = typ
+    end
+    return refinements
+end
+
 struct AbstractIterationResult
     cti::Vector{Any}
     info::MaybeAbstractIterationInfo
@@ -2298,15 +2330,13 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
         a3 = argtypes[3]
         if isa(a3, Const)
             if rt !== Bottom && !isalreadyconst(rt)
-                var = ssa_def_slot(fargs[2], vtypes, sv)
-                if isa(var, SlotNumber)
+                var = refinement_subject(fargs[2], vtypes, sv)
+                if var !== nothing
                     vartyp = widenslotwrapper(argtypes[2])
                     fldidx = maybe_const_fldidx(vartyp, a3.val)
                     if fldidx !== nothing
                         # wrap this aliasable field into `MustAlias` for possible constraint propagations
-                        @assert vtypes !== nothing
-                        vtyp = vtypes[slot_id(var)]
-                        return MustAlias(var, vtyp.ssadef, vartyp, fldidx, rt)
+                        return MustAlias(var, subject_def(var, vtypes, sv), vartyp, fldidx, rt)
                     end
                 end
             end
@@ -2315,15 +2345,13 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
         # perform very limited back-propagation of type information for `is` and `isa`
         if f === isa
             # try splitting value argument, based on types
-            a = ssa_def_slot(fargs[2], vtypes, sv)
+            a = refinement_subject(fargs[2], vtypes, sv)
             a2 = argtypes[2]
             a3 = argtypes[3]
-            if isa(a, SlotNumber)
+            if a !== nothing
                 cndt = isa_condition(a2, a3, InferenceParams(interp).max_union_splitting, rt)
                 if cndt !== nothing
-                    @assert vtypes !== nothing
-                    vtyp = vtypes[slot_id(a)]
-                    return Conditional(a, vtyp.ssadef, cndt.thentype, cndt.elsetype)
+                    return Conditional(a, subject_def(a, vtypes, sv), cndt.thentype, cndt.elsetype)
                 end
             end
             if isa(a2, MustAlias)
@@ -2336,38 +2364,32 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
             end
             # try splitting type argument, based on value
             if isdispatchelem(widenconst(a2)) && a3 isa Union && !has_free_typevars(a3) && !isa(rt, Const)
-                b = ssa_def_slot(fargs[3], vtypes, sv)
-                if isa(b, SlotNumber)
+                b = refinement_subject(fargs[3], vtypes, sv)
+                if b !== nothing
                     # !(x isa T) implies !(Type{a2} <: T)
                     # TODO: complete splitting, based on which portions of the Union a3 for which isa_tfunc returns Const(true) or Const(false) instead of Bool
                     elsetype = typesubtract(a3, Type{widenconst(a2)}, InferenceParams(interp).max_union_splitting)
-                    @assert vtypes !== nothing
-                    vtyp = vtypes[slot_id(b)]
-                    return Conditional(b, vtyp.ssadef, a3, elsetype)
+                    return Conditional(b, subject_def(b, vtypes, sv), a3, elsetype)
                 end
             end
         elseif f === (===)
-            a = ssa_def_slot(fargs[2], vtypes, sv)
-            b = ssa_def_slot(fargs[3], vtypes, sv)
+            a = refinement_subject(fargs[2], vtypes, sv)
+            b = refinement_subject(fargs[3], vtypes, sv)
             aty = argtypes[2]
             bty = argtypes[3]
             # if doing a comparison to a singleton, consider returning a `Conditional` instead
             if isa(aty, Const)
-                if isa(b, SlotNumber)
-                    @assert vtypes !== nothing
-                    vtyp = vtypes[slot_id(b)]
+                if b !== nothing
                     cndt = egal_condition(aty, bty, InferenceParams(interp).max_union_splitting, rt)
-                    return Conditional(b, vtyp.ssadef, cndt.thentype, cndt.elsetype)
+                    return Conditional(b, subject_def(b, vtypes, sv), cndt.thentype, cndt.elsetype)
                 elseif isa(bty, MustAlias) && !isa(rt, Const) # skip refinement when the field is known precisely (just optimization)
                     cndt = egal_condition(aty, bty.fldtyp, InferenceParams(interp).max_union_splitting)
                     return form_mustalias_conditional(bty, cndt.thentype, cndt.elsetype)
                 end
             elseif isa(bty, Const)
-                if isa(a, SlotNumber)
-                    @assert vtypes !== nothing
-                    vtyp = vtypes[slot_id(a)]
+                if a !== nothing
                     cndt = egal_condition(bty, aty, InferenceParams(interp).max_union_splitting, rt)
-                    return Conditional(a, vtyp.ssadef, cndt.thentype, cndt.elsetype)
+                    return Conditional(a, subject_def(a, vtypes, sv), cndt.thentype, cndt.elsetype)
                 elseif isa(aty, MustAlias) && !isa(rt, Const) # skip refinement when the field is known precisely (just optimization)
                     cndt = egal_condition(bty, aty.fldtyp, InferenceParams(interp).max_union_splitting)
                     return form_mustalias_conditional(aty, cndt.thentype, cndt.elsetype)
@@ -2395,31 +2417,25 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
                 end
             end
             # narrow the lattice slightly (noting the dependency on one of the slots), to promote more effective smerge
-            if isa(b, SlotNumber)
+            if b !== nothing
                 thentype = rt === Const(false) ? Bottom : widenslotwrapper(bty)
                 elsetype = rt === Const(true)  ? Bottom : widenslotwrapper(bty)
-                @assert vtypes !== nothing
-                vtyp = vtypes[slot_id(b)]
-                return Conditional(b, vtyp.ssadef, thentype, elsetype)
-            elseif isa(a, SlotNumber)
+                return Conditional(b, subject_def(b, vtypes, sv), thentype, elsetype)
+            elseif a !== nothing
                 thentype = rt === Const(false) ? Bottom : widenslotwrapper(aty)
                 elsetype = rt === Const(true)  ? Bottom : widenslotwrapper(aty)
-                @assert vtypes !== nothing
-                vtyp = vtypes[slot_id(a)]
-                return Conditional(a, vtyp.ssadef, thentype, elsetype)
+                return Conditional(a, subject_def(a, vtypes, sv), thentype, elsetype)
             end
         elseif f === Core.Intrinsics.not_int
             aty = argtypes[2]
             if isa(aty, Conditional)
                 thentype = rt === Const(false) ? Bottom : aty.elsetype
                 elsetype = rt === Const(true)  ? Bottom : aty.thentype
-                @assert vtypes !== nothing
-                vtyp = vtypes[aty.slot]
-                return Conditional(aty.slot, vtyp.ssadef, thentype, elsetype)
+                return Conditional(aty.slot, subject_def(aty.slot, vtypes, sv), thentype, elsetype)
             end
         elseif f === isdefined
-            a = ssa_def_slot(fargs[2], vtypes, sv)
-            if isa(a, SlotNumber)
+            a = refinement_subject(fargs[2], vtypes, sv)
+            if a !== nothing
                 argtype2 = argtypes[2]
                 if isa(argtype2, Union)
                     fld = argtypes[3]
@@ -2438,9 +2454,7 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
                             elsetype = elsetype ⊔ ty
                         end
                     end
-                    @assert vtypes !== nothing
-                    vtyp = vtypes[slot_id(a)]
-                    return Conditional(a, vtyp.ssadef, thentype, elsetype)
+                    return Conditional(a, subject_def(a, vtypes, sv), thentype, elsetype)
                 else
                     thentype = form_partially_defined_struct(𝕃ᵢ, argtype2, argtypes[3])
                     if thentype !== nothing
@@ -2450,9 +2464,7 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
                         elseif rt === Const(true)
                             elsetype = Bottom
                         end
-                        @assert vtypes !== nothing
-                        vtyp = vtypes[slot_id(a)]
-                        return Conditional(a, vtyp.ssadef, thentype, elsetype)
+                        return Conditional(a, subject_def(a, vtypes, sv), thentype, elsetype)
                     end
                 end
             end
@@ -3076,8 +3088,8 @@ function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
             if f === typeassert
                 # perform very limited back-propagation of invariants after this type assertion
                 if rt !== Bottom && isa(fargs, Vector{Any})
-                    farg2 = ssa_def_slot(fargs[2], vtypes, sv)
-                    if farg2 isa SlotNumber
+                    farg2 = refinement_subject(fargs[2], vtypes, sv)
+                    if farg2 !== nothing
                         refinements = SlotRefinement(farg2, rt)
                     end
                 end
@@ -3085,8 +3097,8 @@ function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
                 # from there on we know that the struct field will never be undefined,
                 # so we try to encode that information with a `PartialStruct`
                 if rt !== Bottom && isa(fargs, Vector{Any})
-                    farg2 = ssa_def_slot(fargs[2], vtypes, sv)
-                    if farg2 isa SlotNumber
+                    farg2 = refinement_subject(fargs[2], vtypes, sv)
+                    if farg2 !== nothing
                         refined = form_partially_defined_struct(𝕃ᵢ, argtypes[2], argtypes[3])
                         if refined !== nothing
                             refinements = SlotRefinement(farg2, refined)
@@ -3354,10 +3366,10 @@ end
 
 function abstract_eval_special_value(interp::AbstractInterpreter, @nospecialize(e), sstate::StatementState, sv::AbsIntState)
     if isa(e, SSAValue)
-        return RTEffects(abstract_eval_ssavalue(e, sv), Union{}, EFFECTS_TOTAL)
+        return RTEffects(abstract_eval_ssavalue(e, sstate.vtypes, sv), Union{}, EFFECTS_TOTAL)
     elseif isa(e, SlotNumber)
-        if sstate.vtypes !== nothing
-            vtyp = sstate.vtypes[slot_id(e)]
+        vtyp = operand_state(e, sstate.vtypes, sv)
+        if vtyp !== nothing
             if !vtyp.undef
                 return RTEffects(vtyp.typ, Union{}, EFFECTS_TOTAL)
             end
@@ -3365,8 +3377,9 @@ function abstract_eval_special_value(interp::AbstractInterpreter, @nospecialize(
         end
         return RTEffects(Any, UndefVarError, EFFECTS_THROWS)
     elseif isa(e, Argument)
-        if sstate.vtypes !== nothing
-            return RTEffects(sstate.vtypes[slot_id(e)].typ, Union{}, EFFECTS_TOTAL)
+        vtyp = operand_state(e, sstate.vtypes, sv)
+        if vtyp !== nothing
+            return RTEffects(vtyp.typ, Union{}, EFFECTS_TOTAL)
         else
             @assert isa(sv, IRInterpretationState)
             return RTEffects(sv.ir.argtypes[e.n], Union{}, EFFECTS_TOTAL) # TODO frame_argtypes(sv)[e.n] and remove the assertion
@@ -3415,7 +3428,7 @@ function collect_argtypes(interp::AbstractInterpreter, ea::Vector{Any}, sstate::
         if ai === Bottom
             return nothing
         end
-        argtypes[i] = widen_stale_slotwrapper(ai, sstate.vtypes)
+        argtypes[i] = widen_stale_slotwrapper(ai, sstate.vtypes, sv)
     end
     return argtypes
 end
@@ -3423,7 +3436,7 @@ end
 # A `Conditional` or `MustAlias` whose slot has been reassigned since it was formed no
 # longer describes the slot's current value, so it must not reach the callee, where it
 # would be applied to whichever argument currently reads that slot (see `find_constrained_arg`).
-function widen_stale_slotwrapper(@nospecialize(typ), vtypes::Union{VarTable,Nothing})
+function widen_stale_slotwrapper(@nospecialize(typ), vtypes::Union{VarTable,Nothing}, ::AbsIntState)
     vtypes === nothing && return typ
     if isa(typ, Conditional)
         conditional_valid(typ, vtypes) || return widenconditional(typ)
@@ -3457,7 +3470,7 @@ function abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, sstate::St
     Future{Any}(call, interp, sv) do call, _, sv
         # this only is needed for the side-effect, sequenced before any task tries to consume the return value,
         # which this will do even without returning this Future
-        sv.stmt_info[sv.currpc] = call.info
+        set_curr_stmt_info!(sv, call.info)
         nothing
     end
     return call
@@ -3748,7 +3761,7 @@ function abstract_eval_new_opaque_closure(interp::AbstractInterpreter, e::Expr, 
                 callinfo = abstract_call_opaque_closure(interp, rt,
                     ArgInfo(nothing, argtypes), StmtInfo(true, false), sstate.vtypes, sv, #=check=#false)::Future
                 Future{Any}(callinfo, interp, sv) do callinfo, _, sv
-                    sv.stmt_info[sv.currpc] = OpaqueClosureCreateInfo(callinfo)
+                    set_curr_stmt_info!(sv, OpaqueClosureCreateInfo(callinfo))
                     nothing
                 end
             end
@@ -3771,14 +3784,14 @@ end
 function abstract_eval_isdefined_expr(::AbstractInterpreter, e::Expr, sstate::StatementState,
                                       sv::AbsIntState)
     sym = e.args[1]
-    if isa(sym, SlotNumber) && sstate.vtypes !== nothing
-        vtyp = sstate.vtypes[slot_id(sym)]
+    vtyp = isa(sym, SlotNumber) ? operand_state(sym, sstate.vtypes, sv) : nothing
+    if vtyp !== nothing
         if vtyp.typ === Bottom
             rt = Const(false) # never assigned previously
         elseif !vtyp.undef
             rt = Const(true) # definitely assigned previously
         else # form `Conditional` to refine `vtyp.undef` in the then branch
-            rt = Conditional(sym, vtyp.ssadef, widenslotwrapper(vtyp.typ), widenslotwrapper(vtyp.typ); isdefined=true)
+            rt = Conditional(sym::SlotNumber, vtyp.ssadef, widenslotwrapper(vtyp.typ), widenslotwrapper(vtyp.typ); isdefined=true)
         end
         return RTEffects(rt, Union{}, EFFECTS_TOTAL)
     end
@@ -3912,16 +3925,8 @@ function abstract_eval_throw_undef_if_not(interp::AbstractInterpreter, e::Expr, 
 end
 
 function abstract_eval_the_exception(::AbstractInterpreter, sv::InferenceState)
-    (;handler_info) = sv
-    if handler_info === nothing
-        return the_exception_info(Any)
-    end
-    (;handlers, handler_at) = handler_info
-    handler_id = handler_at[sv.currpc][2]
-    if handler_id === 0
-        return the_exception_info(Any)
-    end
-    return the_exception_info(handlers[handler_id].exct)
+    handler = get_exception_handler(sv)
+    return the_exception_info(handler === nothing ? Any : handler.exct)
 end
 abstract_eval_the_exception(::AbstractInterpreter, ::IRInterpretationState) = the_exception_info(Any)
 the_exception_info(@nospecialize t) = RTEffects(t, Union{}, Effects(EFFECTS_TOTAL; consistent=ALWAYS_FALSE))
@@ -4403,6 +4408,9 @@ function global_assignment_binding_rt_exct(interp::AbstractInterpreter, partitio
     return Pair{Any,Any}(newty, Bottom)
 end
 
+# The type of `s` at the current statement. A lowered or optimized body has one for all uses of `s`.
+abstract_eval_ssavalue(s::SSAValue, ::Union{VarTable,Nothing}, sv::AbsIntState) = abstract_eval_ssavalue(s, sv)
+
 abstract_eval_ssavalue(s::SSAValue, sv::InferenceState) = abstract_eval_ssavalue(s, sv.ssavaluetypes)
 
 function abstract_eval_ssavalue(s::SSAValue, ssavaluetypes::Vector{Any})
@@ -4778,9 +4786,7 @@ function update_exc_bestguess!(interp::AbstractInterpreter, @nospecialize(exct),
     else
         if !⊑(𝕃ₚ, exct, handler.exct)
             handler.exct = tmerge(𝕃ₚ, handler.exct, exct)
-            enter = frame.src.code[handler.enter_idx]::EnterNode
-            exceptbb = block_for_inst(frame.cfg, enter.catch_dest)
-            push!(frame.ip, exceptbb)
+            push!(frame.ip, handler_entry(frame, handler))
         end
     end
 end
@@ -4793,8 +4799,7 @@ function propagate_to_error_handler!(
     # exception handler, BEFORE applying any state changes.
     curr_hand = gethandler(frame)
     if curr_hand !== nothing
-        enter = frame.src.code[curr_hand.enter_idx]::EnterNode
-        exceptbb = block_for_inst(frame.cfg, enter.catch_dest)
+        exceptbb = handler_entry(frame, curr_hand)
         if update_bbstate!(𝕃ᵢ, currstate, slot_aliases, exceptbb, currsaw_latestworld, frame)
             push!(frame.ip, exceptbb)
         end
@@ -4804,7 +4809,7 @@ end
 function update_cycle_worklists!(callback, frame::InferenceState)
     for (caller, caller_pc) in frame.cycle_backedges
         if callback(caller, caller_pc)
-            push!(caller.ip, block_for_inst(caller.cfg, caller_pc))
+            push!(caller.ip, resume_point(caller, caller_pc))
         end
     end
 end
@@ -4878,7 +4883,7 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                     @goto branch
                 elseif isa(stmt, GotoIfNot)
                     condx = stmt.cond
-                    condslot = ssa_def_slot(condx, currstate, frame)
+                    condslot = refinement_subject(condx, currstate, frame)
                     condt = abstract_eval_value(interp, condx, StatementState(currstate, currsaw_latestworld), frame)
                     if condt === Bottom
                         ssavaluetypes[currpc] = Bottom
@@ -4886,11 +4891,10 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                         @goto find_next_bb
                     end
                     orig_condt = condt
-                    if !(isa(condt, Const) || isa(condt, Conditional)) && isa(condslot, SlotNumber)
-                        vtyp = currstate[slot_id(condslot)]
+                    if !(isa(condt, Const) || isa(condt, Conditional)) && condslot !== nothing
                         # if this non-`Conditional` object is a slot, we form and propagate
                         # the conditional constraint on it
-                        condt = Conditional(condslot, vtyp.ssadef, Const(true), Const(false))
+                        condt = Conditional(condslot, subject_def(condslot, currstate, frame), Const(true), Const(false))
                     end
                     condval = maybe_extract_const_bool(condt)
                     nothrow = (condval !== nothing) || ⊑(𝕃ᵢ, orig_condt, Bool)
@@ -4941,12 +4945,12 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                                 elsestate = copy(currstate)
                                 strefine1!(elsestate, else_change)
                                 propagate_aliased_condition!(𝕃ᵢ, elsestate, condt, :else, slot_aliases)
-                            elseif condslot isa SlotNumber
+                            elseif condslot !== nothing
                                 elsestate = copy(currstate)
                             else
                                 elsestate = currstate
                             end
-                            if condslot isa SlotNumber # refine the type of this conditional object itself for this else branch
+                            if condslot !== nothing # refine the type of this conditional object itself for this else branch
                                 strefine1!(elsestate, condition_object_change(currstate, condt, condslot, :else))
                             end
                             else_changed = update_bbstate!(𝕃ᵢ, elsestate, slot_aliases, falsebb, currsaw_latestworld, frame)
@@ -4956,7 +4960,7 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                                 strefine1!(thenstate, then_change)
                                 propagate_aliased_condition!(𝕃ᵢ, thenstate, condt, :then, slot_aliases)
                             end
-                            if condslot isa SlotNumber # refine the type of this conditional object itself for this then branch
+                            if condslot !== nothing # refine the type of this conditional object itself for this then branch
                                 strefine1!(thenstate, condition_object_change(currstate, condt, condslot, :then))
                             end
                         else
@@ -5238,8 +5242,8 @@ function conditional_change(𝕃ᵢ::AbstractLattice, currstate::VarTable, condt
 end
 
 function condition_object_change(currstate::VarTable, condt::Conditional,
-                                 condslot::SlotNumber, then_or_else::Symbol)
-    vtype = currstate[slot_id(condslot)]
+                                 condslot::Int, then_or_else::Symbol)
+    vtype = currstate[condslot]
     if then_or_else === :then
         thentype = condt.thentype
         elsetype = Union{}
@@ -5249,7 +5253,7 @@ function condition_object_change(currstate::VarTable, condt::Conditional,
         elsetype = condt.elsetype
     end
     newcondt = Conditional(condt.slot, condt.ssadef, thentype, elsetype)
-    return StateRefinement(slot_id(condslot), newcondt, vtype.undef)
+    return StateRefinement(condslot, newcondt, vtype.undef)
 end
 
 # make as much progress on `frame` as possible (by handling cycles)

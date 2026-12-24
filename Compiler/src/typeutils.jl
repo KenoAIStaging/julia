@@ -204,6 +204,9 @@ function tuple_tail_elem(𝕃::AbstractLattice, @nospecialize(init), ct::Vector{
     return Vararg{widenconst(t)}
 end
 
+# Whether two operands that are both `arg` are the same value.
+names_value(@nospecialize(arg)) = arg isa SlotNumber || arg isa SSAValue
+
 # Given `fargs` from `ArgInfo` and optionally `argtypes`, compute alias groups
 # for argument positions. Returns `nothing` when no aliasing is possible (both
 # callers treat this as the identity grouping), otherwise a `Vector{Int}` where
@@ -241,7 +244,7 @@ function any_alias_candidate(
     if fargs !== nothing
         for i = 1:na
             arg_i = fargs[i]
-            if arg_i isa SlotNumber || arg_i isa SSAValue
+            if names_value(arg_i)
                 for j in 1:i-1
                     fargs[j] === arg_i && return true
                 end
@@ -264,7 +267,7 @@ end
 function merge_fargs_alias_groups!(groups::Vector{Int}, fargs::Vector{Any})
     for i = 1:length(groups)
         arg_i = fargs[i]
-        if arg_i isa SlotNumber || arg_i isa SSAValue
+        if names_value(arg_i)
             for j in 1:i-1
                 if fargs[j] === arg_i
                     groups[i] = groups[j]
