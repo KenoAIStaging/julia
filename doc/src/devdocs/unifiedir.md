@@ -1,0 +1,251 @@
+# UnifiedIR
+
+UnifiedIR is a representation of function bodies for the compiler in which control flow is part of the structure: a body is a table of
+statements and a tree of regions. There are no basic blocks, no phi nodes and no dominator tree.
+
+!!! note
+    So far this is a data structure with its tools, in the module `Compiler.UnifiedIR`. The compiler itself works on [`IRCode`](@ref
+    Julia-SSA-form-IR) and does not use it yet.
+
+The sources are in `Compiler/src/unified/`: `tables.jl` (the tables and the functions that read them), `builder.jl` (making a body),
+`edit.jl` (changes in place), `verify.jl` and `show.jl`. Their docstrings are the reference; this page is what one needs to read a body
+and to review a pass. Its examples are run by `Compiler/test/unified/run.jl`.
+
+## Reading a body
+
+This is the greatest common divisor, as `show` prints it:
+
+```text
+func(%1::Int64, %2::Int64) {
+  loop ^3 (%1, %2) {
+    param %4::Int64, %5::Int64
+    %6 = call ===(%5, 0)::Bool
+    if ^7 %6 {
+      exit ^3 (%4)
+    } else {
+      exit ^7
+    }
+    %10 = call @Base.rem(%4, %5)::Int64  [flag=0x10]
+    continue ^3 (%5, %10)
+  }
+  out %12::Int64
+  return %12
+}
+```
+
+Every statement is a **row**, and rows are numbered as they are printed. `%6` is the value of row 6, and `^7` is the operation in row
+7. An **operation** is a row that owns **regions**, the parts in braces. Lines with a `}` are not rows. Among operands, `@Base.rem` is
+the value of a constant global, `$1` a static parameter that is known to be defined, `undef` no value, and anything else a literal.
+`::T` is the type that inference found (it is left out if it is `Any` and the row has no value), and the brackets hold the flags
+(`IR_FLAG_...`) and the extra columns of a package.
+
+The model has five rules:
+
+1. Everything that a statement can refer to is a row: also arguments, loop variables, caught exceptions, and values that meet after a
+   branch.
+2. A region is a straight line of rows that is entered at its start and ends in exactly one terminator.
+3. There are four terminators. `return` and `unreachable` are what they were. `exit ^X (values)` leaves the operation `X` that is
+   around it, however deep, and goes on after it; the `out` rows behind `X` receive the values. `continue ^L (values)` starts the
+   region of the enclosing loop `L` again, with new values for its `param` rows.
+4. A row can use the value of an earlier row in its own region or in a region around it, and no other.
+5. Rows of a region run in their order.
+
+A region cannot be entered in its middle, so what rule 4 allows is always computed: where `IRCode` asks for dominance, one looks at the
+nesting. A value that is computed inside of an operation and used after it has to be carried out by an `exit`.
+
+### The operations
+
+| | |
+|:--|:--|
+| `block` | one region. Its use is that an `exit` can jump behind it, which makes any forward jump possible |
+| `if %c` | two regions, for `true` and `false`. Throws a `TypeError` if `%c` is not a `Bool` |
+| `loop (values)` | its region runs again for each `continue`. The end of the region is no jump back: every region ends in a terminator |
+| `try (scope, state...)` | the body, and a handler that runs if something in the body throws. The scope is that of `ScopedValues`, `undef` if there is none, and holds in the body only |
+| `ext` | an operation of a package, see below |
+
+An operation that nothing exits is followed by `unreachable`. A `loop` may have several regions, which stand for irreducible control flow: it is entered at the first, and `continue ^L.2` goes to
+the second. This is so rare that a pass would forget it. Therefore the name of the kind is `K_ANYLOOP`, and `isloop(body, i)` is true
+only for loops with one region: a pass either uses `isloop` and treats the others as an operation that it does not know, or handles all
+of them.
+
+### Exceptions
+
+```text
+func(%1::Any, %2::Any) {
+  try ^3 (undef, undef, false) {
+    %4 = call %1()::Any
+    stash ^3 (%4, true)
+    %6 = call %2(%4)::Any
+    exit ^3 (%6)
+  } catch {
+    param %8::Any, %9::Any, %10::Bool
+    throw_undef_if_not %10 :x
+    %12 = call tuple(%8, %9)::Any
+    exit ^3 (%12)
+  }
+  out %14::Any
+  return %14
+}
+```
+
+This is `try x = f(); g(x) catch e; (e, x) end`. Each row in the body that may throw can continue in the handler. No jump says so. The
+first `param` of the handler is the exception. The others are the *state* of the `try`: they start with the operands of the `try` after
+the scope, and each `stash` replaces them, except those for which it says `keep`. The handler sees the state at the row that threw. So
+a `stash` has an effect, although nothing uses it, and no row that may throw moves across one.
+
+A jump out of a `try` leaves its handler, and one out of the handler pops the exception. Nothing has to be written for that. `x` above
+also shows how a variable that may be undefined is represented: as two values, one of which is `undef` where there is none, and a
+`Bool` that tells. `undef` is an operand only where values are handed on (`exit`, `continue`, `loop`, `try`, `stash`), and a use of
+such a value has to be guarded.
+
+### Unordered regions and operations of packages
+
+These are for packages whose programs are equations. The compiler itself never makes them.
+
+`ext` is a statement that the compiler does not know. It has any Julia object as its descriptor, operands, and one result or, if it has
+regions, any number. Its regions are activations of their own, like the body of a closure: they end in `return`, and no jump or `stash`
+leaves them.
+
+A region marked `unordered` is a set of rows, not a sequence. Its rows can use later rows, and only uses decide what runs first:
+
+```text
+func(%1::Bool, %2::Int64) unordered {
+  %3 = call @Base.add_int(%9, 1)::Int64
+  if ^4 %1 unordered {
+    %5 = call @Base.mul_int(%2, 2)::Int64
+    exit ^4 (%5)
+  } else {
+    exit ^4 (%2)
+  }
+  out %8::Int64
+  %9 = call @Base.neg_int(%8)::Int64
+  return %3
+}
+```
+
+Ask `isbefore(body, i, j)` whether one row comes before another, and never compare numbers; `defsfirst(body)` gives the rows so that
+definitions come before uses. In a body without marks both cost nothing.
+
+## Making and changing a body
+
+A `Builder` appends rows in their final order. This makes `x -> x > 0 ? x : -x`, for an `Int`:
+
+```julia
+b = Builder()
+x = emit!(b, K_PARAM; type=Int)
+c = emit!(b, K_CALL, literalval!(b, Base.slt_int), literalval!(b, 0), x; type=Bool)
+X, arms = operation!(b, K_IF, 2); operand!(b, c)
+open!(b, arms[1])
+emit!(b, K_EXIT, x; aux=X)
+close!(b); open!(b, arms[2])
+y = emit!(b, K_CALL, literalval!(b, Base.neg_int), x; type=Int)
+emit!(b, K_EXIT, y; aux=X)
+close!(b)
+z = emit!(b, K_OUT; type=Int)
+emit!(b, K_RETURN, z)
+ir = finish!(b)
+@test isempty(verify(ir))
+```
+
+Rows never move. A pass changes a body in one of two ways:
+
+- **in place**, if the structure stays: `setoperand!`, `settype!`, `setflag!`, and `replacerow!` and `deleterow!` for rows that are
+  neither terminators, `param`, `out`, `stash` nor operations. Numbers of rows stay valid;
+- otherwise it copies the body into a new `Builder` in one walk, and changes it on the way. All numbers are new.
+
+To find what flows into the `param` and `out` rows, do not look at terminators yourself. `feeds(body)` lists every row that hands on
+values, be it an `exit`, a `continue`, a `stash`, or the operands of a `loop` or `try`:
+
+```julia
+received = [(binder(f, k), value(ir.body, f, k)) for f in feeds(ir.body) for k in 1:f.count]
+@test received == [(7, x), (7, y)]
+```
+
+## What a pass has to keep
+
+`verify(ir)` returns everything that is wrong with the form of a body: nesting, numbers of values, visibility, targets, the operands of
+each kind. It takes time linear in the size. It cannot see the following, which is what to look for in a review:
+
+1. **A row names one value for each run of its region.** `%4` in a loop is another value in the next iteration. What a pass knows of a
+   row is no longer true for the same row after a `continue`. The same goes for a replacement: a `param` of a loop can become only a
+   value from outside of the loop.
+2. **Flags hold where the row stands.** A row may be `nothrow` because of a test above it. It does not move above a `refine`, above a
+   row that may throw or not return, or above an operation with such a row or with a jump out of the region in it.
+3. **`stash` has an effect.** It can go only if every path sets the same state again, or leaves the body, before a row that may throw.
+4. **What a handler can see is used**: writes to an object that is used in the handler or after it cannot be delayed past a row that
+   may throw.
+5. **An operation can be removed** if nothing uses its `out` rows and it cannot throw itself, everything in it could be removed, it
+   ends (a `continue` says that it may not), and no jump or `stash` in it goes to an operation around it.
+6. **`undef` is not a value that a pass can choose.** Replacing a use by `undef`, because one of the edges carries it, is wrong.
+7. **If the last `exit` of an operation goes, nothing after it is reached.** The `out` rows go too, and `unreachable` follows.
+8. **The value of `gc_preserve_begin` is a token**: only `gc_preserve_end` and `exit` take one, and all exits of an operation must
+   carry the same one.
+9. **No recursion on the nesting.** 20,000 levels are possible.
+
+Where there are unordered regions, or extra columns (`ir.columns`), a pass also asks `canreplace(ir, i, j)` before it lets the users of
+row `i` use row `j`, and it keeps a dependency on a call that has an effect even if it knows the value.
+
+## Testing a pass
+
+The tools are in `Compiler/test/unified/`. Include `setup.jl` first; it finds the `Compiler` that is to be tested.
+
+**Text in, text out** (`parser.jl`). `parse_ir` reads what `show` prints, and more freely what a person writes: names in place of
+numbers, no types where they do not matter, no targets for jumps to the innermost operation, comments. Literals and types are Julia
+code. An object that Julia prints in another form, such as the `MethodInstance` of an `invoke`, is written as `&1` and given in
+`objects`. `difference(a, b)` compares two bodies, not two texts, so the names do not matter:
+
+```julia
+ir = parse_ir("""
+    func(%x::Int) {
+      block {
+        %y = call +(%x, 1)::Int   # any name will do
+        exit (%y)
+      }
+      out %z::Int
+      return %z
+    }""")
+replacerow!(ir, 3, K_CALL, (literalval!(ir, -), rowval(1), literalval!(ir, 1)))
+@test difference(ir, parse_ir("""
+    func(%1::Int) {
+      block ^2 {
+        %3 = call -(%1, 1)::Int
+        exit ^2 (%3)
+      }
+      out %5::Int
+      return %5
+    }""")) === nothing
+```
+
+`exact_text(ir)` gives a text and a list of objects from which `parse_ir` makes the same body again, whatever is in it.
+
+**The reference interpreter** (`interpreter.jl`). It says what a body means, and is written to be read. It reports a program that uses
+an undefined value, reaches `unreachable`, or has a row that throws in spite of its `nothrow` flag, has an effect in spite of its
+effect-free flag, or has a value that is not of its type. So it finds wrong flags and types even if the result is right:
+
+```julia
+@test interpret(ir, Any[5]).value == 4
+settype!(ir, 3, Int8)
+out = interpret(ir, Any[5])
+@test out.kind === :invalid && out.row == 3
+```
+
+**Random programs** (`programs.jl`). `randomprogram(rng, size)` makes a program that ends and whose results and events depend on what
+it does, and `shrink(fails, ir)` makes one smaller that shows a mistake. This is a complete test of a pass; the pass here is wrong,
+because it forgets that a `stash` has an effect:
+
+```julia
+function pass!(ir)
+    for i in 1:nrows(ir.body)
+        kind(ir.body, i) === K_STASH || continue
+        foreach(k -> setoperand!(ir, i, k, KEEP), 1:noperands(ir.body, i))
+    end
+    return ir
+end
+fails(ir) = difference(interpret(ir, Any[1, 2]), interpret(pass!(copy(ir)), Any[1, 2])) !== nothing
+programs = [randomprogram(Xoshiro(seed), 40) for seed in 1:300]
+k = findfirst(fails, programs)
+small = shrink(fails, programs[k])
+@test nrows(small.body) < nrows(programs[k].body)
+```
+
+Such a test needs a control like this one: a mistake put into the pass, to see that the test finds it.

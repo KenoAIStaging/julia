@@ -20,4 +20,6 @@ special_loading
 abioverride
 verifytrim
 unified/core
+unified/run
+unified/text
 unified/verify

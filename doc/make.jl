@@ -440,6 +440,7 @@ DevDocs = [
         "devdocs/require.md",
         "devdocs/inference.md",
         "devdocs/ssair.md",
+        "devdocs/unifiedir.md",
         "devdocs/EscapeAnalysis.md",
         "devdocs/aot.md",
         "devdocs/gc-sa.md",
