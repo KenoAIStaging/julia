@@ -1931,3 +1931,21 @@ msan_abi_cfunction() = @cfunction(msan_abi_callback, Cdouble, (Cint, MSanABIPair
         @test occursin("call void @__msan_warning_with_origin_noreturn", ir)
     end
 end
+
+# The GC must not follow the undefined pointer of an undefined variable. That would be whatever
+# is in the same register, here an argument of `undefined_root_caller`.
+@noinline function undefined_root(c, n)
+    if n > 1
+        q = c ? (string(n), 1) : (string(n), 0x02)
+    end
+    try
+        GC.gc(false)
+        n > 1 && print(q[1])
+    catch
+    end
+end
+function undefined_root_caller(a, b, c, d, e, f)
+    undefined_root(true, 1)
+    return a + b + c + d + e + f
+end
+@test undefined_root_caller((1000000 * i for i in 1:6)...) == 21000000
