@@ -535,6 +535,15 @@ using Test
         @test t2.data[2].data[1] == 42
     end
 
+    @testset "deferred applications are like `Core.apply_type`" begin
+        struct TG_Tree{T}
+            children::Tuple{Vararg{TG_Tree{T}}}
+        end
+        @test fieldtype(TG_Tree{Int}, 1) === Tuple{Vararg{TG_Tree{Int}}}
+        # the parameters are checked
+        @test_throws TypeError @eval struct TG_BadParam{T}; x::Tuple{TG_BadParam{T}, "a"}; end
+    end
+
     @testset "TypeApp reflection" begin
         ta = Core.TypeApp(Vector, Int)
         @test ta isa Core.TypeApp

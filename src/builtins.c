@@ -1998,7 +1998,9 @@ int jl_valid_type_param(jl_value_t *v)
         jl_is_module(v);
 }
 
-JL_CALLABLE(jl_f_apply_type)
+// `Core.apply_type`. With a `dcache`, new types that reference the types of a typegroup which is
+// being resolved are recorded there, as with `jl_apply_type_deferred`.
+jl_value_t *jl_apply_type_checked(jl_value_t **args, uint32_t nargs, jl_deferred_typecache_t *dcache)
 {
     JL_NARGSV(apply_type, 1);
     int i;
@@ -2015,7 +2017,7 @@ JL_CALLABLE(jl_f_apply_type)
                 jl_type_error_rt("Tuple", "parameter", (jl_value_t*)jl_type_type, pi);
             }
         }
-        return jl_apply_tuple_type_v(&args[1], nargs-1);
+        return jl_apply_type_deferred(args[0], &args[1], nargs-1, dcache);
     }
     else if (args[0] == (jl_value_t*)jl_uniontype_type) {
         // Union{} has extra restrictions, so it needs to be checked after
@@ -2057,12 +2059,17 @@ JL_CALLABLE(jl_f_apply_type)
                                  pi);
             }
         }
-        return jl_apply_type(args[0], &args[1], nargs-1);
+        return jl_apply_type_deferred(args[0], &args[1], nargs-1, dcache);
     }
     else if (jl_is_datatype(args[0])) {
         jl_type_error("apply_type", (jl_value_t*)jl_unionall_type, args[0]);
     }
     jl_type_error("Type{...} expression", (jl_value_t*)jl_unionall_type, args[0]);
+}
+
+JL_CALLABLE(jl_f_apply_type)
+{
+    return jl_apply_type_checked(args, nargs, NULL);
 }
 
 // generic function reflection ------------------------------------------------
