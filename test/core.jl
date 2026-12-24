@@ -6302,6 +6302,15 @@ struct D16424{T<:Real,S<:Real}
 end
 @test D16424 !== orig_D16424
 
+abstract type E16424{T,S} <: Ref{T} end
+const orig_E16424 = E16424
+
+abstract type E16424{T,S} <: Ref{T} end
+@test E16424 === orig_E16424
+
+abstract type E16424{T,S} <: Ref{S} end
+@test E16424 !== orig_E16424
+
 # issue #20999, allow more type redefinitions
 struct T20999
     x::Array{T} where T<:Real

@@ -3037,10 +3037,16 @@ int equiv_type(jl_value_t *ta, jl_value_t *tb) JL_CANSAFEPOINT
     jl_value_t *a=NULL, *b=NULL;
     int ok = 1;
     JL_GC_PUSH2(&a, &b);
-    a = jl_rewrap_unionall((jl_value_t*)jl_atomic_load_relaxed(&dta->super), dta->name->wrapper);
-    b = jl_rewrap_unionall((jl_value_t*)jl_atomic_load_relaxed(&dtb->super), dtb->name->wrapper);
-    // if tb recursively refers to itself in its supertype, assume that it refers to ta
-    // before checking whether the supertypes are equal
+    // For `X{T,S} <: Sup{T}`, compare `Tuple{Sup{T},X{T,S}} where {T,S}`, where `X{T,S}` tells
+    // which parameter each variable is. Without it, `Sup{T} where {T,S}` is equal to
+    // `Sup{S} where {T,S}`.
+    jl_value_t *pa[2] = {(jl_value_t*)jl_atomic_load_relaxed(&dta->super), (jl_value_t*)dta};
+    jl_value_t *pb[2] = {(jl_value_t*)jl_atomic_load_relaxed(&dtb->super), (jl_value_t*)dtb};
+    a = jl_apply_tuple_type_v(pa, 2);
+    b = jl_apply_tuple_type_v(pb, 2);
+    a = jl_rewrap_unionall(a, dta->name->wrapper);
+    b = jl_rewrap_unionall(b, dtb->name->wrapper);
+    // `b` refers to tb as `X`, and maybe also in the supertype. Assume that tb is ta.
     b = jl_substitute_datatype(b, dtb, dta);
     if (!jl_types_equal(a, b))
         goto no;
