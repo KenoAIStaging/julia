@@ -4651,7 +4651,7 @@ end
 end
 
 function handle_control_backedge!(interp::AbstractInterpreter, frame::InferenceState, from::Int, to::Int)
-    if from > to
+    if from >= to # a jump to itself is a loop, too
         if is_effect_overridden(frame, :terminates_locally)
             # this backedge is known to terminate
         else
@@ -4948,8 +4948,8 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                         else
                             else_changed = update_bbstate!(𝕃ᵢ, currstate, slot_aliases, falsebb, currsaw_latestworld, frame)
                         end
+                        handle_control_backedge!(interp, frame, currpc, stmt.dest)
                         if else_changed
-                            handle_control_backedge!(interp, frame, currpc, stmt.dest)
                             push!(W, falsebb)
                         end
                         @goto fallthrough
@@ -4966,6 +4966,7 @@ function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextr
                     @goto find_next_bb
                 elseif isa(stmt, EnterNode)
                     ssavaluetypes[currpc] = Any
+                    stmt.catch_dest == 0 || handle_control_backedge!(interp, frame, currpc, stmt.catch_dest)
                     add_curr_ssaflag!(frame, IR_FLAG_NOTHROW)
                     if isdefined(stmt, :scope)
                         scopet = abstract_eval_value(interp, stmt.scope, StatementState(currstate, currsaw_latestworld), frame)

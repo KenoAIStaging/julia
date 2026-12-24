@@ -338,6 +338,33 @@ end
     for i = 1:n; end
 end |> !Compiler.is_terminates
 
+# a jump to itself is a backedge, too
+function goto_self(ok)
+    ok && return nothing
+    @label l
+    @goto l
+end
+@test Base.infer_effects(goto_self, (Bool,)) |> !Compiler.is_terminates
+
+# loops that lowering doesn't create: a conditional jump backwards, and a `try` whose `catch` block
+# comes before it
+for code in (Any[nothing, GotoIfNot(Core.Argument(2), 1), ReturnNode(nothing)],
+             Any[GotoNode(3), Expr(:pop_exception, SSAValue(3)), EnterNode(2), Expr(:call, throw, nothing),
+                 ReturnNode()])
+    function gen_loop(world::UInt, source, _, _)
+        ci = make_codeinfo(copy(code); slottypes=Any[Any, Any])
+        ci.slotnames = Symbol[:var"#self#", :ok]
+        ci.nargs = 2
+        ci.isva = false
+        return ci
+    end
+    loop = @eval function (ok)
+        $(Expr(:meta, :generated, gen_loop))
+        $(Expr(:meta, :generated_only))
+    end
+    @test Base.infer_effects(loop, (Bool,)) |> !Compiler.is_terminates
+end
+
 # interprocedural-recursion should taint `terminates` **appropriately**
 function sumrecur(a, x)
     isempty(a) && return x
