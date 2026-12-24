@@ -301,6 +301,8 @@
   (cond ((symbol? e)      (lookup e renames e))
         ((or (not (pair? e)) (quoted? e))  e)
         ((memq (car e) '(-> function scope-block)) e)
+        ((and (memq (car e) '(symbolicblock break continue)) (pair? (cdr e))) ;; skip the label
+         `(,(car e) ,(cadr e) ,@(map (lambda (x) (replace-vars x renames)) (cddr e))))
         (else
          (cons (car e)
                (map (lambda (x) (replace-vars x renames))
@@ -3574,7 +3576,8 @@
   (cond ((or (eq? e UNUSED) (underscore-symbol? e)) tab)
         ((symbol? e) (put! tab e #t))
         ((and (pair? e) (memq (car e) '(global globalref))) tab)
-        ((and (pair? e) (eq? (car e) 'symbolicblock)) (free-vars- (caddr e) tab))
+        ((and (pair? e) (memq (car e) '(symbolicblock break))) ;; skip the label
+         (if (length> e 2) (free-vars- (caddr e) tab) tab))
         ((and (pair? e) (eq? (car e) 'with-static-parameters)) (free-vars- (cadr e) tab))
         ((or (atom? e) (quoted? e)) tab)
         ((eq? (car e) 'lambda)
@@ -3727,6 +3730,8 @@
                                          (method-expr-static-parameters e)
                                          (caddr e) tab))))
         ((module toplevel) e)
+        ((symbolicblock break) ;; skip the label
+         (if (length> e 2) (analyze-vars (caddr e) env captvars sp tab)))
         (else (for-each (lambda (x) (analyze-vars x env captvars sp tab))
                         (cdr e))))))
 
@@ -4128,7 +4133,10 @@ f(x) = yt(x)
             ((eq? (car e) 'return)
              (begin0 (visit (cadr e))
                      (kill)))
-            ((memq (car e) '(break label symbolicgoto))
+            ((eq? (car e) 'break)
+             (begin0 (and (length> e 2) (visit (caddr e)))
+                     (kill)))
+            ((memq (car e) '(label symbolicgoto))
              (kill)
              #f)
             ((eq? (car e) 'symboliclabel)
@@ -4300,10 +4308,9 @@ f(x) = yt(x)
        (else
         (case (car e)
           ((quote top core globalref thismodule thisfunction lineinfo line inert module toplevel null true false meta) e)
-          ((break)
-           ;; break may have a value that needs closure conversion
+          ((symbolicblock break) ;; skip the label
            (if (length> e 2)
-               `(break ,(cadr e) ,(cl-convert (caddr e) fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals))
+               `(,(car e) ,(cadr e) ,(cl-convert (caddr e) fname lam namemap defined #f interp opaq toplevel-pure parsed-method-stack globals locals))
                e))
           ((toplevel_pure)
            ;; Used to wrap the Expr returned from generation functions: do not
