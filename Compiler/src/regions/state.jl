@@ -134,6 +134,7 @@ mutable struct RegionState
     const same::Vector{Int32}
     env::Environment
     saw_latestworld::Bool
+    after::Vector{Union{Fact,Nothing}} # for each row, what is known behind it if it has brought a fact; empty if no row has
     inferred::Union{Nothing,UnifiedIR.IR} # for the optimizer, from `finish_regions!` on
 end
 function RegionState(source::Source, types::Vector{Any})
@@ -141,5 +142,5 @@ function RegionState(source::Source, types::Vector{Any})
     env = Environment(nothing, types, same)
     entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
     entry[1] = env
-    return RegionState(source, entry, Readers(length(types)), same, env, false, nothing)
+    return RegionState(source, entry, Readers(length(types)), same, env, false, Union{Fact,Nothing}[], nothing)
 end

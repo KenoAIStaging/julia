@@ -84,6 +84,13 @@ function finishrow!(interp::AbstractInterpreter, frame::InferenceState, row::Int
         known = assume(𝕃ᵢ, frame, env, cond, true)
         known === nothing || (env = known)
     end
+    if env.facts !== regions.env.facts
+        # The type of an operand can be narrower from here on. The optimizer has to know, since later calls were inferred with that.
+        isempty(regions.after) && (regions.after = Union{Fact,Nothing}[nothing for _ = 1:length(frame.ssavaluetypes)])
+        regions.after[row] = env.facts
+    elseif !isempty(regions.after)
+        regions.after[row] = nothing
+    end
     regions.env = env
     assign!(𝕃ᵢ, frame, row, rt)
     return true

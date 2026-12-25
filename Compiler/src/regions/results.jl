@@ -58,23 +58,24 @@ end
 For the walk of `inferred_ir`: which facts hold where it is. `now[i]` is the last fact about row `i`. At the end of a region those that it
 has brought are gone: `past` has what was there before them. `open` are the regions with facts that are around, the innermost one last.
 """
-struct Narrowing{L<:AbstractLattice}
-    lattice::L
-    plan::Plan
-    now::Vector{Union{Nothing,Narrowed}}
-    seen::Vector{Int32} # for each row, the last segment that had a fact about it
-    past::Vector{Tuple{Int,Union{Nothing,Narrowed}}}
-    open::Vector{NarrowedRegion}
+mutable struct Narrowing{L<:AbstractLattice}
+    const lattice::L
+    const plan::Plan
+    const now::Vector{Union{Nothing,Narrowed}}
+    const seen::Vector{Int32} # for each row, the last list that had a fact about it
+    lists::Int32 # how many lists have been read
+    const past::Vector{Tuple{Int,Union{Nothing,Narrowed}}}
+    const open::Vector{NarrowedRegion}
 end
 function Narrowing(𝕃::AbstractLattice, p::Plan)
     n = nrows(p.ir.body)
     now = Vector{Union{Nothing,Narrowed}}(undef, n)
     fill!(now, nothing)
-    return Narrowing(𝕃, p, now, zeros(Int32, n), Tuple{Int,Union{Nothing,Narrowed}}[], NarrowedRegion[NarrowedRegion(n, 0, nothing)])
+    return Narrowing(𝕃, p, now, zeros(Int32, n), Int32(0), Tuple{Int,Union{Nothing,Narrowed}}[], NarrowedRegion[NarrowedRegion(n, 0, nothing)])
 end
 
-"Segment `s` starts, in region `r`, and `env` is known there. Its first row that is no binder is `place`."
-function narrow!(x::Narrowing, env::Environment, s::Int, r::Int, place::Int)
+"The list `f` is known at row `place` in region `r`: where a segment starts, its first row that is no binder, or behind a row that has brought facts."
+function narrow!(x::Narrowing, f::Union{Fact,Nothing}, r::Int, place::Int)
     while x.open[end].last < place
         height = pop!(x.open).height
         while length(x.past) > height
@@ -82,8 +83,8 @@ function narrow!(x::Narrowing, env::Environment, s::Int, r::Int, place::Int)
             x.now[row] = old
         end
     end
-    f = env.facts
     f === nothing && return nothing
+    list = (x.lists += Int32(1))
     around = x.open[end]
     last = terminator(x.plan.ir.body, r)
     if around.last == last
@@ -95,8 +96,8 @@ function narrow!(x::Narrowing, env::Environment, s::Int, r::Int, place::Int)
     while f !== around.facts
         f = f::Fact
         row = f.row
-        if x.seen[row] != s # the first one in the list counts
-            x.seen[row] = s % Int32
+        if x.seen[row] != list # the first one in the list counts
+            x.seen[row] = list
             typ = widenslotwrapper(ignorelimited(f.typ))
             old = x.now[row]
             was = old === nothing ? ignorelimited(rowtype(x.plan, row)) : old.typ
@@ -155,7 +156,7 @@ end
     inferred_ir(interp, frame::InferenceState)::UnifiedIR.IR
 
 A body of its own for the optimizer: types without `Conditional` and `MustAlias`, flags and infos per row. Where a fact is narrower than
-the type of its row, at the start of a segment, a `refine` stands there if a later row uses it. Control ends with an `unreachable` after a row
+the type of its row, at the start of a segment or behind the row that brought it, a `refine` stands there if a later row uses it. Control ends with an `unreachable` after a row
 of type `Union{}` and where no edge got to; an `if` that cannot throw and has one live arm is that arm, one that always throws
 is a `typeassert`; a handler that nothing reaches is gone. If a call goes with that, its edges are added to those of the frame.
 """
@@ -181,7 +182,7 @@ function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
             continue
         end
         env.facts === nothing || known !== nothing || (known = Narrowing(optimizer_lattice(interp), p))
-        known === nothing || narrow!(known, env, s, r, i)
+        known === nothing || narrow!(known, env.facts, r, i)
         while i <= last(rows)
             if known !== nothing
                 for q in 1:noperands(b, i)
@@ -207,6 +208,11 @@ function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
             elseif k === K_TRY && length(UnifiedIR.regions(b, i)) == 2
                 handler = first(regionrows(b, last(UnifiedIR.regions(b, i))))
                 regions.entry[block_for_inst(frame.cfg, handler)] === nothing && UnifiedIR.drophandler!(p, i)
+            end
+            facts = i == last(rows) || isempty(regions.after) ? nothing : regions.after[i]
+            if facts !== nothing
+                known === nothing && (known = Narrowing(optimizer_lattice(interp), p))
+                narrow!(known, facts, r, i + 1)
             end
             i += 1
         end

@@ -213,7 +213,7 @@ host(x) = Base.add_int(hostvalue::Int, x)
         # The method is still in the table, so the host starts from the same `Source`, and nothing has reached that.
         @test source(host, Int) === s && string(s.src.code) == code && s.src.ssaflags == flags
         frame = Compiler.typeinf_frame(interp, instance(host, Int), true)
-        @test frame.regions !== nothing && Core.OpaqueClosure(Compiler.inflate_ir(frame.src))(2) == 3
+        @test frame.regions !== nothing && any(x -> occursin("hostvalue", string(x)), frame.src.code) && !any(x -> occursin("100", string(x)), frame.src.code)
     end
 end
 @testset "only who asks gets a frame on regions" begin
@@ -236,6 +236,17 @@ catch
     0
 end
 endsearly(x) = (error("no"); println(x))
+@noinline maybepair(i::Int)::Union{Nothing,Tuple{Bool,Int}} = i > 100 ? nothing : (true, i)
+bothfields(i) = (y = maybepair(i); (y[1], y[2])) # `y[1]` throws for `nothing`, so `y` is a tuple behind it
+function zipped(xs, ys)
+    x, y, s = iterate(xs), iterate(ys), 0
+    while x !== nothing
+        s += x[1] - y[1]
+        x, y = iterate(xs, x[2]), iterate(ys, y[2])
+    end
+    return s
+end
+laterarm(i, c) = (y = maybepair(i); a = y[1]; c ? y[2] : a)
 
 @testset "the inferred body" begin
     body(f, types...) = framefor(f, types...).regions.inferred::IR
@@ -250,6 +261,27 @@ endsearly(x) = (error("no"); println(x))
     ir = body(endsearly, Any)
     @test kind(ir.body, nrows(ir.body)) === K_UNREACHABLE && !any(x -> x === GlobalRef(Main, :println), ir.body.literals[[aux(ir.body, i) for i in 1:nrows(ir.body) if kind(ir.body, i) === K_GETGLOBAL]])
     @test all(i -> !(rowtype(ir, i) isa Union{Compiler.Conditional,Compiler.MustAlias,Compiler.LimitedAccuracy}), 1:nrows(ir.body))
+    # what a call in the middle of a segment says about its operand, there and in the regions that follow
+    for (f, types...) in Any[(bothfields, Int), (laterarm, Int, Bool)]
+        ir = body(f, types...)
+        i = onlyrow(ir, K_REFINE)
+        x = rowof(only(operands(ir.body, i)))
+        first_, second = filter(j -> kind(ir.body, j) === K_CALL && any(y -> y in (rowval(x), rowval(i)), operands(ir.body, j)), 1:nrows(ir.body))
+        @test rowtype(ir, i) === Tuple{Bool,Int} && i == first_ + 1
+        @test rowval(x) in operands(ir.body, first_) && rowval(i) in operands(ir.body, second)
+    end
+end
+
+"The reads of a field in the optimized code of `f` whose object may be of several types: nothing better than the generic `getfield` can do that."
+function unionreads(@nospecialize(f), types...)
+    src = Compiler.typeinf_frame(RegionInterp(), instance(f, types...), true).src
+    typ(@nospecialize x) = Compiler.widenconst(Compiler.argextype(x, src, Compiler.VarState[]))
+    callee(@nospecialize x) = Compiler.singleton_type(Compiler.argextype(x, src, Compiler.VarState[]))
+    return count(x -> Base.isexpr(x, :call) && callee(x.args[1]) === getfield && !isconcretetype(typ(x.args[2])), src.code)
+end
+@testset "a type that a call says about its operand" begin
+    @test unionreads(bothfields, Int) == unionreads(laterarm, Int, Bool) == unionreads(zipped, Vector{Int}, Vector{Int}) == 0
+    @test unionreads(x -> getfield(x, 1), Union{Tuple{Int},Tuple{Bool}}) == 1 # the count sees one
 end
 
 @testset "the frame has jumps again" begin
@@ -274,7 +306,8 @@ end
 split3(x) = x isa String ? 1 : x isa Union{Int,Float64} ? x + 1 : nothing
 const PROGRAMS = Any[(counted, [1, 2, 4]), (counted, Int[]), (firsterror, 2), (firsterror, 5), (split3, 2.5), (split3, "a"), (split3, 1), (twotries, [1, 2]),
     (twotries, [1]), (twotries, [1, 2, 3]), (notabool, nothing), (notabool, 1), (cannotthrow, 1), (narrowarm, 2), (deadarm, 3), (endsearly, 1), (gcd, 12, 18),
-    (div, 1, 0), (sort, [3, 1, 2]), (string, 1, "a", 2.5), (parse, Int, "12x"), (join, ["a", "b"], ","), (reverse, "abc")]
+    (div, 1, 0), (bothfields, 3), (bothfields, 150), (laterarm, 3, true), (zipped, [1, 2, 3], [3, 2, 1]), (zipped, [1, 2], [1]),
+    (sort, [3, 1, 2]), (string, 1, "a", 2.5), (parse, Int, "12x"), (join, ["a", "b"], ","), (reverse, "abc")]
 
 "`f(args...)` as the import has it, against the inferred body, where each row also has to keep what its type and flags promise."
 function inferredruns(@nospecialize(f), types, args)
