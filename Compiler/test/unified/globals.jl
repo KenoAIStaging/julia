@@ -269,7 +269,12 @@ end
     @test edgesof("%z = call tuple(1)::Any $FLAG\n return %z", p -> UnifiedIR.setoperand!(p, 5, 2,
         UnifiedIR.insertrow!(p, 5, K_CALL, (UnifiedIR.globalval!(p, GlobalRef(Core, :tuple)), rowval(4)), Any, Compiler.IR_FLAGS_REMOVABLE))) == all
     @test edgesof("call println(%y)\n return 1") == all
+    @test isempty(edgesof("call println(%y)\n return 1", p -> drop!(p, 5)))
     @test edgesof("loop (1) {\n param %p\n %w = call tuple(%y)::Any $FLAG\n continue (%w)\n }\n unreachable") == all
+    # what an extra column names stays too, if that counts as a use
+    named(uses) = edgesof("%z = call tuple(1)::Any\n return %z", p -> (addcolumn!(p.ir, Column(:clock, Operand[]; remap=(v, f) -> Operand[f(x) for x in v], uses));
+        p.ir.columns[1].values[5] = Operand[rowval(4)]))
+    @test isempty(named(false)) && named(true) == all
 end
 
 # A column in which no row may stand for one with another value: then the value of the call has to stay.

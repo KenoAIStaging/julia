@@ -57,6 +57,7 @@ Which rows does something need? What only values need that nobody uses gets no e
 """
 function neededrows(p::Plan)
     needed = zeros(Bool, nnumbers(p))
+    need(x::Operand) = (x = resolve(p, x); isrow(x) && (needed[rowof(x)] = true); nothing)
     # Backwards, so uses come first. Two sorts of uses do not, and those rows always count as needed: a `continue`, for what
     # goes round a loop, and what the plan adds, which has the highest numbers.
     for d in nnumbers(p):-1:1
@@ -64,10 +65,8 @@ function neededrows(p::Plan)
             needed[d] = false
         elseif needed[d] || isadded(p, d) || !isremovable(p, d)
             needed[d] = true
-            for x in operands(p, d)
-                x = resolve(p, x)
-                isrow(x) && (needed[rowof(x)] = true)
-            end
+            foreach(need, operands(p, d))
+            isempty(p.ir.columns) || columnuses(need, p, d)
         end
     end
     return needed
