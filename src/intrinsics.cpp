@@ -1292,8 +1292,10 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
    if (t1 != t2) {
         // if they aren't the same type, use the expr type
         // to instantiate a union-split optimization
-        x = update_julia_type(ctx, x, rt_hint);
-        y = update_julia_type(ctx, y, rt_hint);
+        // Both sides are here, but `rt_hint` is only about the one that is taken: if it excludes the type of a side, the
+        // condition chooses the other one, which is no error.
+        x = update_julia_type(ctx, x, rt_hint, /*allow_mismatch*/true);
+        y = update_julia_type(ctx, y, rt_hint, /*allow_mismatch*/true);
         t1 = x.typ;
         t2 = y.typ;
         if (t1 == jl_bottom_type)
@@ -1301,8 +1303,8 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
         if (t2 == jl_bottom_type)
             return x;
         if (t1 != t2 && jl_is_uniontype(rt_hint) && is_uniontype_anyunboxed(rt_hint)) {
-            x = convert_julia_type_to_union(ctx, x, rt_hint, false);
-            y = convert_julia_type_to_union(ctx, y, rt_hint, false);
+            x = convert_julia_type_to_union(ctx, x, rt_hint, true);
+            y = convert_julia_type_to_union(ctx, y, rt_hint, true);
             t1 = x.typ;
             t2 = y.typ;
         }

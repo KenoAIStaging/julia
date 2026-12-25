@@ -587,6 +587,27 @@ let v = Union{Int8,Int16,Int32,Int64,Float64}[Int8(1), 2.5]
     @test ifelse_union_large(false, v) === Int8(1)
 end
 
+# ifelse where the type of the result excludes what the arm that is not taken has
+ifelse_excluded_arm(x) = (y = Base.inferencebarrier(x)::Union{Int,String}; Core.ifelse(y isa Int, y, 1))
+@test ifelse_excluded_arm("a") === 1
+@test ifelse_excluded_arm(3) === 3
+mutable struct IfelseBox; a; end
+struct IfelseNever; a; end
+@noinline ifelse_three(n) = n % 3 == 0 ? 1 : n % 3 == 1 ? "u" : nothing
+function ifelse_excluded_in_handler(n, @nospecialize(u))
+    b = u
+    c = ifelse_three(n)
+    if u isa IfelseBox
+        try
+            b = b::DataType
+        catch
+            c = Core.ifelse(b isa IfelseNever, b, c)
+        end
+    end
+    return c
+end
+@test [ifelse_excluded_in_handler(n, IfelseBox(1)) for n in 0:2] == Any[1, "u", nothing]
+
 # issue 29864
 const c29864 = VecElement{Union{Int,Nothing}}(2)
 @noinline f29864() = c29864
