@@ -130,6 +130,24 @@ end
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 2
 end
 
+# With a jump into a handler too.
+const IDENTITY = Base.uncompressed_ir(which(identity, (Any,)))
+function jumpsin_code(world::UInt, source, self, x)
+    src = copy(IDENTITY)
+    src.code = Any[Core.EnterNode(4), nothing, Core.GotoNode(4), Core.ReturnNode(Core.SlotNumber(2))]
+    src.ssavaluetypes, src.ssaflags, src.debuginfo = 4, zeros(UInt32, 4), Core.DebugInfo(:none)
+    return src
+end
+@eval jumpsin(x) = ($(Expr(:meta, :generated, jumpsin_code)); $(Expr(:meta, :generated_only)))
+
+@testset "`code_ircode` of a body that is refused" begin
+    interp = nativeinterpreter(true)
+    n = @atomic Compiler.UNIFIED_REFUSED.n
+    @test only(Base.code_ircode(jumpsin, (Int,); interp, unified=true)) == (only(methods(jumpsin)) => Any)
+    @test only(Base.code_ircode(jumpsin, (Int,); interp)).second === Int
+    @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 2
+end
+
 @testset "unordered: again until nothing changes" begin
     # `if` names a row that comes later, and that is a constant only after this pass over it.
     text = """

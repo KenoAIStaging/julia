@@ -134,3 +134,38 @@ end
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1
     @test new.stmts.stmt[end] == Core.ReturnNode(Core.Argument(2))
 end
+
+@inline checked_get(v, i) = (@boundscheck checkbounds(v, i); @inbounds v[i])
+Base.@propagate_inbounds next_get(v, i) = checked_get(v, i) + 1
+
+reads_counter(x::Int) = x + counter
+
+@testset "what the caller asks for and gets, $(on ? "UnifiedIR" : "IRCode")" for on in (true, false)
+    @testset "edges" begin
+        inlining = InliningState(nativeinterpreter(on))
+        optimize_ircode(first(inferred_ircode(on, works, (Int, Int))), inlining)
+        @test any(e -> e isa Core.CodeInstance && Compiler.get_ci_mi(e).def.name === :total, inlining.edges)
+    end
+    @testset "worlds" begin
+        ir, opt = inferred_ircode(on, works, (Int, Int))
+        world = Compiler.get_inference_world(opt.inlining.interp)
+        ir = Compiler.compact!(ir)
+        ir = IRCode(ir.stmts, ir.cfg, ir.debuginfo, ir.argtypes, ir.meta, ir.sptypes, Compiler.WorldRange(world, world))
+        opt.src.min_world, opt.src.max_world = UInt(1), typemax(UInt)
+        new = optimize_ircode(ir, opt)
+        @test new.valid_worlds == Compiler.WorldRange(world, world) == Compiler.world_range(opt.src)
+    end
+    @testset "globals" begin
+        partitions(ir) = count(x -> x isa Core.BindingPartition, ir.stmts.stmt)
+        ir, opt = inferred_ircode(on, reads_counter, (Int,))
+        @test partitions(optimize_ircode(ir, opt)) > 0
+        @test partitions(optimize_ircode(first(inferred_ircode(on, reads_counter, (Int,))), nativeinterpreter(on))) == 0
+    end
+    @testset "propagate_inbounds" begin
+        always(ir) = count(x -> isexpr(x, :boundscheck) && x.args == Any[true], ir.stmts.stmt)
+        for how in (nativeinterpreter, on -> InliningState(nativeinterpreter(on))), propagate_inbounds in (true, false)
+            ir = first(inferred_ircode(on, next_get, (Vector{Int}, Int)))
+            @test (always(optimize_ircode(ir, how(on); propagate_inbounds)) == 0) == propagate_inbounds
+        end
+    end
+end

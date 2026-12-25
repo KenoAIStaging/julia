@@ -16,8 +16,11 @@ interpreter, on `UnifiedIR` or on `IRCode`, see `OptimizationParams.unified`; no
 - `ir` may be changed. Pass a `copy` to keep it. The infos are shared with a copy, and with them bodies of callees that the
   passes on `IRCode` use up: to optimize both, set `OptimizationParams.preserve_local_sources`.
 - What is inlined is decided for the interpreter as always: by its `src_inlining_policy`, `OptimizationParams`, lattice and
-  code cache. The edges go to `inlining.edges`. The code is valid only while they hold, and in the worlds of `ir`, which
-  should be only that of the interpreter if it calls anything that is inlined.
+  code cache. The code is valid only in the worlds of `ir`, which should be only that of the interpreter if it calls
+  anything that is inlined.
+- The edges of what is inlined go to `inlining.edges`, or `opt.inlining.edges`. The code is valid only while they and the
+  edges of the inference that made `ir` hold: a call that is deleted, and not inlined, leaves no edge here. With only an
+  `interp` nobody gets the edges, so that method is for code that is not kept when a method changes.
 - With `opt`, the result and `opt.src` get the worlds in which both were valid and the globals mean the same.
 """
 function optimize_ircode(ir::IRCode, opt::OptimizationState; inline::Bool=true)

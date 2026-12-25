@@ -236,9 +236,16 @@ end
 optimized_code(opt::Compiler.OptimizationState) = Compiler.run_passes_ipo_safe(opt.src, opt)
 optimized_code(on::Bool, @nospecialize(f), types, code::Vector{Any}) = optimized_code(inferred_code(on, f, types, code))
 
+global counter::Int = 0
+@inline addone(x::Int) = x + 1
+
 @testset "a body that is refused" begin
-    # a `try` without a body, which no lowering makes
-    code() = Any[Expr(:call, GlobalRef(@__MODULE__, :note), Argument(2)), EnterNode(3), ReturnNode(Argument(2))]
+    # A `try` without a body, which no lowering makes. Before that there is something to do for each pass: a callee to
+    # inline, a tuple for SROA, and a global whose type is resolved last.
+    global_(name) = GlobalRef(@__MODULE__, name)
+    code() = Any[Expr(:call, global_(:note), Argument(2)), Expr(:call, global_(:addone), Argument(2)),
+        Expr(:call, GlobalRef(Core, :tuple), SSAValue(2), 1), Expr(:call, GlobalRef(Core, :getfield), SSAValue(3), 1),
+        global_(:counter), Expr(:call, global_(:note), SSAValue(5)), EnterNode(8), ReturnNode(SSAValue(4))]
     n = refused()
     old = optimized_code(false, identity, (Int,), code())
     @test refused() == n
@@ -246,9 +253,12 @@ optimized_code(on::Bool, @nospecialize(f), types, code::Vector{Any}) = optimized
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1
     @test string(new) == string(old)
     # Stopping early, it goes the other way too, as far as that is the same.
-    opt = inferred_code(true, identity, (Int,), code())
-    for (stage, name) in (1 => "CC: COMPACT_1", 2 => "CC: COMPACT_2", 3 => "CC: SROA")
-        @test string(Compiler.run_passes_ipo_safe(copy(opt.src), opt, stage)) == string(Compiler.run_ircode_passes(copy(opt.src), opt, name))
+    stopped = map((1 => "CC: COMPACT_1", 2 => "CC: COMPACT_2", 3 => "CC: SROA")) do (stage, name)
+        input() = (opt = inferred_code(true, identity, (Int,), code()); (opt.src, opt))
+        ir = string(Compiler.run_passes_ipo_safe(input()..., stage))
+        @test ir == string(Compiler.run_ircode_passes(input()..., name))
+        ir
     end
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 3
+    @test allunique([stopped..., string(new)]) # or it would not show where it stopped
 end

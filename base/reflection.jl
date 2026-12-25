@@ -470,7 +470,8 @@ internals.
   If it is `nothing` (default), all passes are run.
   The names are `Core.Compiler.pass_names(interp)`.
 - `unified::Bool = false`: optional, return the code after the passes on `UnifiedIR`
-  as the `UnifiedIR` itself, whether `interp` uses these passes or not.
+  as the `UnifiedIR` itself, whether `interp` uses these passes or not. For the rare body that `UnifiedIR` cannot hold
+  the result is `method => Any`, as if inference had failed; without `unified` there is code for it.
 
 # Examples
 

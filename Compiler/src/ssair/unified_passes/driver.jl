@@ -145,6 +145,7 @@ end
     typeinf_unifiedir(interp, mi::MethodInstance, optimize_until=nothing) -> (ir::Union{UnifiedIR.IR,Nothing}, returntype::Type)
 
 As `typeinf_ircode`, but the passes on `UnifiedIR` run whatever `OptimizationParams.unified` says, and their result is not exported.
+If the body is refused, or if inference fails, `ir` is `nothing` and `returntype` is `Any`.
 """
 typeinf_unifiedir(interp::AbstractInterpreter, match::MethodMatch, optimize_until::Union{Int,String,Nothing}=nothing) =
     typeinf_unifiedir(interp, specialize_method(match), optimize_until)
