@@ -444,3 +444,19 @@ end
         end
     end
 end
+
+include("../newinterp.jl")
+@newinterp PolicyInterpreter
+const ASKED = Any[]
+function Compiler.src_inlining_policy(interp::PolicyInterpreter, @nospecialize(src), @nospecialize(info::Compiler.CallInfo), stmt_flag::UInt32)
+    push!(ASKED, typeof(src))
+    return @invoke Compiler.src_inlining_policy(interp::Compiler.AbstractInterpreter, src::Any, info::Compiler.CallInfo, stmt_flag::UInt32)
+end
+@testset "the policy of a package is asked about an `IRCode`, $(on ? "UnifiedIR" : "IRCode")" for on in (true, false)
+    empty!(ASKED)
+    for name in CALLS
+        Base.code_ircode(getglobal(Evaluated, name), (Int,); interp=PolicyInterpreter(; opt_params=Compiler.OptimizationParams(; unified=on)))
+    end
+    @test count(==(Compiler.IRCode), ASKED) > length(CALLS) ÷ 2
+    @test !any(T -> T <: Compiler.AbstractEvaluatedBody, ASKED)
+end

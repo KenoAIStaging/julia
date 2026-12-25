@@ -698,8 +698,11 @@ function conclude(r::Evaluator)
     return maybe_singleton_const(rt), nothrow, noub
 end
 
-"What `semi_concrete_eval_call` makes of an evaluation: `result` is the call without the knowledge about its arguments."
-function evaluated_call_result(result::MethodCallResult, edge::CodeInstance, proof::InferenceProof, x::Evaluation)
+"""
+What `semi_concrete_eval_call` makes of an evaluation: `result` is the call without the knowledge about its arguments.
+Without `regions` the body is an `IRCode`: a package reads it there, or is asked by its `src_inlining_policy`.
+"""
+function evaluated_call_result(result::MethodCallResult, edge::CodeInstance, proof::InferenceProof, x::Evaluation, regions::Bool)
     rt = x.rettype
     @assert !isa(rt, Union{Conditional,MustAlias})
     # as there: `const_prop_call` can do better, since it finds a `Conditional`
@@ -712,7 +715,16 @@ function evaluated_call_result(result::MethodCallResult, edge::CodeInstance, pro
     add_inference_proof!(edges, proof, edge)
     addedges!(edges, x)
     proof = LocalInferenceProof(x.valid_worlds, Core.svec(edges...))
-    return ConstCallResult(rt, exct, SemiConcreteResult(edge, x.body, effects, x.body.decoded.spec_info; proof), effects)
+    semiconcrete = SemiConcreteResult(edge, x.body, effects, x.body.decoded.spec_info; proof)
+    if !regions
+        try
+            semiconcrete = SemiConcreteResult(edge, semiconcrete_ircode(semiconcrete), effects, semiconcrete.spec_info; proof)
+        catch e
+            countrefused(e) || rethrow()
+            return nothing
+        end
+    end
+    return ConstCallResult(rt, exct, semiconcrete, effects)
 end
 
 ###############

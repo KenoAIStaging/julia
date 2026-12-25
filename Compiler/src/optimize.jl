@@ -692,7 +692,7 @@ end
     keepsregions(interp)::Bool
 
 May what the optimizer makes stay `UnifiedIR` until it is stored? Not for an interpreter of a package: it may have methods of
-`ipo_dataflow_analysis!` and `finishopt!` that expect an `IRCode`.
+`ipo_dataflow_analysis!`, `finishopt!` and `src_inlining_policy` that expect an `IRCode`, and read that of a `SemiConcreteResult`.
 """
 keepsregions(::AbstractInterpreter) = false
 keepsregions(::NativeInterpreter) = true

@@ -1402,7 +1402,7 @@ function semi_concrete_eval_call(interp::AbstractInterpreter,
     src_inlining_policy(interp, mi, inferred, NoCallInfo(), IR_FLAG_NULL) || return nothing # hack to work-around test failures caused by #58183 until both it and #48913 are fixed
     if OptimizationParams(interp).unified
         evaluation = evaluatebody(interp, edge, mi, arginfo.argtypes, inferred, proof_worlds(proof), sv)
-        evaluation === nothing || return evaluated_call_result(result, edge, proof, evaluation)
+        evaluation === nothing || return evaluated_call_result(result, edge, proof, evaluation, keepsregions(interp))
     end
     return apart(ircode_semi_concrete_eval_call)(interp, mi, result, arginfo, sv)::Union{Nothing,ConstCallResult}
 end
