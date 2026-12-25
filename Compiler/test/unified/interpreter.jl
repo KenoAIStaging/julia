@@ -146,19 +146,22 @@ Run a body. `args` are the values of all parameters of region 1, the function fi
   `Bool`, the outer ones first.
 - `record`: a `Record` to fill. If a row of an unordered region throws, the others still run as far as they can.
 """
-function interpret(ir::IR, args::Vector{Any}; check::Bool=true, seed::Int=1, ext=nothing, foreign=nothing,
-                   sparams::Vector{Any}=Any[], limit::Int=100_000, boundscheck::Bool=true, trace=nothing,
-                   delays=Dict{Int,Any}(), clock=nothing, record=nothing)
-    options = Options(sparams, check, limit, Xoshiro(seed), ext, foreign, boundscheck, delays, clock, record, trace)
-    n = nrows(ir.body)
+function interpret(ir::IR, args::Vector{Any}; record=nothing, options...)
     record === nothing || (record.tick += 1)
-    m = Machine(ir, fill!(Vector{Any}(undef, n), NotRun()), fill(NODEPS, record === nothing ? 0 : n),
-        Dict{Int,Vector{Any}}(), Dict{Int,Vector{Deps}}(), options, Ref(0), Ref{Any}(),
-        Context(BitSet(), BitSet(), Int[]), Base.get_world_counter())
+    m = Machine(ir; record, options...)
     out = outcome(() -> result(m, runregion!(m, 1, args)))
     # an error in this file must not look like one of the program
     out.kind === :threw && !isthrown(m, out.value) && throw(out.value)
     return out
+end
+"What runs `ir` once, with the options of `interpret`."
+function Machine(ir::IR; check::Bool=true, seed::Int=1, ext=nothing, foreign=nothing, sparams::Vector{Any}=Any[],
+                 limit::Int=100_000, boundscheck::Bool=true, trace=nothing, delays=Dict{Int,Any}(), clock=nothing, record=nothing)
+    options = Options(sparams, check, limit, Xoshiro(seed), ext, foreign, boundscheck, delays, clock, record, trace)
+    n = nrows(ir.body)
+    return Machine(ir, fill!(Vector{Any}(undef, n), NotRun()), fill(NODEPS, record === nothing ? 0 : n),
+        Dict{Int,Vector{Any}}(), Dict{Int,Vector{Deps}}(), options, Ref(0), Ref{Any}(),
+        Context(BitSet(), BitSet(), Int[]), Base.get_world_counter())
 end
 isthrown(m::Machine, @nospecialize(e)) = isassigned(m.thrown) && m.thrown[] === e
 

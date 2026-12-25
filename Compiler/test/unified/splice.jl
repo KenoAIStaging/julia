@@ -21,9 +21,7 @@ Interpreted(ir::IR, isva::Bool=false) = Interpreted(ir, isva, Any[])
 function (f::Interpreted)(args...)
     n = length(params(f.ir.body, 1)) - 1
     f.isva && (args = (args[1:n-1]..., args[n:end]))
-    options = Options(f.sparams, true, 100_000, Xoshiro(1), nothing, compiled(), true, nothing)
-    m = Machine(f.ir, fill!(Vector{Any}(undef, nrows(f.ir.body)), NotRun()), Dict{Int,Vector{Any}}(),
-        options, Ref(0), Ref{Any}(), Base.get_world_counter())
+    m = Machine(f.ir; f.sparams, foreign=compiled())
     return result(m, runregion!(m, 1, Any[f, args...]))
 end
 
