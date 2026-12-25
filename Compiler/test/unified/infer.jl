@@ -47,6 +47,19 @@ end
     @test s.counts[:consistent] > 100
 end
 
+@testset "dense random programs, unified=$unified" for unified in ENGINES
+    s = Session(; unified, watch=isprogram, fixpoint=unified, limit=20_000)
+    for seed in 1:60
+        faults = filter(check!(s, densedefs(seed); inputs=DENSE_INPUTS, signatures=DENSE_SIGNATURES)) do x
+            # A constant exception is wider when it comes from the cache, in both engines.
+            (unified || x.kind !== :row_nothrow) && !(startswith(String(x.kind), "fixpoint") && occursin("Const(ArgumentError(", x.message)) # master-items/44
+        end
+        isempty(faults) || (println("dense seed ", seed); foreach(println, faults))
+        @test isempty(faults)
+    end
+    @test s.counts[:values] > 100_000
+end
+
 @testset "effects of loops, unified=$unified" for unified in ENGINES
     m = load(TERMINATES)
     s = Session(; unified)
@@ -63,6 +76,20 @@ end
     s = Session(; unified)
     Base.invokelatest() do
         @test !Compiler.is_consistent(infer(s, m.f1, (Int, Any, Any)).result.ipo_effects)
+    end
+end
+
+# A mutable object in the code taints the effects where it is put into a variable, also if only a handler could read that.
+@testset "a mutable constant, unified=$unified" for unified in ENGINES
+    m = load(Any[:(function f1(n::Int); x = 1; try; x = $(Ref(1)); n == 1 && throw(n); catch; return x === 1; end; true; end),
+        :(function f2(n::Int); x = $(Ref(1)); try; n == 1 && throw(n); x = 2; n == 2 && throw(n); catch; return x === 2; end; true; end),
+        :(function f3(n::Int); x = n > 1 ? $(Ref(1)) : n; return x === n; end),
+        :(function f4(n::Int); x = 1; try; x = 3; n == 1 && throw(n); catch; return x === 1; end; true; end)])
+    s = Session(; unified)
+    Base.invokelatest() do
+        untainted(f) = Compiler.is_inaccessiblememonly(infer(s, f, (Int,)).result.ipo_effects)
+        @test !untainted(m.f1) && !untainted(m.f2) && !untainted(m.f3)
+        @test untainted(m.f4) # it is the object that does it
     end
 end
 

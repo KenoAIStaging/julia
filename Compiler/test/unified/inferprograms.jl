@@ -732,6 +732,75 @@ case!(:two_headers, "a loop with two ways in", quote
     return x
 end)
 
+case!(:same_changes_late, "5, 6: `c` is about `u`, on one edge only as long as `x` is the same; that ends after the edge was followed, and nothing else on the way to it changes", quote
+    x = u; i = n - n; e = false
+    @label again
+    i += 1
+    d = x isa Int
+    if i == 2; look(9, i); end
+    if i > 3; c = u isa Int; else; c = d; end
+    if c; look(1, u); look(2, x); end
+    i > n && return i
+    if e; x = v; @goto again; end
+    e = true
+    @goto again
+end)
+case!(:handler_knows, "7: what a call that threw would have told of its operand is not true in the handler", quote
+    x = u
+    try
+        x::Int
+        x = 1
+    catch
+        look(1, u); look(2, x)
+        return u isa String ? u : 0
+    end
+    return x
+end, :(function f2(n, u, v)
+    o = Kit.P(1, u)
+    try
+        o.b::Int
+    catch
+        look(1, o.b)
+        return o
+    end
+    return 1
+end))
+case!(:two_fields, "3: what is known of one field says nothing about another one of the same object", quote
+    o = u::Kit.P
+    a = o.a; b = o.b
+    if a isa Int; look(1, b); look(2, o); return b; end
+    if b isa String; look(3, a); return a; end
+    return (a, b)
+end, :(function f2(n, u, v)
+    o = (u, v)
+    a = o[1]; b = o[2]
+    o[1] isa Int && (look(1, b); return b)
+    return a
+end))
+case!(:scope_changes, "each round of the loop brings another scope to the same `try`", quote
+    r = nothing; i = 0; scope = 1
+    while i < n
+        i += 1
+        r = $(Expr(:tryfinally, :(s = Core.current_scope(); s), nothing, :scope))
+        scope = "s"
+    end
+    return r
+end)
+case!(:late_stash, "6, 7: a value for the handler that is reached only in the second round", quote
+    x = u; k = 0
+    try
+        while true
+            k += 1
+            maythrow(n + k)
+            if k == 2; x = v; end
+            k > 4 && break
+        end
+    catch
+        look(1, x)
+        return x
+    end
+    return k
+end)
 case!(:no_end, "a loop that does not end", quote
     i = 0
     while true
@@ -916,6 +985,186 @@ function randomdefs(seed::Int; fuel::Int=40)
     end
     return defs
 end
+
+# A second kind of random programs, small and dense: mostly copies of variables, conditions about copies and fields, and changes that come late
+# in a loop. A program has the weights of one of the `MIXES`, each for the rules that it is to try. Mistakes of rule 5 that the programs
+# above show once in a thousand are seen here once in two hundred.
+const MIXES = (
+    same     = (copy=9, late=7, flag=6, use=7, field=0, loop=6, try_=0, goto_=2, if_=4, throw_=0, call=1, undef=0, return_=1),
+    fields   = (copy=3, late=3, flag=4, use=5, field=8, loop=3, try_=1, goto_=0, if_=3, throw_=1, call=3, undef=0, return_=1),
+    handlers = (copy=4, late=3, flag=3, use=4, field=1, loop=3, try_=7, goto_=0, if_=3, throw_=6, call=2, undef=2, return_=1),
+    readers  = (copy=4, late=6, flag=5, use=6, field=3, loop=7, try_=2, goto_=2, if_=3, throw_=2, call=3, undef=1, return_=1))
+mutable struct DenseWriter
+    const rng::Xoshiro
+    const weights::NamedTuple
+    fuel::Int
+    depth::Int
+    loops::Int
+    trys::Int
+    labels::Int
+    looks::Int
+    const jump::Vector{Bool}   # for each loop around: is `break` allowed
+end
+const NAMES = (:x, :y, :z)
+const CONDITIONS = (:c, :d)
+const HELPERS = 6
+pick(g::DenseWriter, xs) = rand(g.rng, xs)
+chance(g::DenseWriter, p::Float64) = rand(g.rng) < p
+look(g::DenseWriter, x) = (g.looks += 1; :(look($(g.looks), $x)))
+branch(cond, xs...) = Expr(:if, cond, Expr(:block, xs...))
+latetest(g::DenseWriter) = pick(g, (:(i == $(pick(g, 1:4))), :(i > $(pick(g, 1:3))), :(n == $(pick(g, 1:5))), :(n - i == $(pick(g, 1:2))), :(isodd(i + n)), :(i % 3 == 0)))
+sometype(g::DenseWriter) = pick(g, (:Int, :String, :Nothing, :(Union{Int,Nothing}), :(Union{Int,String}), :(Kit.P), :(Kit.St)))
+helpername(g::DenseWriter) = Symbol(:h, pick(g, 1:HELPERS))
+function densevalue(g::DenseWriter)
+    a, b = pick(g, NAMES), pick(g, NAMES)
+    return pick(g, (a, a, :u, :v, :v, 1, "s", nothing, :(opaque(i + $(pick(g, 0:2)))), :(maybe(i)), :i, :((small($a), small($b))), :(Kit.P(maybe(i), $a)), :(Kit.P(1, $a)),
+        :(Kit.Q(Kit.P("k", $a), i)), :(Kit.St(maybe(n), $a)), pick(g, CONDITIONS)))
+end
+somefield(g::DenseWriter, a) = pick(g, (:($a isa Kit.P ? $a.a : $a), :($a isa Kit.P ? $a.b : $a), :($a isa Kit.Q ? $a.p.b : $a), :($a isa Kit.Q ? $a.p : $a),
+    :($a isa Kit.St ? $a.c : $a), :($a isa Kit.St ? $a.m : $a), :($a isa Tuple{Any,Any} ? $a[1] : $a), :($a isa Tuple{Any,Any} ? $a[2] : $a)))
+function densetest(g::DenseWriter)
+    a, b, c = pick(g, NAMES), pick(g, NAMES), pick(g, CONDITIONS)
+    test = pick(g, (:($a isa $(sometype(g))), :($a isa $(sometype(g))), :($a isa Int), :($a === nothing), :($a === $b), :($a !== $b), :($a === 1), :(!($a isa Int)), :(isint($a)),
+        :($a isa Kit.P && $a.a isa Int), :($a isa Kit.P && $a.b === $b), :($a isa Kit.Q && $a.p.b isa Int), :($a isa Kit.St && $a.c === nothing), :($a isa Tuple{Any,Any} && $a[1] isa Int),
+        :(typeof($a) === Int), :(typeof($a) === typeof($b)), :($(helpername(g))($a, $b) === true), :($(helpername(g))($a, $b) isa Int)))
+    chance(g, 0.12) && return :($(latetest(g)) ? $test : $(chance(g, 0.5) ? densetest(g) : c))
+    chance(g, 0.21) && return pick(g, (:($c && $test), :($c || $test), :($c === $test)))
+    return test
+end
+function densecondition(g::DenseWriter)
+    k = rand(g.rng)
+    return k < 0.45 ? pick(g, CONDITIONS) : k < 0.5 ? :(!$(pick(g, CONDITIONS))) : k < 0.75 ? densetest(g) : k < 0.77 ? pick(g, NAMES) : latetest(g)
+end
+function denseuse(g::DenseWriter)
+    a, k = pick(g, NAMES), rand(g.rng)
+    k < 0.55 && return look(g, a)
+    k < 0.7 && return :(r = $a)
+    return look(g, k < 0.8 ? somefield(g, a) : k < 0.9 ? :(($a, $(pick(g, NAMES)))) : pick(g, CONDITIONS))
+end
+function densethrow(g::DenseWriter)
+    a = pick(g, NAMES)
+    return pick(g, (:(maythrow(i + $(pick(g, 0:4)))), :(maythrow(n)), :($(latetest(g)) && throw($a)), :($(latetest(g)) && throw(ArgumentError("q"))), :($(latetest(g)) && error("e")),
+        :($a::$(sometype(g))), :(Kit.P($a, i)), :(($a, $a)[i]), :(getfield($a, $(pick(g, 1:2)))), :($a.b), :($(pick(g, CONDITIONS)) && throw($a))))
+end
+function densestatement!(g::DenseWriter, out::Vector{Any})
+    a, b, c = pick(g, NAMES), pick(g, NAMES), pick(g, CONDITIONS)
+    k, what = rand(g.rng, 1:sum(g.weights)), :none
+    for (name, weight) in pairs(g.weights)
+        k <= weight && (what = name; break)
+        k -= weight
+    end
+    if what === :copy
+        push!(out, :($a = $(chance(g, 0.7) ? b : densevalue(g))))
+    elseif what === :late
+        push!(out, branch(chance(g, 0.8) ? latetest(g) : densecondition(g), :($a = $(densevalue(g)))))
+    elseif what === :flag
+        push!(out, :($c = $(chance(g, 0.85) ? densetest(g) : pick(g, (:(!$c), :(!$c), true, false, :c, :d, :x)))))
+    elseif what === :use
+        push!(out, Expr(:if, chance(g, 0.7) ? c : densecondition(g), Expr(:block, denseuse(g), denseuse(g)), Expr(:block, denseuse(g))))
+    elseif what === :field
+        push!(out, chance(g, 0.3) ? :($a = $(densevalue(g))) : chance(g, 0.2) ? :($a isa Kit.St && ($a.m = $b)) : :($a = $(somefield(g, b))))
+    elseif what === :undef
+        o = pick(g, (:s, :t))
+        push!(out, pick(g, (:($o = $(densevalue(g))), :($c = @isdefined($o)), branch(:(@isdefined($o)), look(g, o), :($a = $o)), branch(c, look(g, o)),
+            branch(latetest(g), :($o = $a)), :($a = $o), :($c = @isdefined($o) && $o isa Int))))
+    elseif what === :throw_
+        push!(out, densethrow(g))
+    elseif what === :call
+        f = helpername(g)
+        push!(out, pick(g, (:($a = $f($b, $(pick(g, NAMES)))), :($c = $f($a, $b) === true), Expr(:if, :($f($a, $b)::Any === true), Expr(:block, denseuse(g), denseuse(g)), Expr(:block, denseuse(g))),
+            :($f($a, $b) isa Int && $(denseuse(g))), :($a = n > 0 ? f1(n - 1, $a, $b) : $b))))
+    elseif what === :return_ && g.depth > 0
+        push!(out, branch(densecondition(g), Expr(:return, pick(g, (NAMES..., CONDITIONS..., :r)))))
+    elseif g.depth >= 3 || g.fuel < 2
+        push!(out, denseuse(g))
+    elseif what === :if_
+        push!(out, Expr(:if, densecondition(g), denseblock(g), chance(g, 0.5) ? denseblock(g) : Expr(:block)))
+    elseif what === :loop && g.loops < 2
+        k = Symbol(:k, g.labels += 1)
+        body = denseloop(g, true)
+        chance(g, 0.4) && push!(body.args, branch(densecondition(g), Expr(chance(g, 0.5) ? :break : :continue)), denseuse(g))
+        push!(out, :($k = 0), Expr(:while, chance(g, 0.7) ? :($k < $(pick(g, (:n, 3)))) : :($k < 4 && $(densecondition(g))), Expr(:block, :($k += 1), :(i += 1), body.args...)))
+    elseif what === :try_ && g.trys < 3
+        push!(out, densetry(g))
+    elseif what === :goto_ && g.loops < 2
+        # a cycle with more than one way in, left after at most five rounds
+        k = Symbol(:k, g.labels += 1)
+        first_, second, behind = Symbol(k, :first), Symbol(k, :second), Symbol(k, :behind)
+        go(l) = Expr(:symbolicgoto, l)
+        at(l) = Expr(:symboliclabel, l)
+        push!(out, :($k = 0), branch(densecondition(g), go(second)), at(first_), :(i += 1), denseloop(g, false).args..., branch(densecondition(g), go(chance(g, 0.6) ? second : behind)), denseuse(g),
+            at(second), denseloop(g, false).args..., :($k += 1), branch(:($k > $(pick(g, 2:5))), go(behind)), branch(densecondition(g), go(first_)), denseloop(g, false).args..., :(i += 1),
+            branch(:($k < n), go(chance(g, 0.5) ? first_ : second)), at(behind))
+    else
+        push!(out, denseuse(g))
+    end
+    return nothing
+end
+function denseloop(g::DenseWriter, jump::Bool)
+    g.loops += 1
+    push!(g.jump, jump)
+    body = denseblock(g)
+    pop!(g.jump)
+    g.loops -= 1
+    return body
+end
+function densetry(g::DenseWriter)
+    a, b = pick(g, NAMES), pick(g, NAMES)
+    g.trys += 1
+    body = denseblock(g)
+    insert!(body.args, rand(g.rng, 1:length(body.args)+1), densethrow(g))
+    push!(body.args, densethrow(g))
+    chance(g, 0.4) && push!(body.args, :($a = $(densevalue(g))))
+    handler = denseblock(g)
+    pushfirst!(handler.args, look(g, pick(g, NAMES)), denseuse(g))
+    named = chance(g, 0.4)
+    named && push!(handler.args, look(g, :e), :($a = e))
+    chance(g, 0.15) && push!(handler.args, :(rethrow()))
+    g.trys -= 1
+    chance(g, 0.15) && !any(g.jump) && return Expr(:try, body, false, false, Expr(:block, denseuse(g), :($a = $b)))
+    return Expr(:try, body, named ? :e : false, handler)
+end
+function denseblock(g::DenseWriter)
+    g.depth += 1
+    out = Any[]
+    for _ in 1:rand(g.rng, 1:4)
+        (g.fuel -= 1) < 0 && break
+        densestatement!(g, out)
+    end
+    g.depth -= 1
+    isempty(out) && push!(out, denseuse(g))
+    return Expr(:block, out...)
+end
+"What a caller can learn from a callee: conditions and fields about either argument, joins, loops and handlers in it."
+const HELPERBODIES = Any[:(return a isa Int), :(return b isa Int), :(return !(b isa String)), :(return a isa Kit.P && a.a isa Int), :(return b isa Kit.P ? b.a : a), :(return a isa Kit.P ? a.b : nothing),
+    :(return a === b), :(b = a; return b isa Int), :(a = b; return a isa Int), :(return a), :(return b), :(c = a isa Int; if b isa Int; c = b isa Int; end; return c),
+    :(r = false; for q in 1:2; r = a isa Int; q == 2 && (a = b); end; return r), :(a isa Int || return false; return b isa Int), :(a isa Int && return true; return b === nothing),
+    :(try; a::Int; catch; return false; end; return true), :(c = false; try; c = a isa Int; b::Int; catch; a = b; end; return c), :(a isa Kit.St || return a; return a.c),
+    :(o = Kit.P(1, a); return o.b isa Int), :(o = (a, b); return o[2] isa Int), :(b isa Int ? throw(a) : a), :(a isa Int || throw(ArgumentError("h")); return true),
+    :(a isa Kit.P || return b; x = a.a; x isa Int && return a.b; return x), :(c = a isa Int; d = b isa Int; return unknown(c) ? c : d)]
+
+"""
+    densedefs(seed)
+
+Definitions of `f1` and of the helpers that it calls, for `DENSE_INPUTS` and `DENSE_SIGNATURES`.
+"""
+function densedefs(seed::Int)
+    g = DenseWriter(Xoshiro(seed), MIXES[mod1(seed, length(MIXES))], 0, 0, 0, 0, 0, 0, Bool[])
+    g.fuel = rand(g.rng, 8:22)
+    loud = seed % 16 < 11
+    body = Any[Expr(:local, :s, :t), :(x = u; y = $(pick(g, (:x, :x, :v))); z = $(pick(g, (:u, :v, :x, nothing)))),
+        :(r = nothing; i = 0; c = $(pick(g, (false, :(x isa Int), :(y isa Int)))); d = $(pick(g, (false, :(z isa Int)))))]
+    g.depth = -1
+    while g.fuel > 0
+        append!(body, denseblock(g).args)
+    end
+    push!(body, denseuse(g), Expr(:return, pick(g, (:x, :y, :r, :r, :c, :((x, y, r)), :(c ? x : y), :(d ? y : nothing), :(x isa Int), :(y isa Int)))))
+    helpers = Any[looks(Expr(:function, :($(Symbol(:h, k))(a, b)), Expr(:block, pick(g, HELPERBODIES)))) for k in 1:HELPERS]
+    return Any[:(small(x) = x isa Union{Tuple,Kit.P,Kit.Q,Kit.St} ? 0 : x), :(unknown(c) = Base.inferencebarrier(true)::Bool), helpers..., define(:f1, looks(Expr(:block, body...); loud))]
+end
+const DENSE_INPUTS = Any[(n, u, v) for n in (0, 1, 2, 3, 5, 6) for (u, v) in ((1, "b"), ("a", 2), (nothing, 3), (Kit.P(1, "f"), 7), (Kit.P("g", 4), Kit.P(nothing, 5)), (Kit.Q(Kit.P(nothing, 1), 2), "w"),
+    (Kit.St(1, "m"), nothing), ((3, "x"), (nothing, 9)), (true, 1), (1, 1))]
+const DENSE_SIGNATURES = Any[(Int, Any, Any), (Int, Union{Int,Nothing}, Union{Int,String}), (Int, Int, Any), (Int, Kit.P, Union{Int,String}), (Int, Any, Int)]
 
 ##########
 # shrink #
