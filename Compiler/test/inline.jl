@@ -2668,6 +2668,18 @@ let src = code_typed1((Int,); interp=MaxInlineThreshold()) do x
     @test count(isinvoke(:tuple_return_inline), src.code) == 0
 end
 
+# inlining does not turn an undefined type parameter into an undefined local variable
+undef_sparam_callee(x::Union{Vector{T},Int}) where {T} = T
+undef_sparam_caller(r) = undef_sparam_callee(r[])
+let r = Ref{Union{Vector{Int},Int}}(1)
+    src = code_typed1(undef_sparam_caller, (typeof(r),))
+    @test count(isinvoke(:undef_sparam_callee), src.code) == 0
+    @test any(x -> isexpr(x, :throw_undef_if_not, 3), src.code)
+    @test_throws UndefVarError(:T, :static_parameter) undef_sparam_caller(r)
+    r[] = [1]
+    @test undef_sparam_caller(r) === Int
+end
+
 # a one-argument `typeassert` call, which always throws
 one_arg_typeassert(x, c) = c ? Core.typeassert(x) : 1
 @test only(code_typed(one_arg_typeassert, (Int, Bool)))[2] === Int
