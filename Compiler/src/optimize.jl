@@ -1137,7 +1137,8 @@ end
 
 # run the optimization work
 function optimize(interp::AbstractInterpreter, opt::OptimizationState{I}, caller::InferenceResult) where {I<:AbstractInterpreter}
-    @zone "CC: OPTIMIZER" ir = run_passes(opt.src, opt, nothing, keepsregions(interp))
+    # a package may have a method of `run_passes_ipo_safe` for its interpreter
+    @zone "CC: OPTIMIZER" ir = keepsregions(interp) ? run_passes(opt.src, opt, nothing, true) : run_passes_ipo_safe(opt.src, opt)
     opt.inferred = nothing # a local result keeps `opt`
     if isa(ir, UnifiedIR.IR) || !keepsregions(interp)
         ipo_dataflow_analysis!(interp, opt, ir, caller)

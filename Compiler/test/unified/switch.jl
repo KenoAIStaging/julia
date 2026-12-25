@@ -252,6 +252,20 @@ end
     @test code(true, "CC: ADCE") == code(true, 4) != code(true, 2)
 end
 
+# An interpreter with passes of its own: what they make is what is stored.
+@newinterp OwnPasses
+function Compiler.run_passes_ipo_safe(ci::Core.CodeInfo, sv::Compiler.OptimizationState{OwnPasses},
+                                      optimize_until::Union{Nothing,Int,String}=nothing)
+    ir = @invoke Compiler.run_passes_ipo_safe(ci::Core.CodeInfo, sv::Compiler.OptimizationState,
+                                              optimize_until::Union{Nothing,Int,String})
+    ir.stmts[length(ir.stmts)][:stmt] = ReturnNode(42)
+    return ir
+end
+@testset "a method of `run_passes_ipo_safe`, unified=$on" for on in (false, true)
+    interp = OwnPasses(; opt_params=Compiler.OptimizationParams(; unified=on))
+    @test only(code_typed(x -> x, (Int,); interp))[1].code == Any[ReturnNode(42)]
+end
+
 "The optimizer's input for the only method of `f`, with the statements `code` in place of its own."
 function inferred_code(on::Bool, @nospecialize(f), types, code::Vector{Any})
     interp = unified(on)
