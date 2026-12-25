@@ -46,6 +46,8 @@ function front(opt)
     @test verify(ir) == Problem[]
     return ir
 end
+"The other way."
+overircode(opt) = Compiler.import_ircode(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt)
 function gives(ir::IR, text::String)
     d = difference(plain(ir), parse_ir(text); code=true)
     d === nothing || println(sprint(show, MIME"text/plain"(), ir), d)
@@ -195,10 +197,11 @@ end
     @test covered(front(state(Any[call(GlobalRef(Core, :isa), SlotNumber(2), Int), GotoNode(4), call(:note, 1), R(1)]; lines)), lines) == [1]
     # between the end of a handler and that of the `try` around it
     lines = 1:12
-    code = Any[EnterNode(11), EnterNode(6), call(:note, 1), Expr(:leave, S(2)), GotoNode(8), call(:note, 2), Expr(:pop_exception, S(2)),
-        Expr(:leave, S(1)), GotoNode(10), R(1), Expr(:pop_exception, S(1)), R(2)]
+    code = Any[EnterNode(11), EnterNode(7), call(:note, 1), Expr(:leave, S(2)), Expr(:leave, S(1)), GotoNode(10), call(:note, 2),
+        Expr(:pop_exception, S(2)), Expr(:leave, S(1)), R(1), Expr(:pop_exception, S(1)), R(2)]
     ir = front(state(code; lines))
     @test sort!(covered(ir, lines)) == 1:12
+    @test difference(ir, overircode(state(code; lines)); code=true) === nothing # each row in the same region
     run(y) = (empty!(EVENTS); out = interpret(ir, Any[twoarguments, 1, y]); out.value)
     @test run(true) === 1
 end
@@ -240,7 +243,7 @@ function samelater(mi::Core.MethodInstance; coverage::Bool=false, change! = iden
     x, y = frame(), frame()
     change!(x)
     ir = front(x)
-    old = Compiler.import_ircode(Compiler.convert_to_ircode!(y.src, y), y.src, y)
+    old = overircode(y)
     d = difference(ir, old; code=true)
     d === nothing || return d
     ir.meta == something(old.meta, Expr[]) || ir.meta == old.meta || return "meta"
@@ -276,7 +279,7 @@ end
         opt = Compiler.OptimizationState(mi, src, interp)
         new = try front(opt) catch e; e isa UnifiedIR.ImportError || rethrow(); nothing end
         opt = Compiler.OptimizationState(mi, copy(Compiler.retrieve_code_info(mi, Base.get_world_counter())), interp)
-        old = try Compiler.import_ircode(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt) catch e; e isa UnifiedIR.ImportError || rethrow(); nothing end
+        old = try overircode(opt) catch e; e isa UnifiedIR.ImportError || rethrow(); nothing end
         @test (new === nothing) == (old === nothing)
         new === nothing || old === nothing || @test difference(new, old; code=true) === nothing
     end
