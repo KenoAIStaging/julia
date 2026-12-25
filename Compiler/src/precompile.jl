@@ -616,6 +616,8 @@ function serialize_heap(code::ImageCode, native::NativeCode = NativeCode();
     native.consumed && error("the native code was written already")
     native.ptr != C_NULL && strip_ir && native.use_method_roots &&
         error("stripping the IR of an image needs its native code generated with `use_method_roots = false`")
+    wait_for_other_tasks() # one of them could infer something and make a new table
+    forgetsources!() # all inference for this image is done
     data = ccall(:jl_serialize_heap, Any, (Any, Ptr{Cvoid}, Cint, Cint, Cint, Cint, Cint, Cint),
                  image_code_as_svec(code), native.ptr, trim, split, strip_ir,
                  strip_metadata, compress, preserve_method_caches)::SimpleVector

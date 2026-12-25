@@ -609,9 +609,8 @@ end
 const SOURCE_CACHE = SourceCache(nothing)
 const SOURCE_PLACES = 1024 # a power of two
 
-"The table, or `nothing` while an image is written, which would hold on to all that is in it."
+"The table. A process that writes an image has one, too: `forgetsources!` takes it away before the image is written."
 function sourcetable()
-    generating_output() && return nothing
     table = @atomic :acquire SOURCE_CACHE.table
     table === nothing || return table
     table = AtomicMemory{Any}(undef, SOURCE_PLACES)
@@ -621,6 +620,9 @@ function sourcetable()
     old, success = @atomicreplace :acquire_release :acquire SOURCE_CACHE.table nothing => table
     return success ? table : old
 end
+
+"Drop all that is kept. An image that has the compiler in it would hold on to it."
+forgetsources!() = (@atomic :release SOURCE_CACHE.table = nothing; nothing)
 
 """
     getsource(mi::MethodInstance, world::UInt)::Union{Source,Nothing}
