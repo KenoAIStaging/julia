@@ -918,3 +918,10 @@ let (match, worlds) = Core.Compiler._findsup(Tuple{typeof(ambigpair_f), Int, Int
     @test match === nothing
     @test worlds.min_world > wc_ambigpair
 end
+
+# a new method takes over the calls that it shares with an older one, also if these need
+# another choice than `Missing` from the unions in both signatures
+unionchoice_f(x::S, y::S) where {S<:Union{Missing,Real}} = 1
+@test unionchoice_f(1, 2) === 1
+unionchoice_f(x::Union{Missing,T}, y::Int) where {T<:Integer} = 2
+@test unionchoice_f(1, 2) === 2
