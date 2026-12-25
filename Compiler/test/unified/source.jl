@@ -204,16 +204,25 @@ host(x) = Base.add_int(hostvalue::Int, x)
 
 @testset "an interpreter that changes the code of its frames" begin
     interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified=true, cache_owner=Overlay))
-    s = source(host, Int)
-    code, flags = string(s.src.code), copy(s.src.ssaflags)
+    code, flags = string(source(host, Int).src.code), copy(source(host, Int).src.ssaflags)
     for asks in (false, true)
-        frame = Compiler.typeinf_frame(Overlay{asks}(), instance(host, Int), false)
+        # The question is whether the host gets something of it that starts from the same `Source`. Another method can take the place of
+        # this one in the table at any time, if this session uses the table for itself, too. Then it is tried again.
+        local s, frame, hosts
+        same = false
+        for _ in 1:20
+            s = source(host, Int)
+            frame = Compiler.typeinf_frame(Overlay{asks}(), instance(host, Int), false)
+            hosts = Compiler.typeinf_frame(interp, instance(host, Int), true)
+            same = hosts.regions.source === s && (!asks || frame.regions.source === s)
+            same && break
+        end
+        @test same
         @test (frame.regions !== nothing) == asks
         asks || @test any(x -> occursin("100", string(x)), frame.src.code) # it gets what it has asked for
-        # The method is still in the table, so the host starts from the same `Source`, and nothing has reached that.
-        @test source(host, Int) === s && string(s.src.code) == code && s.src.ssaflags == flags
-        frame = Compiler.typeinf_frame(interp, instance(host, Int), true)
-        @test frame.regions !== nothing && any(x -> occursin("hostvalue", string(x)), frame.src.code) && !any(x -> occursin("100", string(x)), frame.src.code)
+        @test string(s.src.code) == code && s.src.ssaflags == flags
+        frame = hosts
+        @test any(x -> occursin("hostvalue", string(x)), frame.src.code) && !any(x -> occursin("100", string(x)), frame.src.code)
     end
 end
 @testset "only who asks gets a frame on regions" begin

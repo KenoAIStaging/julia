@@ -26,7 +26,7 @@ const PROGRAM = """
     println(C.IRCODE_PASSES_APART)
     println(length(C.IRCODE_FILES))
     println(compiled())
-    interp = C.NativeInterpreter(; opt_params=C.OptimizationParams(; unified=false))
+    interp = C.NativeInterpreter(; inf_params=C.InferenceParams(; unified=false), opt_params=C.OptimizationParams(; unified=false))
     Base.code_typed(gcd, (Int, Int); interp)
     println(compiled())
     """
