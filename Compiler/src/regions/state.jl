@@ -63,17 +63,28 @@ end
 withfact(env::Environment, row::Int, @nospecialize(typ)) = Environment(Fact(row, typ, env.facts), env.types, env.same)
 
 """
+    StashNode(row, a, b)
+
+What the handler of a `try` can get: value `a` of the `stash` in row `row`, or of the `try` itself. With `row == 0` it is all that the nodes
+`a` and `b` say, where 0 is no node.
+"""
+struct StashNode
+    row::Int32
+    a::Int32
+    b::Int32
+end
+
+"""
     StashStates
 
-Which `stash` can be current where: the result of one walk over the body, `stashstates`. Row `i` has state `at[i]`, or 0
-where there is none to know. State `s` has the entries `offsets[s]:offsets[s+1]-1`, each `(try, column, row)`: when
-control is there, column `column` of the `try` in row `try` can have the value that the `stash` in `row` gave it, or
-the `try` itself if `row == try`. It has entries for all `try`s around the row.
+Which `stash` can be current where: the result of one walk over the body, `stashstates`. If row `i` can throw, node `at[i]` says what
+the handler of the innermost `try` around it can get from there. Places share what they have in common, and nodes make a cycle where a
+loop does. If row `i` is a `stash`, its values have the nodes from `at[i]` on, those of the `j`-th `try` from `start[j]` on.
 """
 struct StashStates
+    nodes::Vector{StashNode}
     at::Vector{Int32}
-    offsets::Vector{Int32}
-    entries::Vector{Tuple{Int32,Int32,Int32}}
+    start::Vector{Int32}
 end
 
 """
@@ -105,7 +116,7 @@ struct Readers
 end
 Readers(n::Int) = Readers(zeros(Int32, n), Int32[], Int32[])
 
-"Visit segment `segment` again when row `row` changes or, if it is a `stash`, is reached."
+"Visit segment `segment` again when row `row` changes."
 function addreader!(x::Readers, row::Int, segment::Int)
     k = Int(x.first[row])
     while k != 0
@@ -124,14 +135,16 @@ end
 What a frame has instead of `bb_states` if its code is a `Source`. `entry[s]` is what is known where segment `s` starts,
 `nothing` if control does not get there. If `same[i] > 0`, row `i` is a parameter or `out` row, and each edge that is taken
 brings it the value of row `same[i]`, which stands before the operation; -1 if there are different values, 0 if that is not
-known. Who uses `same[i]` is a reader of row `i`. A frame that waits for a call has in `env` and `saw_latestworld` what
-is known at `currpc`; the future is in the `CurrentState` that `typeinf_local` returns, as ever.
+known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says.
+A frame that waits for a call has in `env` and `saw_latestworld` what is known at `currpc`; the future is in the `CurrentState`
+that `typeinf_local` returns, as ever.
 """
 mutable struct RegionState
     const source::Source
     const entry::Vector{Union{Environment,Nothing}}
     const readers::Readers
     const same::Vector{Int32}
+    const shown::Vector{Bool}
     env::Environment
     saw_latestworld::Bool
     after::Vector{Union{Fact,Nothing}} # for each row, what is known behind it if it has brought a fact; empty if no row has
@@ -142,5 +155,5 @@ function RegionState(source::Source, types::Vector{Any})
     env = Environment(nothing, types, same)
     entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
     entry[1] = env
-    return RegionState(source, entry, Readers(length(types)), same, env, false, Union{Fact,Nothing}[], nothing)
+    return RegionState(source, entry, Readers(length(types)), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing)
 end

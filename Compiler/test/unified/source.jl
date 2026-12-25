@@ -25,6 +25,22 @@ rowsof(s::Source, k::Kind) = filter(i -> kind(s.ir.body, i) === k, 1:nrows(s.ir.
 onlyrow(ir::IR, k::Kind) = only(filter(i -> kind(ir.body, i) === k, 1:nrows(ir.body)))
 lowered(s::Source, i::Int) = Int(location(s.ir.body, i)[1])
 framefor(@nospecialize(f), types...) = Compiler.typeinf_frame(RegionInterp(), instance(f, types...), false)
+"The rows, `stash` or `try`, that can have given column `column` of the handler its value when row `i` throws."
+function currentstashes(x::Compiler.StashStates, i::Int, column::Int)
+    rows, seen, work = Int[], Set{Int}(0), Int[x.at[i]]
+    while !isempty(work)
+        k = pop!(work)
+        k in seen && continue
+        push!(seen, k)
+        node = x.nodes[k]
+        if node.row == 0
+            push!(work, node.a, node.b)
+        elseif node.a == column
+            push!(rows, node.row)
+        end
+    end
+    return rows
+end
 "The statements of the lowered code of `f` for which `g` holds."
 statements(g, @nospecialize(f)) = findall(g, code_lowered(f)[1].code)
 
@@ -111,15 +127,10 @@ end
     reads = filter(i -> s.src.code[i] isa Expr && s.src.code[i].head === :call && s.src.code[i].args[2] == Core.SlotNumber(2), 1:nrows(b))
     @test length(reads) == 3
     @test first.(s.handler_at[reads]) == [2, 1, 1] # the number of the `try` that catches
-    # which value of `a` does the handler outside see, if a read of `x` throws?
-    column = only(filter(k -> any(e -> e[2] == k && e[1] == outer, s.stashes.entries), 1:3))
-    function values(i)
-        at = Int(s.stashes.at[i])
-        es = s.stashes.entries[s.stashes.offsets[at]:s.stashes.offsets[at+1]-1]
-        rows = [Int(e[3]) for e in es if e[1] == outer && e[2] == column]
-        return sort!([literal(b, value(b, feed(b, r), column)) for r in rows])
-    end
-    @test values(reads[1]) == [1]
+    # which value of `a` does the handler see, if a read of `x` throws?
+    column = only(unique(Int(x.a) for x in s.stashes.nodes if x.row == outer))
+    values(i) = sort!([literal(b, value(b, feed(b, r), column)) for r in currentstashes(s.stashes, i, column)])
+    @test s.stashes.at[reads[1]] == 0 # the handler inside uses no variable
     @test values(reads[2]) == [1, 2]
     @test values(reads[3]) == [3]
 end

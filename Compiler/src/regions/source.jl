@@ -25,7 +25,7 @@ function Source(src::CodeInfo)
     statementflags!(ir, src)
     cfg = segments(b)
     trys, handler_at = findhandlers(b)
-    stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg)
+    stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg, trys, handler_at)
     return Source(ir, rowcode(ir, src, nargs), cfg, rowuses(b), trys, handler_at, stashes)
 end
 
@@ -276,173 +276,250 @@ function numberoftry(trys::Vector{Int}, T::Int)
     return lo
 end
 
-const StashEntry = Tuple{Int32,Int32,Int32}
-const StashState = Vector{StashEntry} # sorted, without duplicates, and never changed
-const NOENTRIES = StashEntry[]
-const NOSTASHES = StashStates(Int32[], Int32[1], NOENTRIES)
+const NOSTASHES = StashStates(StashNode[], Int32[], Int32[])
 
 """
-    stashstates(b::UnifiedIR.Body, cfg::CFG)::StashStates
+    stashstates(b::UnifiedIR.Body, cfg::CFG, trys, handler_at)::StashStates
 
-Rule 7 of the design, the part that needs no types. The state is a set of `(try, column, row)`. A `try` adds
-`(try, k, try)` for each of its values; a `stash` replaces the entries of its `try` for each column that is not `KEEP`;
-an edge out of a `try` drops the entries of that `try`; states are joined as sets at every join, and at the start of a loop
-until nothing changes. Where a row can throw, the entries of the innermost `try` with a handler are what its handler can
-get, and the entries of the `try`s around that one are joined into the state in which the handler starts. The row that is a
-`stash` cannot throw.
-
-Column `k` is value `k` of the `Feed` of the `try` or `stash`.
+Rule 7 of the design, the part that needs no types. At each place there is for each `try` around it a tree of what its handler can get from
+there. A `stash` puts its values in, which makes new nodes on the way to them and leaves all others as they are. Where control comes
+together, trees are joined, and only where they differ. At the start of a region of a loop there is a join from the beginning for each
+column that a `stash` in the loop sets, and each `continue` adds to it what it brings, so one walk in the order of the rows is enough.
+Where a row can throw, what is known for the `try`s around the innermost one goes to the start of its handler. The row that is a `stash`
+cannot throw.
 """
-function stashstates(b::Body, cfg::CFG)
-    n = nrows(b)
-    entry = Vector{Union{Nothing,StashState}}(undef, length(cfg.blocks))
-    fill!(entry, nothing)
-    entry[1] = NOENTRIES
-    at = zeros(Int32, n)
-    offsets = Int32[1]
-    entries = StashEntry[]
-    # Most segments have their final state after the first pass, since what comes before them stands before them. Only a
-    # `continue` goes back.
-    again = true
-    while again
-        again = false
-        for s in 1:length(cfg.blocks)
-            entry[s] === nothing || (again |= stashwalk!(entry, b, cfg, s, nothing, offsets, entries))
-        end
-    end
+function stashstates(b::Body, cfg::CFG, trys::Vector{Int}, handler_at::Vector{Tuple{Int,Int}})
+    x = StashWalk(b, cfg, trys, handler_at)
     for s in 1:length(cfg.blocks)
-        entry[s] === nothing || stashwalk!(entry, b, cfg, s, at, offsets, entries)
+        x.entry[s] === nothing || stashwalk!(x, s)
     end
-    return StashStates(at, offsets, entries)
+    return x.states
 end
 
-"""
-One walk over segment `s`. Returns whether the state at the start of a segment not after `s` has changed. With `at`, all states are
-final, and it notes them.
-"""
-function stashwalk!(entry::Vector{Union{Nothing,StashState}}, b::Body, cfg::CFG, s::Int, at::Union{Nothing,Vector{Int32}},
-                    offsets::Vector{Int32}, entries::StashState)
-    state = entry[s]::StashState
-    T = innermosttry(b, regionof(b, first(cfg.blocks[s].stmts)))
-    thrown = nothing # the last state that went to the handler
-    back = false
-    for i in cfg.blocks[s].stmts
-        k = kind(b, i)
-        if k === K_STASH
-            state = stashed(state, b, feed(b, i)::Feed)
-            continue
-        elseif T != 0 && maythrow(k)
-            if thrown !== state
-                thrown = state
-                if at === nothing
-                    back |= flowstate!(entry, b, cfg, s, state, first(regionrows(b, last(regions(b, T)))))
-                elseif !isempty(state)
-                    append!(entries, state)
-                    push!(offsets, (length(entries) + 1) % Int32)
-                end
-            end
-            at === nothing || isempty(state) || (at[i] = (length(offsets) - 1) % Int32)
-        end
-        at === nothing || continue
-        if k === K_EXIT
-            back |= flowstate!(entry, b, cfg, s, state, lastrow(b, target(b, i)) + 1)
-        elseif k === K_CONTINUE
-            back |= flowstate!(entry, b, cfg, s, state, first(regionrows(b, targetregion(b, i))))
-        elseif isoperation(k)
-            k === K_TRY && (state = stashed(state, b, feed(b, i)::Feed))
-            # The handler of a `try` is only reached by what is thrown in its body.
-            back |= flowstate!(entry, b, cfg, s, state, i + 1)
-            k === K_IF && (back |= flowstate!(entry, b, cfg, s, state, first(regionrows(b, last(regions(b, i))))))
+"The join at the start of a region of a loop, for column `column` of the `depth`-th `try` around it"
+struct StashHeader
+    depth::Int
+    column::Int
+    node::Int32
+end
+
+struct StashWalk
+    body::Body
+    cfg::CFG
+    trys::Vector{Int}
+    handler_at::Vector{Tuple{Int,Int}}
+    stashes::Vector{Int}    # the rows
+    depth::Vector{Int}      # for each `try`, how many there are around its body, with itself
+    height::Vector{Int}     # of its trees: they have a place for each column, those that are not needed stay empty
+    entry::Vector{Union{Nothing,Vector{Int32}}} # the trees where a segment starts, one for each `try` around it, the innermost one last
+    headers::Vector{Union{Nothing,Vector{StashHeader}}} # for a segment that is the start of a region of a loop
+    now::Vector{Int32}      # the trees for the current row
+    around::Vector{Int}     # which `try`s these are
+    states::StashStates
+end
+function StashWalk(b::Body, cfg::CFG, trys::Vector{Int}, handler_at::Vector{Tuple{Int,Int}})
+    depth = Vector{Int}(undef, length(trys))
+    height = zeros(Int, length(trys))
+    for j in 1:length(trys)
+        outer = handler_at[trys[j]][1]
+        depth[j] = outer == 0 ? 1 : depth[outer] + 1
+        count = (feed(b, trys[j])::Feed).count
+        while 1 << height[j] < count
+            height[j] += 1
         end
     end
-    return back
+    stashes = Int[]
+    for i in 1:nrows(b)
+        kind(b, i) === K_STASH && push!(stashes, i)
+    end
+    entry = Vector{Union{Nothing,Vector{Int32}}}(undef, length(cfg.blocks))
+    fill!(entry, nothing)
+    entry[1] = Int32[]
+    headers = Vector{Union{Nothing,Vector{StashHeader}}}(undef, length(cfg.blocks))
+    fill!(headers, nothing)
+    states = StashStates(StashNode[], zeros(Int32, nrows(b)), zeros(Int32, length(trys)))
+    return StashWalk(b, cfg, trys, handler_at, stashes, depth, height, entry, headers, Int32[], Int[], states)
+end
+
+function stashwalk!(x::StashWalk, s::Int)
+    b, now, at = x.body, x.now, x.states.at
+    rows = x.cfg.blocks[s].stmts
+    append!(empty!(now), x.entry[s]::Vector{Int32})
+    n = length(now)
+    resize!(x.around, n)
+    innermost = j = x.handler_at[first(rows)][1]
+    for d in n:-1:1
+        x.around[d] = j
+        j = x.handler_at[x.trys[j]][1]
+    end
+    thrown = false # does the handler have what is known now for the `try`s around it?
+    for i in rows
+        k = kind(b, i)
+        if k === K_STASH
+            j = numberoftry(x.trys, target(b, i))
+            d = x.depth[j]
+            at[i] = node = stashvalues!(x, i)
+            final = length(x.states.nodes)
+            while 0 < node <= final
+                now[d] = settree!(x, now[d], x.height[j], Int(x.states.nodes[node].a) - 1, node)
+                node += Int32(1)
+            end
+            d < n && (thrown = false)
+            continue
+        elseif innermost != 0 && maythrow(k)
+            at[i] = now[n]
+            thrown || stashflow!(x, first(regionrows(b, last(regions(b, x.trys[innermost])))))
+            thrown = true
+        end
+        if k === K_EXIT
+            stashflow!(x, lastrow(b, target(b, i)) + 1)
+        elseif k === K_CONTINUE
+            stashcontinue!(x, first(regionrows(b, targetregion(b, i))))
+        elseif k === K_ANYLOOP
+            stashloop!(x, i)
+            stashcontinue!(x, i + 1)
+        elseif k === K_TRY
+            # Its handler is only reached by what is thrown in its body.
+            j = x.handler_at[i+1][1]
+            x.states.start[j] = node = stashvalues!(x, i)
+            push!(now, fulltree!(x, node, x.height[j], length(x.states.nodes) % Int32))
+            stashflow!(x, i + 1)
+        elseif isoperation(k)
+            stashflow!(x, i + 1)
+            k === K_IF && stashflow!(x, first(regionrows(b, last(regions(b, i)))))
+        end
+    end
+    return nothing
 end
 
 "Types are not known here, so this is every kind but those that do nothing by themselves."
 maythrow(k::Kind) = !(isbinder(k) || k === K_STASH || k === K_EXIT || k === K_CONTINUE || k === K_BLOCK || k === K_ANYLOOP ||
     k === K_UNREACHABLE || k === K_NOP)
 
-"The `try` in whose body region `r` stands, the innermost one, or 0."
-function innermosttry(b::Body, r::Int)
-    while r != 1
-        T = owner(b, r)
-        kind(b, T) === K_TRY && regionof(b, T + 1) == r && return T
-        r = UnifiedIR.parent(b, r)
-    end
-    return 0
-end
+stashnode!(x::StashWalk, row::Int, a::Integer, b::Integer) =
+    (push!(x.states.nodes, StashNode(row % Int32, a % Int32, b % Int32)); length(x.states.nodes) % Int32)
 
-"The state goes from segment `s` to the one that starts with row `i`. Returns whether that changes a segment that the walk has passed."
-function flowstate!(entry::Vector{Union{Nothing,StashState}}, b::Body, cfg::CFG, s::Int, state::StashState, i::Int)
-    t = block_for_inst(cfg, i)
-    new = within(state, b, i)
-    old = entry[t]
-    if old !== nothing
-        new = joinstates(old, new)
-        new === old && return false
-    end
-    entry[t] = new
-    return t <= s
-end
-
-"The entries of the `try`s in whose body row `i` stands."
-function within(state::StashState, b::Body, i::Int)
-    keeps(e::StashEntry) = i in regionrows(b, regionof(b, Int(e[1]) + 1))
-    all(keeps, state) && return state
-    return filter(keeps, state)
-end
-
-"The state after a `try` or `stash`, which gives values to the columns that are not `KEEP`."
-function stashed(state::StashState, b::Body, f::Feed)
-    T = f.target % Int32
-    new = StashEntry[]
-    j = 1
-    # what stands before the entries of `T`, then one entry or the old ones for each column, then the rest
-    while j <= length(state) && state[j][1] < T
-        push!(new, state[j])
-        j += 1
-    end
+"A node for each value of row `i`, a `stash` or `try`: for each column that is not `KEEP`. Returns the first one, or 0."
+function stashvalues!(x::StashWalk, i::Int)
+    f = feed(x.body, i)::Feed
+    node = Int32(0)
     for k in 1:f.count
-        kept = value(b, f, k) === KEEP
-        kept || push!(new, (T, k % Int32, f.row % Int32))
-        while j <= length(state) && state[j][1] == T && state[j][2] == k
-            kept && push!(new, state[j])
-            j += 1
-        end
+        value(x.body, f, k) === KEEP && continue
+        new = stashnode!(x, i, k, 0)
+        node == 0 && (node = new)
     end
-    while j <= length(state)
-        push!(new, state[j])
-        j += 1
-    end
-    return new
+    return node
 end
 
-precedes(x::StashEntry, y::StashEntry) = x[1] != y[1] ? x[1] < y[1] : x[2] != y[2] ? x[2] < y[2] : x[3] < y[3]
-"The union. It is `x` itself if `y` adds nothing."
-function joinstates(x::StashState, y::StashState)
-    x === y && return x
-    i = 1
-    for e in y
-        while i <= length(x) && precedes(x[i], e)
-            i += 1
-        end
-        i <= length(x) && x[i] === e || @goto union
+"The tree of the nodes from `node` to `last`, one for each column."
+function fulltree!(x::StashWalk, node::Int32, height::Int, last::Int32)
+    (node == 0 || node > last) && return Int32(0)
+    height == 0 && return node
+    a = fulltree!(x, node, height - 1, last)
+    b = fulltree!(x, node + (Int32(1) << (height - 1)), height - 1, last)
+    return stashnode!(x, 0, a, b)
+end
+
+"The tree with `leaf` in place `k`, counted from 0."
+function settree!(x::StashWalk, tree::Int32, height::Int, k::Int, leaf::Int32)
+    height == 0 && return leaf
+    (; a, b) = x.states.nodes[tree]
+    height -= 1
+    if k >> height & 1 == 0
+        a = settree!(x, a, height, k, leaf)
+    else
+        b = settree!(x, b, height, k, leaf)
     end
-    return x
-    @label union
-    new = StashEntry[]
-    i = j = 1
-    while i <= length(x) || j <= length(y)
-        if j > length(y) || i <= length(x) && !precedes(y[j], x[i])
-            j <= length(y) && x[i] === y[j] && (j += 1)
-            push!(new, x[i])
-            i += 1
+    return stashnode!(x, 0, a, b)
+end
+
+function treeleaf(x::StashWalk, tree::Int32, height::Int, k::Int)
+    while height > 0
+        height -= 1
+        node = x.states.nodes[tree]
+        tree = k >> height & 1 == 0 ? node.a : node.b
+    end
+    return tree
+end
+
+"What both say. It is `old` itself if `new` adds nothing."
+function jointrees!(x::StashWalk, old::Int32, new::Int32, height::Int)
+    old == new && return old
+    height == 0 && return joinleaves!(x, old, new)
+    p, q = x.states.nodes[old], x.states.nodes[new]
+    a = jointrees!(x, p.a, q.a, height - 1)
+    b = jointrees!(x, p.b, q.b, height - 1)
+    return a == p.a && b == p.b ? old : stashnode!(x, 0, a, b)
+end
+
+function joinleaves!(x::StashWalk, old::Int32, new::Int32)
+    p = x.states.nodes[old]
+    return p.row == 0 && (p.a == new || p.b == new) ? old : stashnode!(x, 0, new, old)
+end
+
+"What is known now goes to the segment that starts with row `i`, for the `try`s that are around that one, too."
+function stashflow!(x::StashWalk, i::Int)
+    s = block_for_inst(x.cfg, i)
+    j = x.handler_at[i][1]
+    n = j == 0 ? 0 : x.depth[j]
+    entry = x.entry[s]
+    if entry === nothing
+        x.entry[s] = x.now[1:n]
+        return nothing
+    end
+    for d in 1:n
+        entry[d] = jointrees!(x, entry[d], x.now[d], x.height[x.around[d]])
+    end
+    return nothing
+end
+
+"The start of each region of the loop in row `X`: what is known now, with a join for each column that a `stash` in the loop sets."
+function stashloop!(x::StashWalk, X::Int)
+    b = x.body
+    n = length(x.now)
+    first_ = numberoftry(x.stashes, X) # the first `stash` behind `X`, if there is one
+    for r in regions(b, X)
+        s = block_for_inst(x.cfg, first(regionrows(b, r)))
+        isempty(x.cfg.blocks[s].preds) && continue # control never gets there
+        entry = copy(x.now)
+        headers = StashHeader[]
+        old = length(x.states.nodes)
+        for q in first_:length(x.stashes)
+            i = x.stashes[q]
+            X < i <= lastrow(b, X) || break
+            j = numberoftry(x.trys, target(b, i))
+            d = x.depth[j]
+            d <= n && x.around[d] == j || continue # a `try` in the loop
+            f = feed(b, i)::Feed
+            for k in 1:f.count
+                value(b, f, k) === KEEP && continue
+                treeleaf(x, entry[d], x.height[j], k - 1) > old && continue # it has one
+                node = stashnode!(x, 0, 0, 0)
+                push!(headers, StashHeader(d, k, node))
+                entry[d] = settree!(x, entry[d], x.height[j], k - 1, node)
+            end
+        end
+        x.entry[s] = entry
+        x.headers[s] = headers
+    end
+    return nothing
+end
+
+"What is known now goes to the start of a region of a loop, which is row `i`."
+function stashcontinue!(x::StashWalk, i::Int)
+    nodes = x.states.nodes
+    for h in x.headers[block_for_inst(x.cfg, i)]::Vector{StashHeader}
+        new = treeleaf(x, x.now[h.depth], x.height[x.around[h.depth]], h.column - 1)
+        (; a, b) = nodes[h.node]
+        (new == h.node || new == a || new == b) && continue
+        if a == 0
+            a = new
         else
-            push!(new, y[j])
-            j += 1
+            b = b == 0 ? new : stashnode!(x, 0, new, b)
         end
+        nodes[h.node] = StashNode(Int32(0), a, b)
     end
-    return new
+    return nothing
 end
 
 #############

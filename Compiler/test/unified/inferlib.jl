@@ -650,6 +650,7 @@ function Compiler.typeinf_local(interp::Watched, frame::InferenceState, next::Co
         s.snapshots[frame] = snapshot(frame)
         count!(s, :fixpoints)
         entered = regionsof(frame) === nothing ? frame.bb_states : frame.regions.entry
+        regionsof(frame) === nothing || fill!(frame.regions.shown, false) # the handlers get all values once more
         for (g, x) in enumerate(entered)
             x === nothing || push!(frame.ip, g)
         end

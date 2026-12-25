@@ -51,24 +51,17 @@ const BROKEN = Dict{Symbol,Broken}(
     :joinfacts => Broken(:regions, "a fact stays although one side of a join does not have it", [:joinfacts => (old, 𝕃, a, b) -> a]),
     :readers => Broken(:regions, "rule 6: nobody is a reader but by an operand", [:addreader! => (old, args...) -> nothing]),
     :stash_operands => Broken(:regions, "rule 7: the operands of a `try` do not count",
-        [:stashstates => (old, args...) -> filterstates((es, T, k, r) -> r != T, old(args...))]),
+        [:stashstates => (old, b, args...) -> changenodes((k, x) -> x.row != 0 && kind(b, Int(x.row)) === K_TRY ? joinnode(0, 0) : x, old(b, args...))]),
     :stash_last => Broken(:regions, "rule 7: only the last stash before a row counts",
-        [:stashstates => (old, args...) -> filterstates((es, T, k, r) -> !any(e -> e[1] == T && e[2] == k && e[3] > r, es), old(args...))]),
+        [:joinleaves! => (old, x, a, b) -> max(a, b)]),
     :news => Broken(:regions, "the outcome of a test is recorded only if it is news; this is less precise, not wrong",
         [:withfact => function (old, env, row, typ)
             known(t) = Compiler.widenconst(ignorelimited(t))
             return known(env.types[row]) <: known(typ) ? env : old(env, row, typ)
         end]),
 )
-function filterstates(keep, x)
-    offsets, entries = Int32[1], eltype(x.entries)[]
-    for s in 1:length(x.offsets)-1
-        es = x.entries[x.offsets[s]:x.offsets[s+1]-1]
-        append!(entries, filter(e -> keep(es, e...), es))
-        push!(offsets, length(entries) + 1)
-    end
-    return Compiler.StashStates(x.at, offsets, entries)
-end
+joinnode(a, b) = Compiler.StashNode(0, a, b)
+changenodes(change, x) = Compiler.StashStates([change(k, node) for (k, node) in enumerate(x.nodes)], x.at, x.start)
 
 function breakengine!(name::Symbol)
     x = BROKEN[name]
