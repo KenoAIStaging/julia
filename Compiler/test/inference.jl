@@ -8724,6 +8724,9 @@ end <: Any
 @test Base.infer_return_type((Module,Symbol,Vector{Any})) do m, n, xs
     isdefinedglobal(m, n, xs...)
 end <: Bool
+@test ArgumentError <: Base.infer_exception_type((Module,Symbol,Tuple{Vararg{Bool}})) do m, n, xs
+    isdefinedglobal(m, n, xs...) # `xs` may have too many elements
+end
 @test Base.infer_return_type((Module,Symbol,Vector{Any})) do m, n, xs
     Core.get_binding_type(m, n, xs...)
 end <: Type
