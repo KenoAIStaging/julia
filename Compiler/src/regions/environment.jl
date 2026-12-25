@@ -402,6 +402,7 @@ end
 
 """
 Does a statement at row `to` or behind it use row `row`, or one that comes again in the next round of a loop around `to`? For any row
-before `to`; it is `false` only if nothing there reads what is known about the row, so that a fact about it is of no use.
+before `to`. If not, a fact about the row is left out. One use of such a fact is lost with that: `refine` of a value that was loaded from
+the row still asks for it, to say something about the row's other fields. Types are wider then, never wrong.
 """
 isneeded(frame::InferenceState, row::Int, to::Int) = Int((frame.regions::RegionState).source.needed[row]) >= to
