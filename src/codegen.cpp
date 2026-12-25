@@ -861,6 +861,14 @@ static const auto jltypeerror_func = new JuliaFunction<>{
             {getPointerTy(C), JuliaType::get_prjlvalue_ty(C), PointerType::get(C, AddressSpace::CalleeRooted)}, false); },
     get_attrs_noreturn,
 };
+static const auto jltypeerror_cfunction_func = new JuliaFunction<>{
+    XSTR(jl_type_error_cfunction),
+    [](LLVMContext &C) {
+        auto T_callee_rooted = PointerType::get(C, AddressSpace::CalleeRooted);
+        return FunctionType::get(getVoidTy(C),
+            {T_callee_rooted, JuliaType::get_prjlvalue_ty(C), T_callee_rooted}, false); },
+    get_attrs_noreturn,
+};
 static const auto jltypeerror_global_func = new JuliaFunction<>{
     XSTR(jl_type_error_global),
     [](LLVMContext &C) {
@@ -8311,7 +8319,7 @@ static void emit_specsig_to_specsig(
     if (rettype_const)
         gf_retval = mark_julia_const(ctx, rettype_const);
     if (targetrt != rettype) {
-        emit_typecheck(ctx, gf_retval, rettype, "cfunction");
+        emit_typecheck_cfunction(ctx, gf_retval, rettype, myargs[0]);
         gf_retval = update_julia_type(ctx, gf_retval, rettype);
     }
 
@@ -8439,7 +8447,7 @@ static void emit_fptr1_wrapper(Module *M, StringRef gf_thunk_name, Value *target
     if (rettype_const)
         gf_retval = mark_julia_const(ctx, rettype_const);
     if (jlrettype != declrt)
-        emit_typecheck(ctx, gf_retval, declrt, "cfunction");
+        emit_typecheck_cfunction(ctx, gf_retval, declrt, mark_julia_type(ctx, w->getArg(0), true, jl_any_type));
     ctx.builder.CreateRet(boxed(ctx, gf_retval));
 }
 
@@ -8623,7 +8631,7 @@ static jl_cgval_t emit_abi_call(jl_codectx_t &ctx, jl_value_t *declrt, jl_value_
         Value *ret = emit_jlcall(ctx, jlapplygeneric_func, NULL, inputargs, nargs, julia_call);
         retval = mark_julia_type(ctx, ret, true, jl_any_type);
         // inline a call to typeassert here
-        emit_typecheck(ctx, retval, declrt, "cfunction");
+        emit_typecheck_cfunction(ctx, retval, declrt, inputargs[0]);
         retval = update_julia_type(ctx, retval, declrt);
     }
     return retval;
@@ -9210,7 +9218,7 @@ static void gen_invoke_wrapper(jl_method_instance_t *lam, jl_value_t *abi, jl_va
     }
     jl_cgval_t retval = emit_call_specfun_other(ctx, is_opaque_closure, abi, jlretty, f, argv, nargs);
     if (declrt != jlretty) {
-        emit_typecheck(ctx, retval, declrt, "cfunction");
+        emit_typecheck_cfunction(ctx, retval, declrt, argv[0]);
         retval = update_julia_type(ctx, retval, declrt);
     }
     if (retarg != -1) {
@@ -11543,6 +11551,7 @@ static void init_jit_functions(void)
     add_named_global(setjmp_func, &jl_setjmp_f);
     add_named_global(memcmp_func, &memcmp);
     add_named_global(jltypeerror_func, &jl_type_error);
+    add_named_global(jltypeerror_cfunction_func, &jl_type_error_cfunction);
     add_named_global(jltypeerror_global_func, &jl_type_error_global);
     add_named_global(jlcheckassign_func, &jl_checked_assignment);
     add_named_global(jlcheckbpwritable_func, &jl_check_binding_currently_writable);
