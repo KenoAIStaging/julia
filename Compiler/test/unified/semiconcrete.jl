@@ -273,6 +273,16 @@ bounds1(y::Int) = bounds(true, (1, 2, y), y)
 end
 const CALLS = (:returns1, :returns2, :returns3, :returns4, :stops1, :headers1, :headers2, :handler1, :handler2, :deeper1, :outer1, :undefined1, :excluded1, :sparams, :bounds1)
 
+"""
+What `f(y)` does, from its lowered code: only what it calls is optimized. In a build without the passes on `UnifiedIR`, the
+native `f` can be wrong, since `irinterp` loses what a `try` body assigns (`handler1`).
+"""
+function wanted(@nospecialize(f), y::Int)
+    m = only(methods(f))
+    ir = UnifiedIR.import_slots(Base.uncompressed_ir(m), Any[Any for _ in 1:m.nargs], Core.svec())
+    return interpret(ir, Any[f, y]; foreign=compiled())
+end
+
 "The results of constant evaluations in the call infos of the inferred `f(::types...)`."
 function results(@nospecialize(f), @nospecialize(types))
     found = SemiConcreteResult[]
@@ -294,7 +304,7 @@ end
     end
     for y in (-1, 0, 1, 2, 3, 4, 5, 9)
         # Today's inliner in `sourceruns` is not asked: the passes that work on `UnifiedIR` get the results, as in a build.
-        want = outcome(() -> Base.invokelatest(f, y))
+        want = wanted(f, y)
         opt = Compiler.OptimizationState(Compiler.typeinf_frame(nativeinterpreter(true), calledinstance(f, (Int,)), false), nativeinterpreter(true))
         for ir in (Compiler.unified_passes(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt),)
             @test isempty(verify(ir))
@@ -449,7 +459,7 @@ end
         Compiler.verify_ir(ir)
         new = import_ircode(ir)
         for y in (0, 1, 2, 5)
-            @test difference(outcome(() -> Base.invokelatest(f, y)), interpret(new, Any[f, y]; foreign=compiled())) === nothing
+            @test difference(wanted(f, y), interpret(new, Any[f, y]; foreign=compiled())) === nothing
         end
     end
 end
