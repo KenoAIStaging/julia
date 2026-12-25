@@ -710,6 +710,10 @@ end
     # Nothing follows a call that does not return.
     src = codeinfo(Any[GotoIfNot(SlotNumber(1), 3), callof(:throw, 1), end_()], 1; types=Any[Any, Union{}, Any])
     @test nkind(verified(import_slots(src, Any[Any], Core.svec())), K_UNREACHABLE) == 1
+    # Nothing in the body throws, and only a `Const` in the place of its statements says that control does not get to the handler.
+    src = only(code_typed(x -> (try; y = x + 1; catch; y = 2; end; y), (Int,); optimize=false))[1]
+    @test count(x -> x isa EnterNode, src.code) == 1 && any(x -> x isa Core.Const, src.code)
+    @test nkind(verified(import_slots(src, Any[Any, Int], Core.svec())), K_TRY) == 0
     # Static parameters: a constant, a defined one, and one that need not be defined.
     q(type, undef) = Compiler.VarState(type, 0, undef)
     code = Any[callof(:tuple, (Expr(:static_parameter, k) for k in 1:3)...), ReturnNode(SSAValue(1))]
@@ -1038,6 +1042,7 @@ end
     @test aux(ir.body, row(ir, K_SPARAM)) == 2 && aux(ir.body, row(ir, K_SPARAM_ISDEFINED)) == 1
     @test aux(ir.body, row(ir, K_BOUNDSCHECK)) == BOUNDSCHECK_OFF
     @test literal(ir.body, operand(ir.body, row(ir, K_COPYAST), 1)) == :(a + b)
+    @test run(ssa(Any[Expr(:isdefined, Argument(2)), ReturnNode(x(1))]), nothing, 1) === true
     # nested expressions come first
     ir = ssa(Any[callof(:tuple, callof(:tuple, 1, 2), 3), ReturnNode(x(1))])
     @test run(ir, nothing, 1) == ((1, 2), 3)
@@ -1094,6 +1099,10 @@ end
     # of two values from before the `try`, the last one counts
     code = Any[UpsilonNode(1), UpsilonNode(2), EnterNode(6), Expr(:call, t, 1), ReturnNode(0), PhiCNode(Any[x(1), x(2)]),
         Expr(:pop_exception, x(3)), ReturnNode(x(6))]
+    @test throwing(() -> run(ssa(code), nothing, 1), 1) == 2
+    # also if it does not stand last
+    code = Any[GotoNode(6), UpsilonNode(2), EnterNode(8), Expr(:call, t, 1), ReturnNode(0), UpsilonNode(1), GotoNode(2),
+        PhiCNode(Any[x(2), x(6)]), Expr(:pop_exception, x(3)), ReturnNode(x(8))]
     @test throwing(() -> run(ssa(code), nothing, 1), 1) == 2
 end
 
@@ -1422,6 +1431,9 @@ end
         UpsilonNode(x(7)), GotoIfNot(x(6), 11), GotoNode(5), Expr(:pop_exception, x(2)), ReturnNode(x(5))]
     ir = ssa(code)
     @test [throwing(() -> run(ir, nothing, n), 1) for n in 0:3] == [1, 1, 2, 3]
+    # But not before a `try` whose handler jumps back: its body can have set it again.
+    @test_throws ImportError ssa(Any[UpsilonNode(1), EnterNode(5), Expr(:call, t, 1), ReturnNode(0), PhiCNode(Any[x(1), x(6), x(8)]),
+        UpsilonNode(2), EnterNode(11), UpsilonNode(3), Expr(:call, t, x(5)), ReturnNode(x(5)), Expr(:pop_exception, x(7)), GotoNode(5)])
     code[8] = nothing # damaged
     code[5] = PhiCNode(Any[x(1)])
     @test_throws ImportError ssa(code)
