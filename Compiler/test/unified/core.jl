@@ -40,6 +40,9 @@ shown(ir::IR) = sprint(show, MIME"text/plain"(), ir)
     g = globalval!(b, GlobalRef(Base, :sin))
     @test isliteral(x) && !isglobal(x) && literal(b.ir.body, x) == "a"
     @test isglobal(g) && !isliteral(g) && literal(b.ir.body, g) === GlobalRef(Base, :sin)
+    same(x, y) = UnifiedIR.issame(b.ir.body, x, y)
+    @test same(x, literalval!(b, "a")) && same(g, globalval!(b, GlobalRef(Base, :sin))) && same(rowval(1), rowval(1))
+    @test !same(x, literalval!(b, "b")) && !same(g, globalval!(b, GlobalRef(Base, :cos))) && !same(g, literalval!(b, GlobalRef(Base, :sin)))
     @test moved(x, 5) === Operand(x.bits + 0x5) && moved(UNDEF, 5) === UNDEF && moved(rowval(3), 5) === rowval(3)
 end
 

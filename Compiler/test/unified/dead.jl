@@ -212,6 +212,7 @@ end
         %g = call mix(%x, %s)::Int
         %h = call mix(%e, %g)::Int
         return %h"""; run=ALL[1:4])
+    @test kills("if %c {\n exit (@Base.Int8)\n} else {\n exit (@Base.Int8)\n}\nout %p\nreturn %p", "return @Base.Int8"; run=ALL[1:2])
     # The join says more about it. That may hold only where it is used, so it is no `refine`: the join stays.
     @test kills("""
         if %c {

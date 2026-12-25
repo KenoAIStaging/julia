@@ -398,9 +398,9 @@ operands(b::Body, i::Int) = (s = b.stmts[i]; Operands(b.operands, Int(s.offset),
 noperands(b::Body, i::Int) = Int(b.stmts[i].noperands)
 operand(b::Body, i::Int, k::Int) = operands(b, i)[k]
 
-"Do the operands `x` and `y` name the same value?"
+"Do the operands `x` and `y` name the same value? `false` also if that is not known, of a global and a literal for example."
 issame(b::Body, x::Operand, y::Operand) =
-    x === y || isliteral(x) && isliteral(y) && literal(b, x) === literal(b, y)
+    x === y || (isliteral(x) && isliteral(y) || isglobal(x) && isglobal(y)) && literal(b, x) === literal(b, y)
 
 struct Uses
     xs::Operands
