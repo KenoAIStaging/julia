@@ -462,7 +462,7 @@ function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, node::
     x === UnifiedIR.UNDEF && return widenbinder!(𝕃ᵢ, frame, feed.target, p, Bottom)
     current = frame.currbb
     frame.currbb = resume_point(frame, row)
-    plain = Environment(nothing, frame.ssavaluetypes, regions.same)
+    plain = Environment(nothing, regions.env.rows)
     if UnifiedIR.isrow(x)
         typ = rekey(𝕃ᵢ, frame, plain, feed.target, nothing, plain[UnifiedIR.rowof(x)].typ)
     else

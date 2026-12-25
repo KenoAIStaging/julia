@@ -22,21 +22,33 @@ mutable struct Fact
 end
 
 """
-    Environment(facts, types, same)
+What all environments of a frame share. `types` is `ssavaluetypes` of the frame and `same` that of its `RegionState`. `known` says whether
+there has been a fact about a row: most rows never have one, and then nobody looks for it. `place` is for a search in many facts
+at once, which leaves only zeros in it.
+"""
+mutable struct RowTables
+    const types::Vector{Any}
+    const same::Vector{Int32}
+    const known::Vector{Bool}
+    const place::Vector{Int32}
+end
+
+"""
+    Environment(facts, rows)
 
 What is known in one place: the types of all rows and, for some of them, a fact. An absent fact means that nothing is
 known, not that the type is known: the type of the row can still grow. It is a `VarTable`, whose slot `i` is row `i`;
-a row has one definition, so `ssadef` is always 0. `types` is `ssavaluetypes` of the frame and `same` that of its
-`RegionState`: all environments of a frame share them, so they are always up to date.
+a row has one definition, so `ssadef` is always 0. All environments of a frame share `rows`, so the types in it are always
+up to date.
 """
 struct Environment
     facts::Union{Fact,Nothing}
-    types::Vector{Any}
-    same::Vector{Int32}
+    rows::RowTables
 end
 
 "The fact about row `row` that counts, which is the last one, or `nothing`."
 function findfact(env::Environment, row::Int)
+    env.rows.known[row] || return nothing
     f = env.facts
     while f !== nothing
         f.row == row && return f
@@ -47,9 +59,10 @@ end
 
 function getindex(env::Environment, row::Int)
     f = findfact(env, row)
-    typ = f === nothing ? env.types[row] : f.typ
-    if env.same[row] > 0
-        f = findfact(env, Int(env.same[row]))
+    (; types, same) = env.rows
+    typ = f === nothing ? types[row] : f.typ
+    if same[row] > 0
+        f = findfact(env, Int(same[row]))
         if f !== nothing
             # what holds for the source holds here, but the binder can know more: from the edges on which it came
             known = f.typ
@@ -60,7 +73,10 @@ function getindex(env::Environment, row::Int)
 end
 
 "The same, and row `row` has type `typ`. Record the outcome of a test even if it is not news."
-withfact(env::Environment, row::Int, @nospecialize(typ)) = Environment(Fact(row, typ, env.facts), env.types, env.same)
+function withfact(env::Environment, row::Int, @nospecialize(typ))
+    env.rows.known[row] = true
+    return Environment(Fact(row, typ, env.facts), env.rows)
+end
 
 """
     StashNode(row, a, b)
@@ -152,8 +168,9 @@ mutable struct RegionState
 end
 function RegionState(source::Source, types::Vector{Any})
     same = zeros(Int32, length(types))
-    env = Environment(nothing, types, same)
+    n = length(types)
+    env = Environment(nothing, RowTables(types, same, zeros(Bool, n), zeros(Int32, n)))
     entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
     entry[1] = env
-    return RegionState(source, entry, Readers(length(types)), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing)
+    return RegionState(source, entry, Readers(n), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing)
 end

@@ -20,6 +20,7 @@ that of the other side. Returns `old` itself if nothing changes. A fact that is 
 """
 function joinfacts(𝕃ᵢ::AbstractLattice, old::Environment, new::Environment)
     a, b = old.facts, new.facts
+    a === b && return old
     while factdepth(a) > factdepth(b)
         a = (a::Fact).next
     end
@@ -30,38 +31,65 @@ function joinfacts(𝕃ᵢ::AbstractLattice, old::Environment, new::Environment)
         a, b = (a::Fact).next, (b::Fact).next
     end
     tail = a
-    # The rows that have a fact before the common tail, on either side. The last fact about a row counts.
-    rows = Int[]
-    for side in (old.facts, new.facts)
-        f = side
-        while f !== tail
-            f = f::Fact
-            f.row in rows || push!(rows, f.row)
-            f = f.next
+    # For each row that has a fact before the common tail, on either side: the last one of `old`, of `new` and in the tail
+    lasts = Union{Fact,Nothing}[]
+    place = old.rows.place
+    lastfacts!(lasts, place, old.facts, tail, 1)
+    lastfacts!(lasts, place, new.facts, tail, 2)
+    absent = length(lasts) ÷ 3
+    f = tail
+    while f !== nothing && absent > 0
+        k = Int(place[f.row])
+        if k != 0 && lasts[k+2] === nothing
+            lasts[k+2] = f
+            absent -= 1
         end
+        f = f.next
     end
     changed = false
     facts = tail
-    for i = length(rows):-1:1
-        row = rows[i]
-        was = findfact(old, row)
+    # Many rows in a row often have the same types on both sides, as the loads of a field do: then they get the same one.
+    left = right = typ = nothing
+    for k = length(lasts)-3:-3:0
+        was, is, common = lasts[k+1], lasts[k+2], lasts[k+3]
+        row = was === nothing ? (is::Fact).row : was.row
+        place[row] = 0
+        was === nothing && (was = common)
         was === nothing && continue
-        is = findfact(new, row)
+        is === nothing && (is = common)
         if is === nothing
             changed = true
             continue
         end
-        typ = was.typ
-        if !⊑(𝕃ᵢ, is.typ, typ)
-            typ = tmerge(𝕃ᵢ, typ, is.typ)
-            changed = true
+        if was.typ !== left || is.typ !== right
+            left, right = was.typ, is.typ
+            typ = ⊑(𝕃ᵢ, right, left) ? left : tmerge(𝕃ᵢ, left, right)
         end
+        typ === left || (changed = true)
         # Both sides have been where the fact in the tail was found, so it still holds. A join may be wider than that.
-        common = findfact(Environment(tail, old.types, old.same), row)
         common === nothing || !⊑(𝕃ᵢ, common.typ, typ) || continue
         facts = Fact(row, typ, facts)
     end
-    return changed ? Environment(facts, old.types, old.same) : old
+    return changed ? Environment(facts, old.rows) : old
+end
+
+"""
+The facts from `f` up to `tail`, for `joinfacts`. Each row that has one gets three places in `lasts`, from `place[row]` on: for the last fact
+of each of the two sides and for the one in the tail.
+"""
+function lastfacts!(lasts::Vector{Union{Fact,Nothing}}, place::Vector{Int32}, f::Union{Fact,Nothing}, tail::Union{Fact,Nothing}, side::Int)
+    while f !== tail
+        f = f::Fact
+        k = Int(place[f.row])
+        if k == 0
+            k = length(lasts) + 1
+            place[f.row] = k % Int32
+            push!(lasts, nothing, nothing, nothing)
+        end
+        lasts[k-1+side] === nothing && (lasts[k-1+side] = f)
+        f = f.next
+    end
+    return nothing
 end
 factdepth(f::Union{Fact,Nothing}) = f === nothing ? 0 : f.depth
 
@@ -73,7 +101,7 @@ The field from which row `row` was loaded, if it cannot change: the `MustAlias` 
 """
 function origin(frame::InferenceState, env::Environment, row::Int)
     readrow!(frame, row)
-    alias = ignorelimited(env.types[row])
+    alias = ignorelimited(env.rows.types[row])
     isa(alias, MustAlias) || return nothing
     readrow!(frame, alias.slot)
     known = widenslotwrapper(ignorelimited(env[alias.slot].typ))
@@ -144,12 +172,12 @@ function refine(𝕃ᵢ::AbstractLattice, frame::InferenceState, env::Environmen
         for r in frame.ssavalue_uses[alias.slot]
             r < frame.currpc && r != row || continue
             readrow!(frame, r)
-            other = ignorelimited(env.types[r])
+            other = ignorelimited(env.rows.types[r])
             isa(other, MustAlias) && other.slot == alias.slot && other.fldidx == alias.fldidx || continue
             env = refine(𝕃ᵢ, frame, env, r, new, 0)
         end
     end
-    source = Int(env.same[row])
+    source = Int(env.rows.same[row])
     if source > 0
         env = refine(𝕃ᵢ, frame, env, source, new, steps - 1)
     end
@@ -230,7 +258,7 @@ function lift(accept::F, 𝕃ᵢ::AbstractLattice, frame::InferenceState, env::E
         accepted == subject && return wrapper
         accepted == 0 || return withsubject(wrapper, accepted)
         readrow!(frame, subject)
-        source = Int(env.same[subject])
+        source = Int(env.rows.same[subject])
         if source > 0
             wrapper = withsubject(wrapper, source)
             continue
@@ -317,7 +345,7 @@ function crossing(frame::InferenceState, env::Environment, X::Int, to::Int)
         end
         facts = Fact(f.row, typ, facts)
     end
-    return Environment(facts, env.types, env.same)
+    return Environment(facts, env.rows)
 end
 function staysbefore(f::Fact, X::Int)
     f.row < X || return false

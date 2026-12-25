@@ -326,7 +326,7 @@ deadconst(x::Int) = x isa String ? 1 : x === 3 # needs no other frame
         return frame
     end
     regions = other.regions
-    rows = filter(i -> rowtype(regions.source.ir, i) !== nothing && regions.env.types[i] isa Const, 1:nrows(regions.source.ir.body))
+    rows = filter(i -> rowtype(regions.source.ir, i) !== nothing && regions.env.rows.types[i] isa Const, 1:nrows(regions.source.ir.body))
     @test length(rows) == 4 # one of them, the function itself, has no statement
     for limited in Any[rows..., rows]
         frame = finished(limited, false)

@@ -57,7 +57,7 @@ const BROKEN = Dict{Symbol,Broken}(
     :news => Broken(:regions, "the outcome of a test is recorded only if it is news; this is less precise, not wrong",
         [:withfact => function (old, env, row, typ)
             known(t) = Compiler.widenconst(ignorelimited(t))
-            return known(env.types[row]) <: known(typ) ? env : old(env, row, typ)
+            return known(env.rows.types[row]) <: known(typ) ? env : old(env, row, typ)
         end]),
 )
 joinnode(a, b) = Compiler.StashNode(0, a, b)
