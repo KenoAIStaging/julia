@@ -2869,6 +2869,13 @@ end
 #issue #49857
 @test !<:(Type{Vector{Union{Base.BitInteger, Base.IEEEFloat, StridedArray, Missing, Nothing, Val{T}}}} where {T}, Type{Array{T}} where {T})
 
+# comparing a type with the bounds of a variable doesn't change the loop over an outer union
+@test !((Ref{Vector{S}} where Ref{Int}<:S<:Ref{Int}) <: (Ref{Union{Vector{Ref{Q}},String}} where Q))
+let A = Tuple{S,Ref{S}} where S<:(Union{Pair{V,W},String} where {Int<:V<:Int,Int<:W<:Int}),
+    B = Tuple{Pair{T,T} where T,Any}
+    @test typeintersect(A, B) <: B
+end
+
 #issue 50195
 let a = Tuple{Type{X} where X<:Union{Nothing, Val{X1} where {X4, X1<:(Pair{X2, Val{X2}} where X2<:Val{X4})}}},
     b = Tuple{Type{Y} where Y<:(Val{Y1} where {Y4<:Src, Y1<:(Pair{Y2, Val{Y2}} where Y2<:Union{Val{Y4}, Y4})})} where Src

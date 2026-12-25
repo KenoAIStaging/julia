@@ -3565,10 +3565,17 @@ static int forall_exists_equal(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
         }
     }
 
+    // The caller can be in a loop over the members of a union, with its position in `e->Lunions`.
+    // `local_forall_exists_subtype`, which `equal_var` also calls, can reset it.
+    jl_saved_unionstate_t oldLunions; push_unionstate(&oldLunions, &e->Lunions);
+    int sub;
+
     if (e->Loffset == 0 && jl_is_typevar(y) && jl_is_type(x) && (!e->intersection || !jl_is_uniontype(x))) {
         // Fastpath for Type == TypeVar.
         // Avoid duplicated `<:` check between adjacent `var_gt` and `var_lt`
-        return equal_var((jl_tvar_t *)y, x, e);
+        sub = equal_var((jl_tvar_t *)y, x, e);
+        pop_unionstate(&e->Lunions, &oldLunions);
+        return sub;
     }
 
     if (e->Loffset == 0 && jl_is_typevar(x) && jl_is_typevar(y)) {
@@ -3578,13 +3585,13 @@ static int forall_exists_equal(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
         if (xx && !xx->existential && yy && yy->existential && yy->depth0 >= xx->depth0) {
             record_var_occurrence(xx, e, PARAM_INVARIANT);
             record_var_occurrence(xx, e, PARAM_NONE);
-            return equal_var((jl_tvar_t *)y, x, e);
+            sub = equal_var((jl_tvar_t *)y, x, e);
+            pop_unionstate(&e->Lunions, &oldLunions);
+            return sub;
         }
     }
 
-    jl_saved_unionstate_t oldLunions; push_unionstate(&oldLunions, &e->Lunions);
-
-    int sub = local_forall_exists_subtype(x, y, e, PARAM_INVARIANT, -1);
+    sub = local_forall_exists_subtype(x, y, e, PARAM_INVARIANT, -1);
     if (sub) {
         flip_offset(e);
         sub = local_forall_exists_subtype(y, x, e, PARAM_NONE, 0);
