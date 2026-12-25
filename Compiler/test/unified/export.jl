@@ -244,6 +244,20 @@ end
         ReturnNode(_2)]
     @test runs(ir, false, 5) === false && runs(ir, true, 0) === true
 
+    # It has the location of the jump and not its own: `--code-coverage-mode=count` counts how often the line changes.
+    ir = closurebody() do b, c, n
+        op!(b, K_ANYLOOP, ()) do L, rs
+            emit!(b, K_LOOPINFO; aux=literal!(b, Expr(:loopinfo, :ivdep)), loc=(Int32(7), Int32(0), Int32(0)))
+            op!(b, K_IF, (c,), (_, _) -> emit!(b, K_EXIT; aux=L), exits()(b))
+            emit!(b, K_CONTINUE; aux=rs[1], loc=(Int32(5), Int32(0), Int32(0)))
+        end
+        emit!(b, K_RETURN, n)
+    end
+    ci = export_ircode(ir)
+    at = only(i for i in 1:length(ci.stmts) if ci.stmts.stmt[i] == Expr(:loopinfo, :ivdep))
+    @test ci.stmts.stmt[at+1] isa GotoNode
+    @test ci.stmts.line[3at-2] == ci.stmts.line[3at+1] == 5
+
     # `loopinfo` is about its own loop, although a jump back of the inner one comes first
     ir = closurebody() do b, c, n
         op!(b, K_ANYLOOP, ()) do L, rs

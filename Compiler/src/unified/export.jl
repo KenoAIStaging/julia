@@ -864,7 +864,7 @@ function jumpback!(x::Layout, r::Int)
             v = agreed(x, list, k)
             push!(values, v === VARIES ? backphi!(x, ps[k], list, k) : v)
         end
-        loopinfo!(x, L)
+        loopinfo!(x, L, Int(x.edges[list].row))
         add!(x, Int(x.edges[list].row), GotoNode(toblock(x, Int(x.header[r]))), Any, FLAGS_JUMP)
         x.open = false
         back!(x, ps, lastblock(x), values, 0)
@@ -917,8 +917,11 @@ function hasloopinfo(x::Layout, L::Int)
     end
     return false
 end
-"The `loopinfo` rows of loop `L` go right before a jump back: code generation gives them to the next one."
-function loopinfo!(x::Layout, L::Int)
+"""
+The `loopinfo` rows of loop `L` go right before a jump back: code generation gives them to the next one. They get the location of
+that jump, `row`: with their own, the line would change twice more in each round, and coverage counts how often it changes.
+"""
+function loopinfo!(x::Layout, L::Int, row::Int)
     isempty(x.loopinfo) && return nothing
     b = x.ir.body
     rest = Int32[]
@@ -926,7 +929,7 @@ function loopinfo!(x::Layout, L::Int)
         i = Int(j)
         X = innermostloop(b, regionof(b, i))
         if X == L
-            add!(x, i, auxvalue(b, i), rowtype(x.ir, i), rowflag(x.ir, i))
+            add!(x, row, auxvalue(b, i), rowtype(x.ir, i), rowflag(x.ir, i))
         elseif X != 0
             push!(rest, j)
         end
