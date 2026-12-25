@@ -201,7 +201,7 @@ function footnote(stream::IO, block::MD)
                     break
                 end
             end
-            content = parse(seekstart(buffer)).content
+            content = parse(seekstart(buffer), flavor = config(block)).content
             push!(block, Footnote(ref, content))
             return true
         end
@@ -359,7 +359,7 @@ function list(stream::IO, block::MD)
                 if matched === nothing || (initial < 0 && matched.captures[1] != m.captures[1])
                     # Unindented text, or a different bullet character, meaning we have
                     # left the current list.
-                    pushitem!(list, buffer)
+                    pushitem!(list, buffer, block)
                     break
                 end
                 skip(stream, ncodeunits(matched.match)) # list markers are ASCII-only
@@ -367,16 +367,17 @@ function list(stream::IO, block::MD)
 
                 # Start of a new list item.
                 count += 1
-                count > 1 && pushitem!(list, buffer)
+                count > 1 && pushitem!(list, buffer, block)
                 print(buffer, readline(stream, keep=true))
             end
         end
-        count == length(list.items) || pushitem!(list, buffer)
+        count == length(list.items) || pushitem!(list, buffer, block)
         push!(block, list)
         return true
     end
 end
-pushitem!(list, buffer) = push!(list.items, parse(takestring!(buffer)).content)
+pushitem!(list, buffer, block) =
+    push!(list.items, parse(takestring!(buffer), flavor = config(block)).content)
 
 # ––––––––––––––
 # HorizontalRule
