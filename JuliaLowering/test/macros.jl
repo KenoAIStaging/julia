@@ -265,7 +265,7 @@ end
     @test !isdefined(test_mod.EvalMod, :mmglobal1)
 
     # interpolation into top-level: symbol declared in the new module
-    run(raw"let x = @legacy_quote_to_syntax(:sym)
+    @test run(raw"let x = @legacy_quote_to_syntax(:sym)
         @eval EvalMod module tmp; module inner_eval_mod; global $x = 123; end; end
     end") isa Module
     Core.@latestworld
@@ -273,7 +273,7 @@ end
     @test test_mod.EvalMod.tmp.inner_eval_mod.sym == 123
 
     # hygiene
-    run("let eval_result = 0; @eval 1+1; eval_result; end") == 0
+    @test run("let eval_result = 0; @eval 1+1; eval_result; end") == 0
 
     @testset "(AI) single-arg @eval does not over-preserve hygiene" for edition in (JL_OLD_EDITION, JL_NEW_EDITION)
         root = @newmod(root)
