@@ -106,6 +106,7 @@ struct Options
     clock::Any
     record::Union{Nothing,Record}
     trace::Any
+    watcher::Any        # see `onrow`
 end
 mutable struct Machine
     const ir::IR
@@ -146,6 +147,7 @@ Run a body. `args` are the values of all parameters of region 1, the function fi
 - `clock(ir, i)` gives the conditions under which a row of an unordered region runs, pairs of an operand and a
   `Bool`, the outer ones first.
 - `record`: a `Record` to fill. If a row of an unordered region throws, the others still run as far as they can.
+- `watcher` sees the run: `onrow` and the functions after it have methods for its type.
 """
 function interpret(ir::IR, args::Vector{Any}; record=nothing, options...)
     record === nothing || (record.tick += 1)
@@ -157,13 +159,24 @@ function interpret(ir::IR, args::Vector{Any}; record=nothing, options...)
 end
 "What runs `ir` once, with the options of `interpret`."
 function Machine(ir::IR; check::Bool=true, seed::Int=1, ext=nothing, foreign=nothing, sparams::Vector{Any}=Any[],
-                 limit::Int=100_000, boundscheck::Bool=true, trace=nothing, delays=Dict{Int,Any}(), clock=nothing, record=nothing)
-    options = Options(sparams, check, limit, Xoshiro(seed), ext, foreign, boundscheck, delays, clock, record, trace)
+                 limit::Int=100_000, boundscheck::Bool=true, trace=nothing, delays=Dict{Int,Any}(), clock=nothing, record=nothing,
+                 watcher=nothing)
+    options = Options(sparams, check, limit, Xoshiro(seed), ext, foreign, boundscheck, delays, clock, record, trace, watcher)
     n = nrows(ir.body)
     return Machine(ir, fill!(Vector{Any}(undef, n), NotRun()), fill(NODEPS, record === nothing ? 0 : n),
         Dict{Int,Vector{Any}}(), Dict{Int,Vector{Deps}}(), options, Ref(0), Ref{Any}(),
         Context(BitSet(), BitSet(), Int[]), Base.get_world_counter())
 end
+
+"Row `i`, which is no `param` or `out`, is about to run."
+onrow(::Nothing, m::Machine, i::Int) = nothing
+"The rows `is` have got their values: one row that has run, or all that get theirs at the same time."
+onvalues(::Nothing, m::Machine, is) = nothing
+"Row `i` threw `e`."
+onthrow(::Nothing, m::Machine, i::Int, @nospecialize(e)) = nothing
+"The result of a call in the body."
+oncall(::Nothing, m::Machine, @nospecialize(f), xs::Vector{Any}) = Base.invoke_in_world(m.world, f, xs...)
+
 isthrown(m::Machine, @nospecialize(e)) = isassigned(m.thrown) && m.thrown[] === e
 
 "Run `f()`, which calls `event`, and say what came of it."
@@ -251,6 +264,7 @@ end
 function setvalues!(m::Machine, i::Int, rows, values, deps=nodeps(values))
     length(rows) == length(values) || throw(Stop(:invalid, i, "$(length(values)) values for $(length(rows)) rows"))
     foreach((r, v, d) -> setvalue!(m, r, v, d), rows, values, deps)
+    onvalues(m.options.watcher, m, rows)
 end
 
 ###########
@@ -292,6 +306,7 @@ function runregion!(m::Machine, r::Int, values::Vector{Any}, deps::Vector{Deps}=
         k = kind(b, i)
         isbinder(k) && continue # these got their values with the region, or the operation
         step!(m, i)
+        onrow(m.options.watcher, m, i)
         if isterminator(k)
             return jump(m, i)
         elseif isoperation(k)
@@ -421,6 +436,7 @@ function keeping(f, m::Machine, i::Int, xs::Vector{Any})
     catch e
         e isa Stop && rethrow()
         m.thrown[] = e
+        onthrow(m.options.watcher, m, i, e)
         check && hasflag(m, i, NOTHROW) && throw(Stop(:invalid, i, "is `nothrow`, but threw $(repr(e))"))
         rethrow()
     end
@@ -463,6 +479,7 @@ function runrow!(m::Machine, i::Int)
     if hasvalue(k)
         setvalue!(m, i, v, deps)
         made!(m, i)
+        onvalues(m.options.watcher, m, i:i)
     elseif m.options.check && rowtype(m.ir, i) === Union{}
         throw(Stop(:invalid, i, "the type says that control does not get past it"))
     end
@@ -474,7 +491,7 @@ function evaluate(m::Machine, i::Int, k::Kind, xs::Vector{Any})
     call(f, xs...) = Base.invoke_in_world(m.world, f, xs...)
     # calls
     if k === K_CALL || k === K_INVOKE_MODIFY # the code instance of the second is for a call inside
-        return call(xs...)
+        return oncall(m.options.watcher, m, xs[1], xs[2:end])
     elseif k === K_INVOKE
         mi = auxvalue(b, i)
         mi isa Core.CodeInstance && (mi = mi.def)

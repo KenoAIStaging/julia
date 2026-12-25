@@ -1,0 +1,250 @@
+# This file is a part of Julia. License is MIT: https://julialang.org/license
+
+# The two ends of inference on `UnifiedIR`: what a `Source` keeps of the lowered code, its cache, and what `finish_regions!`
+# makes of a frame. What inference itself finds out is tested elsewhere.
+
+include("passlib.jl")
+
+using .Compiler: Const, Source, getsource, has_flag
+
+struct RegionInterp <: Compiler.AbstractInterpreter
+    world::UInt
+    cache::Compiler.InferenceCache
+end
+RegionInterp() = RegionInterp(Base.get_world_counter(), Compiler.InferenceCache())
+Compiler.InferenceParams(::RegionInterp) = Compiler.InferenceParams(; unified=true)
+Compiler.OptimizationParams(::RegionInterp) = Compiler.OptimizationParams()
+Compiler.get_inference_world(x::RegionInterp) = x.world
+Compiler.get_inference_cache(x::RegionInterp) = x.cache
+Compiler.cache_owner(::RegionInterp) = :regions
+
+instance(@nospecialize(f), types...) = calledinstance(f, Tuple{types...})
+source(@nospecialize(f), types...) = getsource(instance(f, types...), Base.get_world_counter())
+rowsof(s::Source, k::Kind) = filter(i -> kind(s.ir.body, i) === k, 1:nrows(s.ir.body))
+onlyrow(ir::IR, k::Kind) = only(filter(i -> kind(ir.body, i) === k, 1:nrows(ir.body)))
+lowered(s::Source, i::Int) = Int(location(s.ir.body, i)[1])
+framefor(@nospecialize(f), types...) = Compiler.typeinf_frame(RegionInterp(), instance(f, types...), false)
+"The statements of the lowered code of `f` for which `g` holds."
+statements(g, @nospecialize(f)) = findall(g, code_lowered(f)[1].code)
+
+############
+# a Source #
+############
+
+function endsafter(n)
+    Base.@assume_effects :terminates_locally while n > 0
+        n -= 1
+    end
+    return n
+end
+inboundsread(x, i) = @inbounds x[i]
+function maybeundefined(c)
+    if c
+        longname = 1
+    end
+    return longname
+end
+function twotries(x)
+    a = 0
+    try
+        a = 1
+        try
+            x[1]
+        catch
+            a = 2
+        end
+        x[2]
+        a = 3
+        x[3]
+    catch
+        return a
+    end
+    return -a
+end
+varargs(x::T, ys::Vararg{Any,N}) where {T,N} = (T, N, ys)
+
+@testset "flags" begin
+    s = source(endsafter, Int)
+    override = Compiler.decode_statement_effects_override
+    flags = code_lowered(endsafter)[1].ssaflags
+    back = only(statements(x -> x isa Core.GotoNode && x.label < 8, endsafter))
+    @test override(flags[back]).terminates_locally # the example is one
+    i = only(rowsof(s, K_CONTINUE))
+    @test lowered(s, i) == back && s.src.ssaflags[i] == flags[back]
+    @test !override(s.src.ssaflags[only(rowsof(s, K_RETURN))]).terminates_locally # behind the loop
+    @test s.src.ssaflags === s.ir.flag
+    s = source(inboundsread, Vector{Int}, Int)
+    inbounds = filter(i -> has_flag(s.src.ssaflags[i], Compiler.IR_FLAG_INBOUNDS), 1:nrows(s.ir.body))
+    @test !isempty(inbounds) && all(i -> has_flag(code_lowered(inboundsread)[1].ssaflags[lowered(s, i)], Compiler.IR_FLAG_INBOUNDS), inbounds)
+end
+
+@testset "names, arguments, lines" begin
+    s = source(varargs, Int, Int, Int)
+    @test s.src.slotnames == [Symbol("#self#"), :x, :ys] && s.src.nargs == 3 && s.src.isva
+    @test length(rowsof(s, K_SPARAM)) == 2
+    @test s.src.code[rowsof(s, K_SPARAM)[1]] == Expr(:static_parameter, 1)
+    # a use that may be undefined says which variable it is
+    s = source(maybeundefined, Bool)
+    @test s.src.code[only(rowsof(s, K_THROW_UNDEF_IF_NOT))].args[1] === :longname
+    line(di, m, i) = Base.IRShow.buildLineInfoNode(di, m, i)[1].line
+    m = only(methods(twotries))
+    s = source(twotries, Vector{Int})
+    low = Base.uncompressed_ir(m)
+    calls = filter(i -> s.src.code[i] isa Expr && s.src.code[i].head === :call, 1:nrows(s.ir.body))
+    @test length(calls) >= 3
+    @test all(i -> line(s.src.debuginfo, m, i) == line(low.debuginfo, m, lowered(s, i)), calls)
+    @test length(unique(i -> line(s.src.debuginfo, m, i), calls)) >= 3
+end
+
+@testset "worlds" begin
+    thunk = Meta.lower(Main, :(let a = 1; $(Expr(:latestworld)); a; end)).args[1]::Core.CodeInfo
+    s = Source(thunk)
+    @test s.src.code[only(rowsof(s, K_LATESTWORLD))] == Expr(:latestworld)
+end
+
+@testset "handlers" begin
+    s = source(twotries, Vector{Int})
+    b = s.ir.body
+    @test s.trys == rowsof(s, K_TRY) && length(s.trys) == 2
+    outer, inner = s.trys
+    reads = filter(i -> s.src.code[i] isa Expr && s.src.code[i].head === :call && s.src.code[i].args[2] == Core.SlotNumber(2), 1:nrows(b))
+    @test length(reads) == 3
+    @test first.(s.handler_at[reads]) == [2, 1, 1] # the number of the `try` that catches
+    # which value of `a` does the handler outside see, if a read of `x` throws?
+    column = only(filter(k -> any(e -> e[2] == k && e[1] == outer, s.stashes.entries), 1:3))
+    function values(i)
+        at = Int(s.stashes.at[i])
+        es = s.stashes.entries[s.stashes.offsets[at]:s.stashes.offsets[at+1]-1]
+        rows = [Int(e[3]) for e in es if e[1] == outer && e[2] == column]
+        return sort!([literal(b, value(b, feed(b, r), column)) for r in rows])
+    end
+    @test values(reads[1]) == [1]
+    @test values(reads[2]) == [1, 2]
+    @test values(reads[3]) == [3]
+end
+
+#########
+# cache #
+#########
+
+module Many
+    for i in 1:50
+        @eval f($(Symbol(:x, i))::Val{$i}, n) = (s = $i; for k in 1:n; s += k; end; s)
+    end
+end
+@generated generated(x) = :(x + $(sizeof(x)))
+
+@testset "one for each method" begin
+    @test source(gcd, Int, Int) === source(gcd, Int, Int)
+    m = only(methods(maybeundefined))
+    s = source(maybeundefined, Bool)
+    @test source(maybeundefined, Any) === s # another specialization
+    m.source = copy(Base.uncompressed_ir(m)) # somebody replaces the code: `===` of strings would compare the content
+    new = source(maybeundefined, Bool)
+    @test new !== s
+    @test difference(new.ir, s.ir; code=true) === nothing
+    # what a generator makes depends on types and world
+    @test source(generated, Int32).src.code != source(generated, Int64).src.code
+    @test source(generated, Int64) !== source(generated, Int64)
+    @test length(@atomic Compiler.SOURCE_CACHE.table) == Compiler.SOURCE_PLACES # it does not grow
+end
+
+@testset "threads" begin
+    ms = collect(methods(Many.f))
+    world = Base.get_world_counter()
+    mis = [Compiler.specialize_method(m, m.sig, Core.svec()) for m in ms]
+    print_(s) = (string(s.src.code), copy(s.src.ssaflags), copy(s.ir.body.stmts), copy(s.handler_at))
+    want = [print_(Source(Compiler.retrieve_code_info(mi, world))) for mi in mis]
+    wrong = Threads.Atomic{Int}(0)
+    tasks = map(1:8) do t
+        Threads.@spawn for k in 1:400
+            i = mod1(k * t, length(mis))
+            print_(getsource(mis[i], world)) == want[i] || Threads.atomic_add!(wrong, 1)
+            t == 1 && k % 50 == 0 && GC.gc(false)
+            k % 7 == 0 && yield()
+        end
+    end
+    foreach(wait, tasks)
+    @test wrong[] == 0
+end
+
+###############
+# the results #
+###############
+
+deadarm(x::Int) = x isa String ? length(x) : x + 1
+narrowarm(x) = x isa Int ? Base.add_int(x, 1) : 0
+notabool(x) = (x === nothing && (if 1; end); x)
+cannotthrow(x::Int) = try
+    Base.add_int(x, 1)
+catch
+    0
+end
+endsearly(x) = (error("no"); println(x))
+
+@testset "the inferred body" begin
+    body(f, types...) = framefor(f, types...).regions.inferred::IR
+    count_(ir, k) = count(i -> kind(ir.body, i) === k, 1:nrows(ir.body))
+    @test count_(body(deadarm, Int), K_IF) == 0
+    ir = body(narrowarm, Any)
+    i = onlyrow(ir, K_REFINE)
+    @test rowtype(ir, i) === Int && operands(ir.body, i) == [rowval(2)] && any(j -> rowval(i) in operands(ir.body, j), i+1:nrows(ir.body))
+    @test regionof(ir.body, i) == first(regions(ir.body, onlyrow(ir, K_IF)))
+    @test count_(body(narrowarm, Int), K_REFINE) == 0 # nothing to say
+    @test count_(body(cannotthrow, Int), K_TRY) == 0
+    ir = body(endsearly, Any)
+    @test kind(ir.body, nrows(ir.body)) === K_UNREACHABLE && !any(x -> x === GlobalRef(Main, :println), ir.body.literals[[aux(ir.body, i) for i in 1:nrows(ir.body) if kind(ir.body, i) === K_GETGLOBAL]])
+    @test all(i -> !(rowtype(ir, i) isa Union{Compiler.Conditional,Compiler.MustAlias,Compiler.LimitedAccuracy}), 1:nrows(ir.body))
+end
+
+@testset "the frame has jumps again" begin
+    for (f, types...) in Any[(narrowarm, Any), (twotries, Vector{Int}), (gcd, Int, Int), (cannotthrow, Int), (sort, Vector{Int})]
+        frame = framefor(f, types...)
+        n = length(frame.src.code)
+        @test frame.regions !== nothing && isempty(Compiler.validate_code(frame.src))
+        @test n == length(frame.ssavaluetypes) == length(frame.stmt_info) == length(frame.ssaflags) == last(frame.cfg.blocks[end].stmts)
+        @test length(frame.bb_states) == length(frame.cfg.blocks)
+        calls = filter(i -> Base.isexpr(frame.src.code[i], :call), 1:n)
+        @test count(i -> frame.stmt_info[i] !== Compiler.NoCallInfo(), calls) == count(!=(Compiler.NoCallInfo()), frame.stmt_info)
+    end
+    @test any(!=(Compiler.NoCallInfo()), framefor(gcd, Int, Int).stmt_info)
+end
+
+counted(xs) = (n = 0; for x in xs; n += iseven(x) ? x : 1; end; n)
+firsterror(x) = try
+    x > 3 ? error("no") : (x, 1)[1]
+catch e
+    e isa ErrorException ? length(e.msg) : rethrow()
+end
+split3(x) = x isa String ? 1 : x isa Union{Int,Float64} ? x + 1 : nothing
+const PROGRAMS = Any[(counted, [1, 2, 4]), (counted, Int[]), (firsterror, 2), (firsterror, 5), (split3, 2.5), (split3, "a"), (split3, 1), (twotries, [1, 2]),
+    (twotries, [1]), (twotries, [1, 2, 3]), (notabool, nothing), (notabool, 1), (cannotthrow, 1), (narrowarm, 2), (deadarm, 3), (endsearly, 1), (gcd, 12, 18),
+    (div, 1, 0), (sort, [3, 1, 2]), (string, 1, "a", 2.5), (parse, Int, "12x"), (join, ["a", "b"], ","), (reverse, "abc")]
+
+"`f(args...)` as the import has it, against the inferred body, where each row also has to keep what its type and flags promise."
+function inferredruns(@nospecialize(f), types, args)
+    mi = calledinstance(f, types)
+    frame = Compiler.typeinf_frame(RegionInterp(), mi, false)
+    given = Any[deepcopy(args)...]
+    m = mi.def::Method
+    m.isva && (given = Any[given[1:m.nargs-2]..., Tuple(given[m.nargs-1:end])])
+    run(ir) = interpret(withoutsparams(ir, mi), Any[f, deepcopy(given)...]; foreign=compiled())
+    want, new = run(frame.regions.source.ir), run(frame.regions.inferred)
+    if want.kind === :threw && want.value isa TypeError && want.value.func === :if # this becomes a `typeassert`, as today
+        return new.kind === :threw && new.value isa TypeError && new.value.expected === Bool ? nothing : "another error"
+    end
+    return difference(want, new)
+end
+@testset "$f$args" for (f, args...) in PROGRAMS
+    types = Base.typesof(args...)
+    @test inferredruns(f, types, args) === nothing
+    f in (split3, firsterror, notabool, narrowarm, counted, twotries) && @test inferredruns(f, NTuple{length(args),Any}, args) === nothing
+    # and all the way through both sets of passes
+    for unified in (false, true)
+        frame = framefor(f, types.parameters...)
+        opt = Compiler.OptimizationState(frame, Compiler.NativeInterpreter(; opt_params=Compiler.OptimizationParams(; unified)))
+        ir = Compiler.run_passes_ipo_safe(opt.src, opt)
+        Compiler.verify_ir(ir)
+        @test true
+    end
+end

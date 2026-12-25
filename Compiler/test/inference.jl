@@ -3522,7 +3522,7 @@ end === Int
 let 𝕃ᵢ = Compiler.typeinf_lattice(Compiler.NativeInterpreter())
     causes = Compiler.IdSet{Compiler.InferenceState}()
     alias = MustAlias(2, 0, AliasableField{Any}, 1, Any)
-    state = Compiler.VarTable(undef, 3)
+    state = Vector{Compiler.VarState}(undef, 3)
     for i = 1:3
         state[i] = Compiler.VarState(i == 3 ? Compiler.LimitedAccuracy(alias, causes) : Any, 0, false)
     end
