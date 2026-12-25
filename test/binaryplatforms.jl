@@ -1,6 +1,6 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-using Test, Base.BinaryPlatforms, Base.BinaryPlatforms.CPUID
+using Test, Libdl, Base.BinaryPlatforms, Base.BinaryPlatforms.CPUID
 
 @testset "CPUID" begin
     @test CPUID.cpu_isa() isa CPUID.ISA
@@ -541,9 +541,17 @@ end
     # Let's check and ensure that we can autodetect the currently-running Julia process
     @test detect_libgfortran_version() !== nothing
 
-    # We run these to get coverage, but we can't test anything, because we could be built
-    # with `clang`, which wouldn't have any `libstdc++` constraints at all
-    detect_libstdcxx_version()
+    # We could be built with `clang`, which wouldn't have any `libstdc++` constraints at all.
+    # But if this process has a `libstdc++`, we should find its version (JuliaLang/julia#63967).
+    # We search for the names of symbol versions, which `dlsym` doesn't find with `musl`,
+    # and which don't exist on macOS and Windows, so only test this with `glibc`.
+    libstdcxx_version = detect_libstdcxx_version()
+    if Sys.islinux() && libc(HostPlatform()) == "glibc"
+        has_libstdcxx = any(contains("libstdc++"), Libdl.dllist())
+        @test (libstdcxx_version !== nothing) == has_libstdcxx
+    end
+
+    # We run this to get coverage, but we can't test anything, for the same reason
     detect_cxxstring_abi()
 end
 
