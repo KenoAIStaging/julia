@@ -612,6 +612,8 @@ const SRC_DIR = normpath(Base.SOURCEDIR, "src")
 
 # Take a file-system path and try to form a concise representation of it
 # based on the package ecosystem
+# This only looks for a nicer way to print the path, so a file that cannot be accessed is
+# treated like one that does not exist, instead of throwing an error
 # filenamecache is a dict of spath -> (fullpath or "" if !isfile, modulename, shortpath)
 function short_path(spath::Symbol, filenamecache::Dict{Symbol, Tuple{String,String,String}})
     return get!(filenamecache, spath) do
@@ -622,16 +624,16 @@ function short_path(spath::Symbol, filenamecache::Dict{Symbol, Tuple{String,Stri
         compiler_dir = normpath(Base.DATAROOT, "julia", "Compiler/")
         if startswith(path_norm, SRC_DIR)
             remainder = only(split(path_norm, SRC_DIR, keepempty=false))
-            return (isfile(path_norm) ? path_norm : ""), "@juliasrc", remainder
+            return (Base.isaccessiblefile(path_norm) ? path_norm : ""), "@juliasrc", remainder
         elseif startswith(path_norm, lib_dir)
             remainder = only(split(path_norm, lib_dir, keepempty=false))
-            return (isfile(path_norm) ? path_norm : ""), "@julialib", remainder
+            return (Base.isaccessiblefile(path_norm) ? path_norm : ""), "@julialib", remainder
         elseif startswith(path_norm, compiler_dir)
             remainder = split(path_norm, compiler_dir, keepempty=false)[end]
             possible_compiler_path = normpath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "Compiler", remainder)
-            return (isfile(possible_compiler_path) ? possible_compiler_path : ""), "@Compiler", remainder
+            return (Base.isaccessiblefile(possible_compiler_path) ? possible_compiler_path : ""), "@Compiler", remainder
         elseif isabspath(path)
-            if ispath(path)
+            if Base.isaccessiblepath(path)
                 # try to replace the file-system prefix with a short "@Module" one,
                 # assuming that profile came from the current machine
                 # (or at least has the same file-system layout)
@@ -643,17 +645,22 @@ function short_path(spath::Symbol, filenamecache::Dict{Symbol, Tuple{String,Stri
                     for proj in Base.project_names
                         project_file = joinpath(root, proj)
                         if Base.isfile_casesensitive(project_file)
-                            pkgid = Base.project_file_name_uuid(project_file, "")
-                            isempty(pkgid.name) && return path, "", path # bad Project file
+                            pkgname = try
+                                Base.project_file_name_uuid(project_file, "").name
+                            catch err
+                                err isa Union{Base.IOError, SystemError} || rethrow()
+                                ""
+                            end
+                            isempty(pkgname) && return path, "", path # bad or unreadable Project file
                             # return the joined the module name prefix and path suffix
                             _short_path = path[nextind(path, sizeof(root)):end]
-                            return path, string("@", pkgid.name), _short_path
+                            return path, string("@", pkgname), _short_path
                         end
                     end
                 end
             end
             return path, "", path
-        elseif isfile(possible_base_path)
+        elseif Base.isaccessiblefile(possible_base_path)
             # do the same mechanic for Base (or Core/Compiler) files as above,
             # but they start from a relative path
             return possible_base_path, "@Base", path_norm
