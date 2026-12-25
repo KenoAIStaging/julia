@@ -291,6 +291,7 @@ Base.@kwdef mutable struct PrecompileSession
     # Per-package tracking
     jobs::Dict{PkgConfig, PrecompileJob}                  = Dict{PkgConfig,PrecompileJob}()
     was_processed::Dict{PkgConfig, Base.Event}
+    unprecompilable::Set{PkgConfig}                = Set{PkgConfig}() # as with `__precompile__(false)`
     stale_cache::Dict{StaleCacheKey, Bool}         = Dict{StaleCacheKey,Bool}()
     cachepath_cache::Dict{PkgId, Vector{String}}   = Dict{PkgId,Vector{String}}()
     sourcespecs::Dict{PkgId, Union{Nothing,Base.PkgLoadSpec}} = Dict{PkgId,Union{Nothing,Base.PkgLoadSpec}}()
@@ -1247,7 +1248,7 @@ end
 
 # What this session resolved for everything a worker precompiling `pkg` may load, so that
 # the worker does not look any of it up again. The dependencies of `pkg` are done by now.
-function preresolved_closure(s::PrecompileSession, pkg::PkgId)
+function preresolved_closure(s::PrecompileSession, (pkg, config)::PkgConfig)
     load_path = Base.load_path()
     # the graph only says what the environment it was built from resolves
     resolved = !isempty(load_path) && abspath(load_path[1]) == s.env_path
@@ -1255,6 +1256,7 @@ function preresolved_closure(s::PrecompileSession, pkg::PkgId)
     seen = Set{PkgId}(nodes)
     loadable = Vector{PkgId}[]
     extensions = Union{Nothing, Vector{Pair{String, Vector{PkgId}}}}[]
+    unprecompilable = Bool[]
     @lock s.print_lock begin # the drainer extends the graph under this lock
         i = 0
         while i < length(nodes)
@@ -1266,6 +1268,7 @@ function preresolved_closure(s::PrecompileSession, pkg::PkgId)
             end
             push!(loadable, resolved ? get(Vector{PkgId}, s.loadable, node) : PkgId[])
             push!(extensions, resolved ? get(s.extensions, node, nothing) : nothing)
+            push!(unprecompilable, (node, config) in s.unprecompilable)
         end
     end
     sourcespecs = Vector{Union{Nothing, Base.PkgLoadSpec}}(nothing, length(nodes))
@@ -1279,7 +1282,7 @@ function preresolved_closure(s::PrecompileSession, pkg::PkgId)
         path === nothing || checked_now!(s, path) || (cachefiles[i] = nothing)
     end
     return Base.PreresolvedPkg[
-        Base.PreresolvedPkg(nodes[i], loadable[i], sourcespecs[i], cachefiles[i], UInt128(0), extensions[i])
+        Base.PreresolvedPkg(nodes[i], loadable[i], sourcespecs[i], cachefiles[i], UInt128(0), extensions[i], unprecompilable[i])
         for i in eachindex(nodes)]
 end
 
@@ -2825,6 +2828,7 @@ function spawn_precompile_tasks!(s::PrecompileSession;
             if from_loading && single_requested_pkg && occursin(r"\b__precompile__\(\s*false\s*\)", read(sourcespec.path, String))
                 @lock s.print_lock begin
                     Base.@logmsg s.logcalls "Disabled precompiling $(repr(MIME"text/plain"(), pkg)) since the text `__precompile__(false)` was found in file."
+                    push!(s.unprecompilable, pkg_config)
                 end
                 mark_completed_pkgid!(pkg)
                 @lock s.print_lock (s.n_done += 1)
@@ -2936,7 +2940,7 @@ function spawn_precompile_tasks!(s::PrecompileSession;
                                 Base.compilecache(pkg, sourcespec, std_wr, std_wr, !s.ignore_loaded;
                                                   flags=flags_, cacheflags, loadable_exts, signal_channel=make_signal_channel(),
                                                   pid_channel=pid_ch, report_timing=true,
-                                                  preresolved=preresolved_closure(s, pkg))
+                                                  preresolved=preresolved_closure(s, pkg_config))
                             end
                         else
                             fullname = full_name(s.ext_to_parent, pkg)
@@ -2962,11 +2966,12 @@ function spawn_precompile_tasks!(s::PrecompileSession;
                                 Base.compilecache(pkg, sourcespec, std_wr, std_wr, !s.ignore_loaded;
                                                   flags=flags_, cacheflags, loadable_exts, signal_channel=make_signal_channel(),
                                                   pid_channel=pid_ch, report_timing=true,
-                                                  preresolved=preresolved_closure(s, pkg))
+                                                  preresolved=preresolved_closure(s, pkg_config))
                             end
                         end
                         if ret isa Exception
                             mark_soft_error!(job)
+                            Base.precompilableerror(ret) && @lock s.print_lock push!(s.unprecompilable, pkg_config)
                             !s.fancyprint && !s.brief && BG.monitoring && @lock s.print_lock begin
                                 println(s.logio, timing_string(t), color_string("  ? ", Base.warn_color(), s.hascolor), name)
                             end
