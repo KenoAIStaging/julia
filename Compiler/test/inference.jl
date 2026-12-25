@@ -9260,6 +9260,72 @@ irinterp_scan_d2(t) = irinterp_scan_derivative(irinterp_scan_d1, t)
 @test Base.infer_return_type(irinterp_scan_d2, (Int,)) === Int
 @test irinterp_scan_d2(2) == 2
 
+# Evaluation of optimized code with a `try` when a variable that the handler uses becomes constant, loses an assignment or
+# becomes undefined
+@noinline Base.@assume_effects :foldable irinterp_try_g(y::Int) = y > 10 ? throw(DomainError(y)) : y
+# `v` becomes constant
+Base.@assume_effects :foldable @inline function irinterp_try_const(x::Int, y::Int)
+    v = 0
+    try
+        v = x
+        irinterp_try_g(y)
+        v = x + 1
+        irinterp_try_g(y + 5)
+    catch
+        return v
+    end
+    return -1
+end
+irinterp_try_const_caller(y) = irinterp_try_const(41, y)
+# one of the assignments to `v` becomes dead code
+Base.@assume_effects :foldable @inline function irinterp_try_dead(flag::Bool, y::Int)
+    v = 1
+    try
+        if flag
+            v = 2
+            irinterp_try_g(y + 5)
+        end
+        irinterp_try_g(y)
+    catch
+        return v
+    end
+    return -1
+end
+irinterp_try_dead_caller(y) = irinterp_try_dead(false, y)
+# `v` becomes undefined
+Base.@assume_effects :foldable @inline function irinterp_try_undef(flag::Bool, y::Int)
+    if flag
+        v = y
+    end
+    try
+        irinterp_try_g(y)
+    catch
+        return @isdefined(v) ? v : -2
+    end
+    return -1
+end
+irinterp_try_undef_caller(y) = irinterp_try_undef(false, y)
+for form in (:slots, :regions)
+    interp = inference_on(form; opt_params=Compiler.OptimizationParams(; unified=true))
+    # The values, after the callee was inlined and its handler has stayed. Whether that needs a `PhiCNode`
+    # is up to the optimizer.
+    function results(f, callee, args)
+        ir = only(Base.code_ircode(f, (Int,); interp))[1]
+        Compiler.verify_ir(ir)
+        @test !any(isinvoke(callee), ir.stmts.stmt)
+        @test any(@nospecialize(x) -> isa(x, EnterNode), ir.stmts.stmt)
+        return map(y -> call_optimized(ir, y), args)
+    end
+    @test results(irinterp_try_const_caller, :irinterp_try_const, (20, 7, 1)) == (41, 42, -1)
+    @test results(irinterp_try_dead_caller, :irinterp_try_dead, (20, 7, 1)) == (1, -1, -1)
+    @test results(irinterp_try_undef_caller, :irinterp_try_undef, (20, 7)) == (-2, -1)
+end
+if Compiler.unified_enabled() # irinterp gets the first and the last wrong
+    @test map(irinterp_try_const_caller, (20, 7, 1)) == (41, 42, -1)
+    @test map(irinterp_try_dead_caller, (20, 7, 1)) == (1, -1, -1)
+    @test map(irinterp_try_undef_caller, (20, 7)) == (-2, -1)
+end
+
 # irinterp must keep splats precise after the optimizer turns them into `Core.svec` calls
 const SPLAT_SVEC_NAMES = ntuple(i -> Symbol(:a, i), 33)
 @inline splat_svec_inner(names, vals...) = NamedTuple{names}(vals)

@@ -167,6 +167,13 @@ function verified_export(body::Compiler.UnifiedIR.IR)
     return Compiler.export_ircode(body)
 end
 
+"Call the optimized code `ir` of a function that is no closure."
+function call_optimized(ir::IRCode, args...)
+    ir = Compiler.copy(ir)
+    ir.argtypes[1] = Tuple{}
+    return Core.OpaqueClosure(ir)(args...)
+end
+
 "The optimized code `src` of `mi` as a frame of constant evaluation, with `code` for its result."
 function evaluation_frame(interp::Compiler.AbstractInterpreter, code::Core.CodeInstance, mi::Core.MethodInstance,
                           argtypes::Vector{Any}, src::CodeInfo)
