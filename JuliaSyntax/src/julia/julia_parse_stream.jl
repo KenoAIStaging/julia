@@ -244,7 +244,7 @@ function validate_tokens(stream::ParseStream)
 
         fbyte = nbyte
     end
-    sort!(stream.diagnostics, by=first_byte)
+    sort_diagnostics!(stream.diagnostics)
 end
 
 function peek_dotted_op_token(ps)
