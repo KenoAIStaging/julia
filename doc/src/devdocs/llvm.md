@@ -341,6 +341,14 @@ optimizer from making optimizations that would introduce these operations. Note
 we can still insert static constants at JIT time by using `inttoptr` in address
 space 0 and then decaying to the appropriate address space afterwards.
 
+There is one exception. The data layout declares Tracked and CalleeRooted pointers as unstable
+(`ni`), but Derived and Loaded pointers only as having external state (`pe`). For the latter, the
+optimizer still must not introduce `inttoptr`, but it may insert `ptrtoint` and `ptrtoaddr`. This is
+fine, because the GC does not move objects, such an integer is never converted back to a pointer, and
+GC root placement counts both instructions as uses of the object.
+The optimizer needs it to compare these pointers with pointers in other address spaces, for example
+to check at run time whether the memory that a vectorized loop reads and writes overlaps.
+
 ### Supporting [`ccall`](@ref)
 
 One important aspect missing from the discussion so far is the handling of

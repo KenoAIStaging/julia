@@ -807,7 +807,7 @@ void RecursivelyVisit(callback f, Value *V) {
             f(VU);
         if (isa<CallInst>(TheUser) || isa<LoadInst>(TheUser) ||
             isa<SelectInst>(TheUser) || isa<PHINode>(TheUser) || // TODO: should these be removed from this list?
-            isa<StoreInst>(TheUser) || isa<PtrToIntInst>(TheUser) ||
+            isa<StoreInst>(TheUser) || isa<PtrToIntInst>(TheUser) || isa<PtrToAddrInst>(TheUser) ||
             isa<ICmpInst>(TheUser) || isa<InsertElementInst>(TheUser)|| // ICmpEQ/ICmpNE can be used with ptr types
             isa<AtomicCmpXchgInst>(TheUser) || isa<AtomicRMWInst>(TheUser))
             continue;
@@ -1438,7 +1438,9 @@ State LateLowerGCFrame::LocalScan(Function &F) {
                 NoteOperandUses(S, BBS, I);
                 if (MaybeTrackStore(S, SI))
                     BBS.FirstSafepointAfterFirstDef = BBS.FirstSafepoint;
-            } else if (isa<ReturnInst>(&I) || isa<ICmpInst>(&I)) {
+            } else if (isa<ReturnInst>(&I) || isa<ICmpInst>(&I) ||
+                       isa<PtrToIntInst>(&I) || isa<PtrToAddrInst>(&I)) {
+                // LLVM can turn an `icmp` of derived pointers into one of their addresses
                 NoteOperandUses(S, BBS, I);
             } else if (auto *ASCI = dyn_cast<AddrSpaceCastInst>(&I)) {
                 if (isTrackedValue(ASCI)) {

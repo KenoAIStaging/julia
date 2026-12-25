@@ -243,6 +243,19 @@ define swiftcc ptr addrspace(10) @insert_element(ptr swiftself "gcstack" %0) {
   ret ptr addrspace(10) null
 }
 
+; The address of an alloca that becomes part of the GC frame may be compared
+define swiftcc i1 @address_of_gc_alloca(ptr swiftself "gcstack" %0, i64 %x) {
+; CHECK-LABEL: @address_of_gc_alloca
+; CHECK: %gcframe = call ptr @julia.new_gc_frame(i32 4)
+; CHECK: [[slot:%.*]] = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+  %2 = alloca [4 x ptr addrspace(10)], align 8
+  call void null(ptr "julia.return_roots"="4" %2)
+; CHECK: %addr = ptrtoaddr ptr [[slot]] to i64
+  %addr = ptrtoaddr ptr %2 to i64
+  %cmp = icmp ult i64 %addr, %x
+  ret i1 %cmp
+}
+
 ; Vectorization may give tracked-pointer allocas a larger alignment than the
 ; usual 16-byte GC frame alignment. Preserve it through both lowering passes.
 define void @overaligned_gc_alloca(<8 x ptr addrspace(10)> %values) {
@@ -592,6 +605,41 @@ top:
   %y = call ptr addrspace(10) @jl_box_int64(i64 signext %a)
 ; CHECK: %cmp = icmp eq ptr addrspace(10) %x, %y
   %cmp = icmp eq ptr addrspace(10) %x, %y
+  ret i1 %cmp
+}
+
+; The same holds if LLVM compares the addresses
+define i1 @root_ptrtoint_use(i64 %a, i64 %b) {
+top:
+; CHECK-LABEL: @root_ptrtoint_use
+; CHECK: %gcframe = call ptr @julia.new_gc_frame(i32 1)
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %x = call ptr addrspace(10) @jl_box_int64(i64 signext %a)
+; CHECK: [[SLOT:%.*]] = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; CHECK-NEXT: store ptr addrspace(10) %x, ptr [[SLOT]]
+; CHECK-NEXT: call void @jl_safepoint()
+  call void @jl_safepoint()
+  %derived = addrspacecast ptr addrspace(10) %x to ptr addrspace(11)
+; CHECK: %addr = ptrtoint ptr addrspace(11) %derived to i64
+  %addr = ptrtoint ptr addrspace(11) %derived to i64
+  %cmp = icmp eq i64 %addr, %b
+  ret i1 %cmp
+}
+
+define i1 @root_ptrtoaddr_use(i64 %a, i64 %b) {
+top:
+; CHECK-LABEL: @root_ptrtoaddr_use
+; CHECK: %gcframe = call ptr @julia.new_gc_frame(i32 1)
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %x = call ptr addrspace(10) @jl_box_int64(i64 signext %a)
+; CHECK: [[SLOT:%.*]] = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; CHECK-NEXT: store ptr addrspace(10) %x, ptr [[SLOT]]
+; CHECK-NEXT: call void @jl_safepoint()
+  call void @jl_safepoint()
+  %derived = addrspacecast ptr addrspace(10) %x to ptr addrspace(11)
+; CHECK: %addr = ptrtoaddr ptr addrspace(11) %derived to i64
+  %addr = ptrtoaddr ptr addrspace(11) %derived to i64
+  %cmp = icmp eq i64 %addr, %b
   ret i1 %cmp
 }
 

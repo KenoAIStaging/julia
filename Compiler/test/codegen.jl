@@ -100,6 +100,44 @@ end
     end
 end
 
+# Issue #63599: `Array` data and the memory behind a `Ptr` are in different address spaces, LLVM has
+# to check at run time that they do not overlap.
+@testset "vectorization of loops with Array and Ptr" begin
+    function load_ptr!(d, p)
+        @inbounds @simd for i in eachindex(d)
+            d[i] = 2unsafe_load(p, i)
+        end
+    end
+    function load_ptr_reverse!(d, p) # needs a comparison of the bounds, not only of the distance
+        n = length(d)
+        @inbounds for i in 1:n
+            d[i] = unsafe_load(p, n - i + 1)
+        end
+    end
+    if !is_debug_build && opt_level >= 2 && !coverage && Sys.ARCH in (:x86_64, :i686, :aarch64)
+        for f in (load_ptr!, load_ptr_reverse!)
+            ir = get_llvm(f, Tuple{Vector{Float32}, Ptr{Float32}})
+            @test occursin(r"load <[0-9]+ x float>", ir)
+            @test occursin(r"store <[0-9]+ x float>", ir)
+        end
+    end
+    # The result has to be correct for all kinds of overlap
+    wrong = []
+    for (f, index) in ((load_ptr!, (i, n) -> i), (load_ptr_reverse!, (i, n) -> n - i + 1)),
+            n in (1, 7, 64, 100), offset in (-140:140)
+        buf = Float32.(1:(n + 300))
+        ref = copy(buf)
+        scale = f === load_ptr! ? 2 : 1
+        for i in 1:n
+            ref[150 + i] = scale * ref[150 + offset + index(i, n)]
+        end
+        d = Base.wrap(Array, memoryref(buf.ref, 151), (n,))
+        GC.@preserve buf @noinline f(d, pointer(buf, 151 + offset))
+        buf == ref || push!(wrong, (f, n, offset))
+    end
+    @test isempty(wrong)
+end
+
 if !is_debug_build && opt_level > 0
     # Make sure getptls call is removed at IR level with optimization on
     @test !occursin(" call ", strip_debug_calls(get_llvm(identity, Tuple{String})))

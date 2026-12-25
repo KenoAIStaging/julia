@@ -215,7 +215,11 @@ void GCInvariantVerifier::visitIntToPtrInst(IntToPtrInst &IPI) {
 }
 
 void GCInvariantVerifier::visitPtrToIntInst(PtrToIntInst &PII) {
-    Check(!isSpecialAS(PII.getPointerAddressSpace()),
+    // LLVM may insert a `ptrtoint` of a Derived or Loaded pointer, see `jl_create_datalayout`. Late
+    // GC lowering counts it as a use of the object, and LLVM cannot turn the integer back into a
+    // pointer.
+    unsigned AS = PII.getPointerAddressSpace();
+    Check(!isSpecialAS(AS) || AS == AddressSpace::Derived || AS == AddressSpace::Loaded,
           "Illegal ptrtoint", &PII);
 }
 

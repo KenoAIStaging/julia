@@ -43,7 +43,7 @@ This pass lowers a few last intrinsics to their final form targeting functions i
 * Class Name: `RemoveNIPass`
 * Opt Name: `module(RemoveNI)`
 
-This pass removes the non-integral address spaces from the module's datalayout string. This enables the backend to lower Julia's custom address spaces directly to machine code, without a costly rewrite of every pointer operation to address space 0.
+This pass removes Julia's non-integral address spaces (the `ni` specification for address spaces 10 to 13 and the `pe` specifications of address spaces 11 and 13) from the module's datalayout string. Non-integral address spaces of the target stay. This enables the backend to lower Julia's custom address spaces directly to machine code, without a costly rewrite of every pointer operation to address space 0.
 
 ### SIMDLoop
 
