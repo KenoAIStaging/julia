@@ -82,6 +82,10 @@ namespace jl_alloc {
         bool refload:1;
         // There are objects fields being stored
         bool refstore:1;
+        // There are object fields that may be loaded as plain bits: as an integer, or by a memcpy
+        bool refbitsload:1;
+        // There are object fields that may be stored as plain bits. This also sets `refstore`.
+        bool refbitsstore:1;
         // There are typeof calls
         // This can be optimized without optimizing out the allocation itself
         bool hastypeof:1;
@@ -113,6 +117,8 @@ namespace jl_alloc {
             haspreserve = false;
             refload = false;
             refstore = false;
+            refbitsload = false;
+            refbitsstore = false;
             hastypeof = false;
             hasunknownmem = false;
             returned = false;
