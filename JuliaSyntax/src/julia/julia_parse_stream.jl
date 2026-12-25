@@ -214,7 +214,7 @@ function validate_tokens(stream::ParseStream)
                 if !eof(charbuf)
                     error_kind = K"ErrorOverLongCharacter"
                     emit_diagnostic(stream, tokrange,
-                                    error="character literal contains multiple characters")
+                                    error="character literal contains multiple characters; use double quotes for a string")
                 end
             end
         elseif k == K"String" && !has_flags(node, RAW_STRING_FLAG)
