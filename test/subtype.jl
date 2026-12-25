@@ -3233,7 +3233,7 @@ end
 
 # `Type{T}` pins `T` invariantly: the only dispatch types under `Type`
 # are the `Type{X}` singletons, each fixing `T = X` (the `DataType`/`Union`/
-# `UnionAll` kinds never appear as a dispatch-type tuple element). So even the
+# `UnionAll` kinds never appear as the type of an argument). So even the
 # reflexive `Type` intersection must report `T` as bound, matching every
 # `Type{X}` case and `Base.Compiler.constrains_var(T, Type{T}, MATCH_TYPEOF)`.
 let e = only(intersection_env(Type, Type)[2])
@@ -3247,6 +3247,27 @@ let e = only(intersection_env(Type{Integer}, Type)[2])
 end
 let e = only(intersection_env(Type{Union{}}, Type)[2])
     @test e === Union{}
+end
+# `Type{T}` pins `T` for an argument, but not inside of a tuple, where the type of a type is its kind
+let constrained(a, b) = only(intersection_env(a, b)[2])[2]
+    for a in (DataType, Type, Any)
+        @test constrained(Tuple{a}, Tuple{Type{T}} where T)
+        @test constrained(Tuple{Vararg{a}}, Tuple{Type{T},Vararg{Any}} where T)
+        @test !constrained(Tuple{Tuple{a}}, Tuple{Tuple{Type{T}}} where T)
+        @test !constrained(Tuple{Int,Tuple{a,Int}}, Tuple{Any,Tuple{Type{T},Any}} where T)
+    end
+    @test !constrained(Tuple{Any}, Tuple{Tuple{Type{T}}} where T)
+    for a in (Tuple{Tuple{DataType},Int}, Tuple{Tuple,Int}, Tuple{Any,Any})
+        @test !constrained(a, Tuple{Tuple{Type{<:T}},T} where T)
+    end
+    @test constrained(Tuple{Any,Any}, Tuple{Type{<:T},T} where T)
+    @test constrained(Tuple{Any,Any}, Tuple{Tuple{Type{<:T}},Vector{T}} where T)
+    # an arm of a union that does not match has no influence
+    @test constrained(Tuple{Tuple{DataType,Int},Real}, Tuple{Union{Tuple{Type{<:T},String},Tuple{Any,Int}},T} where T)
+    @test !constrained(Tuple{Tuple{DataType,Int},Real}, Tuple{Union{Tuple{Type{<:T},Int},Tuple{Any,String}},T} where T)
+end
+let env = intersection_env(Tuple{Any}, Tuple{U} where {T,S<:Type{T},U<:S})[2]
+    @test env[1][2]
 end
 
 # Env entries must not introduce a fresh `newvar<:vb.lb` wrapper when `vb.lb`

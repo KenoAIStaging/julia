@@ -137,6 +137,9 @@ typedef struct jl_varbinding_t {
                           // would not be substituted by going to a more concrete LHS
                           // (they live inside Type{...}/etc value positions), so the
                           // binding is leaky regardless of what `constrained` says.
+    int8_t any_type;      // 1 if a type inside of a tuple that is an argument contributed to the
+                          // bounds. That can be any type, so a covariant occurrence does not
+                          // give this variable a value (see `in_argument_tuple`).
     int8_t body_occurs_inv; // cached `var_occurs_invariant(u->body, u->var)` — the
                             // static "occurs invariantly" check used by the diagonal
                             // rule (since #34272). Unlike the dynamic `occurs_inv`
@@ -181,6 +184,10 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int envsz;                // length of envout
     int envidx;               // current index in envout
     int invdepth;             // current number of invariant constructors we're nested in
+    int tuple_depth;          // number of tuples we're nested in outside of any invariant
+                              // constructor: 1 at the arguments of a call, more inside of a
+                              // tuple that is an argument (see `in_argument_tuple`)
+    int any_type;             // matching `Type{X}` for any `X` at such an element
     int bound_channel;        // certainty (jl_bound_certainty_t) of lower-bound
                               // contributions recorded in the current context;
                               // starts at BOUND_EGAL and is only ever lowered:
@@ -402,8 +409,9 @@ static int current_env_length(jl_stenv_t *e)
 }
 
 // Per-var saved env layout:
-// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned].
-#define JL_SAVEDENV_BYTES_PER_VAR 9
+// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned,
+//  any_type].
+#define JL_SAVEDENV_BYTES_PER_VAR 10
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -417,7 +425,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[72]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -476,6 +484,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_required;
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
+        se->buf[j++] = v->any_type;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -581,6 +590,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_required = se->buf[j++];
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
+        v->any_type = se->buf[j++];
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -1412,6 +1422,7 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return sub;
     }
     record_var_pin(bb, a, e, param);
+    bb->any_type |= e->any_type;
     if (a != jl_bottom_type && bb->lb_certainty < e->bound_channel)
         bb->lb_certainty = e->bound_channel;
     if (bb->lb == a) {
@@ -1664,6 +1675,77 @@ static int pins_typeof_static(jl_tvar_t *v, jl_value_t *t) JL_NOTSAFEPOINT
     return 0;
 }
 
+// Are we at an element of a tuple that is an argument? A type has its kind as type there, for
+// example `(Int,)` is a `Tuple{DataType}`, while dispatch uses `TypeEgal{Int}` for an argument `Int`.
+static int in_argument_tuple(jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    return e->tuple_depth > 1 && e->invdepth == 0;
+}
+
+// The position of a type, for `constrains_param_static`
+typedef enum {
+    POS_INVARIANT = 0, // a parameter that is matched by type equality
+    POS_ARGUMENT  = 1, // an argument of a call
+    POS_ELEMENT   = 2, // an element of a tuple that is an argument (see `in_argument_tuple`)
+    POS_CALL      = 3, // the tuple of all arguments of a call
+} jl_match_pos_t;
+
+// Is `v`, or a variable that `v` is the upper bound of, the type of an argument of the signature `t`?
+static int is_argument_var(jl_tvar_t *v, jl_value_t *t) JL_NOTSAFEPOINT
+{
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
+        jl_tvar_t *inner = ((jl_unionall_t*)t)->var;
+        if (inner->ub == (jl_value_t*)v && inner->lb == jl_bottom_type &&
+            is_argument_var(inner, ((jl_unionall_t*)t)->body))
+            return 1;
+        if (inner == v)
+            return 0;
+    }
+    if (jl_is_tuple_type(t)) {
+        for (size_t i = 0; i < jl_nparams(t); i++) {
+            if (jl_tparam(t, i) == (jl_value_t*)v)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_union_arm(jl_value_t *v, jl_value_t *t) JL_NOTSAFEPOINT
+{
+    if (jl_is_uniontype(t))
+        return is_union_arm(v, ((jl_uniontype_t*)t)->a) || is_union_arm(v, ((jl_uniontype_t*)t)->b);
+    return v == t;
+}
+
+// Does `t` have `Type{S}` with a variable `S<:v` for an element of a tuple that is an argument?
+// Any type matches that. So `v` has no value then, even if another argument is of the type `v`,
+// unless `v` also occurs in an invariant position. With `self`, `Type{v}` counts as well.
+static int matches_any_type(jl_tvar_t *v, jl_value_t *t, jl_match_pos_t pos, int self) JL_NOTSAFEPOINT
+{
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
+        jl_tvar_t *inner = ((jl_unionall_t*)t)->var;
+        if (is_union_arm((jl_value_t*)v, inner->ub) &&
+            matches_any_type(inner, ((jl_unionall_t*)t)->body, pos, 1))
+            return 1;
+        if (inner == v)
+            return 0;
+    }
+    if (jl_is_uniontype(t))
+        return matches_any_type(v, ((jl_uniontype_t*)t)->a, pos, self) ||
+               matches_any_type(v, ((jl_uniontype_t*)t)->b, pos, self);
+    if (jl_is_typeeq(t))
+        return self && pos == POS_ELEMENT && jl_typeeq_T(t) == (jl_value_t*)v;
+    if (jl_is_vararg(t))
+        return jl_unwrap_vararg(t) && matches_any_type(v, jl_unwrap_vararg(t), pos, self);
+    if (jl_is_tuple_type(t)) {
+        for (size_t i = 0; i < jl_nparams(t); i++) {
+            if (matches_any_type(v, jl_tparam(t, i), pos == POS_CALL ? POS_ARGUMENT : POS_ELEMENT, self))
+                return 1;
+        }
+    }
+    return 0;
+}
+
 // Static check mirroring a conservative subset of
 // Core.Compiler.constrains_var: is `var` guaranteed to be pinned by any
 // concrete leaftype subtype of `typ`? A false return is always safe; a true
@@ -1672,22 +1754,23 @@ static int pins_typeof_static(jl_tvar_t *v, jl_value_t *t) JL_NOTSAFEPOINT
 // which have no dynamic varbinding state to draw from, and
 // `mark_required_tuple_element`, whose answer must not depend on the
 // in-progress dynamic bounds even though `e->vars` is available there.
-static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covariant) JL_NOTSAFEPOINT
+static int constrains_param_static_(jl_tvar_t *var, jl_value_t *typ, jl_match_pos_t pos, int any_type) JL_NOTSAFEPOINT
 {
     if (typ == (jl_value_t*)var)
         // a covariant occurrence contributes `typeof` of an argument as a
         // lower bound, which determines the least solution only when the
         // declared lower bound does not also union into it
-        return !covariant || var->lb == jl_bottom_type;
+        return pos == POS_INVARIANT || (var->lb == jl_bottom_type && !any_type);
     while (jl_is_unionall(typ)) {
         jl_unionall_t *ua = (jl_unionall_t*)typ;
         // occurrences in the inner variable's declared bound pin `var` only
         // when every call pins that variable to a `typeof`-produced argument
         // type, satisfying its bounds without constraining them.
-        if (covariant && ua->var->lb == jl_bottom_type &&
+        if (pos != POS_INVARIANT && ua->var->lb == jl_bottom_type &&
             jl_has_typevar(ua->var->ub, var) &&
             pins_typeof_static(ua->var, ua->body) &&
-            constrains_param_static(var, ua->var->ub, 1))
+            constrains_param_static_(var, ua->var->ub, pos == POS_CALL &&
+                is_argument_var(ua->var, ua->body) ? POS_ARGUMENT : POS_ELEMENT, any_type))
             return 1;
         if (ua->var == var) // `var` is rebound
             return 0;
@@ -1695,19 +1778,22 @@ static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covarian
     }
     if (jl_is_uniontype(typ)) {
         // conservatively, both alternatives must constrain var
-        return constrains_param_static(var, ((jl_uniontype_t*)typ)->a, covariant) &&
-               constrains_param_static(var, ((jl_uniontype_t*)typ)->b, covariant);
+        return constrains_param_static_(var, ((jl_uniontype_t*)typ)->a, pos, any_type) &&
+               constrains_param_static_(var, ((jl_uniontype_t*)typ)->b, pos, any_type);
     }
     else if (jl_is_typeeq(typ)) {
-        return constrains_param_static(var, jl_typeeq_T(typ), 0);
+        // `(Int,)` is a `Tuple{DataType}`, which matches any `Tuple{Type{T}}`
+        return pos != POS_ELEMENT && constrains_param_static_(var, jl_typeeq_T(typ), POS_INVARIANT, any_type);
     }
     else if (jl_is_datatype(typ)) {
         jl_datatype_t *dt = (jl_datatype_t*)typ;
         size_t fc = jl_nparams(dt);
         if (fc > 0) {
             if (dt->name == jl_tuple_typename) {
+                jl_match_pos_t elpos = pos == POS_CALL ? POS_ARGUMENT :
+                                       pos == POS_ARGUMENT ? POS_ELEMENT : pos;
                 for (size_t i = 0; i < fc - 1; i++) {
-                    if (constrains_param_static(var, jl_tparam(dt, i), covariant))
+                    if (constrains_param_static_(var, jl_tparam(dt, i), elpos, any_type))
                         return 1;
                 }
                 jl_value_t *lastp = jl_tparam(dt, fc - 1);
@@ -1715,20 +1801,20 @@ static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covarian
                 if (jl_is_vararg(vararg)) {
                     jl_value_t *vN = jl_unwrap_vararg_num(vararg);
                     if (vN) {
-                        if (constrains_param_static(var, vN, covariant))
+                        if (constrains_param_static_(var, vN, elpos, any_type))
                             return 1;
                     }
-                    else if (constrains_param_static(var, lastp, covariant)) {
+                    else if (constrains_param_static_(var, lastp, elpos, any_type)) {
                         return 1;
                     }
                 }
-                else if (constrains_param_static(var, lastp, covariant)) {
+                else if (constrains_param_static_(var, lastp, elpos, any_type)) {
                     return 1;
                 }
             }
             else {
                 for (size_t i = 0; i < fc; i++) {
-                    if (constrains_param_static(var, jl_tparam(dt, i), 0))
+                    if (constrains_param_static_(var, jl_tparam(dt, i), POS_INVARIANT, any_type))
                         return 1;
                 }
             }
@@ -1737,13 +1823,18 @@ static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covarian
     return 0;
 }
 
+static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, jl_match_pos_t pos) JL_NOTSAFEPOINT
+{
+    return constrains_param_static_(var, typ, pos, matches_any_type(var, typ, pos, 0));
+}
+
 static void mark_required_tuple_element(jl_stenv_t *e, jl_value_t *rhs) JL_NOTSAFEPOINT
 {
     if (e->ignore_lb_required)
         return;
     for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
         if (v->existential && v->lb != jl_bottom_type && !v->lb_required &&
-            constrains_param_static(v->var, rhs, 1))
+            constrains_param_static(v->var, rhs, in_argument_tuple(e) ? POS_ELEMENT : POS_ARGUMENT))
             v->lb_required = 1;
     }
 }
@@ -2140,7 +2231,7 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         // length is free, so a statically constraining right-side element at that
         // position records `lb_required` while matching that tuple element.
         int eff_constrained = (vb.occurs_inv ||
-            (cov_count(&vb) && u->var->lb == jl_bottom_type &&
+            (cov_count(&vb) && u->var->lb == jl_bottom_type && !vb.any_type &&
              (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
         jl_value_t *val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar,
                                                         eff_constrained);
@@ -2520,7 +2611,10 @@ static int subtype_tuple(jl_datatype_t *xd, jl_datatype_t *yd, jl_stenv_t *e, jl
     }
 
     if (param == PARAM_NONE) param = PARAM_COVARIANT;
+    int covariant = e->invdepth == 0;
+    e->tuple_depth += covariant;
     int ans = subtype_tuple_tail(xd, yd, 0, e, param);
+    e->tuple_depth -= covariant;
     return ans;
 }
 
@@ -3241,9 +3335,20 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
             e->bound_channel = BOUND_EQ;
         if (param != PARAM_INVARIANT && !e->value_descent && e->spell_channel > BOUND_EQ)
             e->spell_channel = BOUND_EQ;
+        // An element of a tuple argument can be any type here, so this does not give a
+        // variable `T` in `Type{T}` a value (see `in_argument_tuple`).
+        jl_value_t *tp0 = jl_typeeq_T(y);
+        jl_varbinding_t *vb = in_argument_tuple(e) && jl_is_typevar(tp0) ? lookup(e, (jl_tvar_t*)tp0) : NULL;
+        int8_t occurs_inv = vb ? vb->occurs_inv : 0;
+        int saved_any_type = e->any_type;
+        if (in_argument_tuple(e) && jl_is_typevar(jl_typeeq_T(x)))
+            e->any_type = 1;
         e->invdepth++;
-        int ans = forall_exists_equal(jl_typeeq_T(x), jl_typeeq_T(y), e);
+        int ans = forall_exists_equal(jl_typeeq_T(x), tp0, e);
         e->invdepth--;
+        if (vb)
+            vb->occurs_inv = occurs_inv;
+        e->any_type = saved_any_type;
         e->bound_channel = saved_channel;
         e->spell_channel = saved_spell;
         return ans;
@@ -3652,6 +3757,8 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     }
     e->envidx = 0;
     e->invdepth = 0;
+    e->tuple_depth = 0;
+    e->any_type = 0;
     e->bound_channel = BOUND_EGAL;
     e->spell_channel = BOUND_EGAL;
     e->value_descent = 0;
@@ -4134,7 +4241,7 @@ JL_DLLEXPORT int jl_subtype_env(jl_value_t *x, jl_value_t *y, jl_value_t **env, 
             int i;
             for (i = 0; i < envsz; i++) {
                 assert(jl_is_unionall(ua));
-                int constrained = constrains_param_static(ua->var, ua->body, 1);
+                int constrained = constrains_param_static(ua->var, ua->body, POS_CALL);
                 env[i] = wrap_tvar_env((jl_value_t*)ua->var, constrained);
                 ua = (jl_unionall_t*)ua->body;
             }
@@ -4176,6 +4283,8 @@ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e2.vars = e->vars;
     e2.intersection = e->intersection;
     e2.invdepth = e->invdepth;
+    e2.tuple_depth = e->tuple_depth;
+    e2.any_type = e->any_type;
     e2.envsz = e->envsz;
     e2.envout = e->envout;
     e2.envidx = e->envidx;
@@ -6552,6 +6661,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
             me->buf[m+7] = v->lb_spell;
         if (!v->pinned)
             me->buf[m+8] = 0;
+        if (v->any_type)
+            me->buf[m+9] = 1;
         m = m + JL_SAVEDENV_BYTES_PER_VAR;
         n = n + 3;
         v = v->prev;
@@ -6879,7 +6990,7 @@ jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t *
     if (sz == 0 && szb > 0) {
         jl_unionall_t *ub = (jl_unionall_t*)b;
         while (jl_is_unionall(ub)) {
-            int constrained = constrains_param_static(ub->var, ub->body, 1);
+            int constrained = constrains_param_static(ub->var, ub->body, POS_CALL);
             env[i++] = wrap_tvar_env((jl_value_t*)ub->var, constrained);
             ub = (jl_unionall_t*)ub->body;
         }

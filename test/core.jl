@@ -9726,6 +9726,31 @@ end
 f_value_typevar_with_lowerbound(x::T) where {T>:Int} = T
 @test_throws UndefVarError(:T, :static_parameter) f_value_typevar_with_lowerbound(1.0)
 
+# `typeof((Int,))` is `Tuple{DataType}`, so a type inside of a tuple gives no value to `T`
+f_type_in_tuple(x::Tuple{Type{T}}) where {T} = T
+isdefined_type_in_tuple(x::Tuple{Type{T}}) where {T} = @isdefined(T)
+f_type_in_nested_tuple(x::Tuple{Int,Tuple{Type{T}}}) where {T} = @isdefined(T)
+f_type_in_tuple_or_vector(x::Union{Tuple{Type{T}},Vector{T}}) where {T} = @isdefined(T) ? T : nothing
+f_type_in_bound(x::S) where {T,S<:Type{T}} = @isdefined(T)
+@test_throws UndefVarError(:T, :static_parameter) f_type_in_tuple((Int,))
+@test_throws UndefVarError(:T, :static_parameter) (r -> f_type_in_tuple(r[]))(Ref{Any}((Int,)))
+@test !Core.Compiler.is_nothrow(Base.infer_effects(f_type_in_tuple, (Tuple{DataType},)))
+@test !isdefined_type_in_tuple((Int,))
+@test !(r -> isdefined_type_in_tuple(r[]))(Ref{Any}((Int,)))
+@test isdefined_type_in_tuple((Union{},)) # a `Tuple{Type{Union{}}}`
+@test !f_type_in_nested_tuple((1, (Int,)))
+@test f_type_in_tuple_or_vector((Int,)) === nothing
+@test f_type_in_tuple_or_vector([1]) === Int
+@test f_type_in_bound(Int) && (r -> f_type_in_bound(r[]))(Ref{Any}(Int))
+# nor does it to a `T` that is `>:` that type, even if another argument is a `T`
+f_type_in_tuple_bound(x::Tuple{Type{<:T}}, y::T) where {T} = T
+isdefined_type_in_tuple_bound(x::Tuple{Type{S}}, y::T) where {T,S<:T} = @isdefined(T)
+f_type_in_tuple_chain(x::U) where {T,S<:Type{T},U<:S} = T
+@test_throws UndefVarError ((x, y) -> f_type_in_tuple_bound(x, y))((Int,), 1)
+@test !isdefined_type_in_tuple_bound((Int,), 1)
+@test !((r, s) -> isdefined_type_in_tuple_bound(r[], s[]))(Ref{Any}((Int,)), Ref{Any}(1))
+@test f_type_in_tuple_chain(Int) === Int
+
 # Static parameters constrained indirectly through other static-parameter bounds
 # are defined.
 f1_sparam_defined_62099(t::Type{E}) where E = @isdefined(E)

@@ -772,7 +772,9 @@ const MATCH_INHABITED = 1
 const MATCH_TYPEOF    = 2
 
 """
-    constrains_var(var::TypeVar, t, match::Int, nonempty_vararg::Bool=false)
+    constrains_var(var::TypeVar, t, match::Int, nonempty_vararg::Bool=false,
+                   inhabited_params::Bool=false, tuple_depth::Int=0,
+                   any_type::Bool=match === MATCH_TYPEOF && matches_any_type(var, t, tuple_depth, false))
 
 Check if `var` will be constrained to have a definite value when the position
 `t` (a signature body under `var`'s binder) is filled according to `match`
@@ -807,13 +809,20 @@ variable there always pins it to an inhabited type (see `pin_grade`), and the
 descent through an inner variable's upper bound is also taken for
 `MATCH_INHABITED` positions: a `Type{<:T}` slot then pins `T` even though the
 call `f(Union{})` would not.
+
+`tuple_depth` is the number of tuples around a `MATCH_TYPEOF` position: 0 for a
+signature, 1 for an argument, and more inside of a tuple that is an argument. A
+type is matched there by its kind, since `(Int,)` is a `Tuple{DataType}`. So
+`Type{T}` pins `T` only if it is the type of an argument. `any_type` says that
+`var` is `>:` such a type, so that a covariant occurrence does not pin it.
 """
 function constrains_var(var::TypeVar, @nospecialize(t), match::Int, nonempty_vararg::Bool=false,
-                        inhabited_params::Bool=false)
+                        inhabited_params::Bool=false, tuple_depth::Int=0,
+                        any_type::Bool=match === MATCH_TYPEOF && matches_any_type(var, t, tuple_depth, false))
     if t === var
         # equality pins unconditionally; a lower-bound contribution pins only
         # when nothing else can union into the least solution
-        return match === MATCH_EGAL || var.lb === Union{}
+        return match === MATCH_EGAL || (var.lb === Union{} && !any_type)
     end
     while t isa UnionAll
         # only a concrete `typeof` argument (or any inhabited type, under
@@ -826,9 +835,10 @@ function constrains_var(var::TypeVar, @nospecialize(t), match::Int, nonempty_var
             # an inhabited (possibly abstract) type filling this position can
             # pin the inner variable at most as inhabited
             match === MATCH_INHABITED && (pin = min(pin, PIN_INHABITED))
-            if pin == PIN_TYPEOF && constrains_var(var, t.var.ub, MATCH_TYPEOF, false, inhabited_params)
+            ub_depth = tuple_depth == 0 && is_argument_var(t.var, t.body, nonempty_vararg) ? 1 : 2
+            if pin == PIN_TYPEOF && constrains_var(var, t.var.ub, MATCH_TYPEOF, false, inhabited_params, ub_depth, any_type)
                 return true
-            elseif pin == PIN_INHABITED && constrains_var(var, t.var.ub, MATCH_INHABITED, false, inhabited_params)
+            elseif pin == PIN_INHABITED && constrains_var(var, t.var.ub, MATCH_INHABITED, false, inhabited_params, 0, any_type)
                 return true
             end
         end
@@ -846,10 +856,11 @@ function constrains_var(var::TypeVar, @nospecialize(t), match::Int, nonempty_var
         # only as `var = Union{}` (issue #58427), which we deliberately still
         # report — so in both cases require every arm to pin `var`, accepting
         # the false positive for arms every match must expose (issue #59023)
-        return constrains_var(var, t.a, match, false, inhabited_params) &&
-               constrains_var(var, t.b, match, false, inhabited_params)
+        return constrains_var(var, t.a, match, false, inhabited_params, tuple_depth, any_type) &&
+               constrains_var(var, t.b, match, false, inhabited_params, tuple_depth, any_type)
     end
     if isTypeEq(t) # TypeEgal cannot constrain (or contain) a parameter
+        match === MATCH_TYPEOF && tuple_depth > 1 && return false
         return constrains_var(var, type_parameter(t), MATCH_EGAL, false, inhabited_params)
     end
     t isa DataType || return false
@@ -857,12 +868,12 @@ function constrains_var(var::TypeVar, @nospecialize(t), match::Int, nonempty_var
         for p in t.parameters
             if p isa Core.TypeofVararg
                 # the argument count pins `N` exactly (including zero)
-                isdefined(p, :N) && constrains_var(var, p.N, match, false, inhabited_params) && return true
+                isdefined(p, :N) && constrains_var(var, p.N, match, false, inhabited_params, tuple_depth + 1, any_type) && return true
                 if match === MATCH_TYPEOF && nonempty_vararg && isdefined(p, :T)
-                    constrains_var(var, p.T, MATCH_TYPEOF, false, inhabited_params) && return true
+                    constrains_var(var, p.T, MATCH_TYPEOF, false, inhabited_params, tuple_depth + 1, any_type) && return true
                 end
             else
-                constrains_var(var, p, match, false, inhabited_params) && return true
+                constrains_var(var, p, match, false, inhabited_params, tuple_depth + 1, any_type) && return true
             end
         end
     else
@@ -872,6 +883,45 @@ function constrains_var(var::TypeVar, @nospecialize(t), match::Int, nonempty_var
     end
     return false
 end
+
+# Is `v`, or a variable that `v` is the upper bound of, the type of an argument of the signature `t`?
+function is_argument_var(v::TypeVar, @nospecialize(t), nonempty_vararg::Bool)
+    while t isa UnionAll
+        t.var.ub === v && t.var.lb === Union{} && is_argument_var(t.var, t.body, nonempty_vararg) && return true
+        t.var === v && return false
+        t = t.body
+    end
+    t isa DataType && t.name === Tuple.name || return false
+    for p in t.parameters
+        p === v && return true
+        nonempty_vararg && p isa Core.TypeofVararg && isdefined(p, :T) && p.T === v && return true
+    end
+    return false
+end
+
+# Does `t` have `Type{S}` with a variable `S<:v` for an element of a tuple that is an argument?
+# Any type matches that. So `v` has no value then, even if another argument is of the type `v`,
+# unless `v` also occurs in an invariant position. With `self`, `Type{v}` counts as well.
+function matches_any_type(v::TypeVar, @nospecialize(t), tuple_depth::Int, self::Bool)
+    while t isa UnionAll
+        is_union_arm(v, t.var.ub) && matches_any_type(t.var, t.body, tuple_depth, true) && return true
+        t.var === v && return false
+        t = t.body
+    end
+    if t isa Union
+        return matches_any_type(v, t.a, tuple_depth, self) || matches_any_type(v, t.b, tuple_depth, self)
+    elseif isTypeEq(t)
+        return self && tuple_depth > 1 && type_parameter(t) === v
+    elseif t isa Core.TypeofVararg
+        return isdefined(t, :T) && matches_any_type(v, t.T, tuple_depth, self)
+    elseif t isa DataType && t.name === Tuple.name
+        for p in t.parameters
+            matches_any_type(v, p, tuple_depth + 1, self) && return true
+        end
+    end
+    return false
+end
+is_union_arm(v::TypeVar, @nospecialize(t)) = t isa Union ? is_union_arm(v, t.a) || is_union_arm(v, t.b) : t === v
 
 # How strongly the position(s) of `v` in `t` pin its value, for every call:
 #  * `PIN_TYPEOF`: `v` takes a `typeof`-produced argument type — a concrete
