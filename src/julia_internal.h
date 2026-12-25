@@ -1792,6 +1792,7 @@ JL_DLLEXPORT void jl_init_options(void) JL_NOTSAFEPOINT;
 extern JL_DLLEXPORT const int jl_tls_elf_support;
 void jl_init_threading(void) JL_NOTSAFEPOINT;
 void jl_start_threads(void) JL_CANSAFEPOINT;
+void JL_NORETURN jl_thread_create_error(const char *purpose, int err) JL_NOTSAFEPOINT;
 
 // Whether the GC is running
 extern uv_mutex_t safepoint_lock;
