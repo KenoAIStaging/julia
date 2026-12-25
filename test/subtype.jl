@@ -3912,6 +3912,49 @@ end
     @test typeintersect(Tuple{Tuple{T},T,Any} where T, Tuple{S,S,U} where S where U) === Union{}
 end
 
+# If an intersection of tuples is a `Union`, its members are merged into one tuple.
+@testset "variables of merged union members" begin
+    function test_merged(A, B, X, I=nothing)
+        @test X <: A && X <: B
+        for J in (typeintersect(A, B), typeintersect(B, A))
+            @test X <: J
+            I === nothing || @test J == I
+        end
+    end
+    # `T` occurs only in one of the members, `R` in both
+    test_merged(Tuple{Union{Int,Ref{T}},R,Any} where {T,R}, Tuple{Any,Any,Int},
+                Tuple{Ref{Int},String,Int},
+                Tuple{Union{Int,Ref{T}},R,Int} where {T,R})
+    test_merged(Tuple{Union{Int,Ref{T}},Vector{R},R,Any} where {T,R}, Tuple{Any,Any,Any,Int},
+                Tuple{Ref{Int},Vector{String},String,Int},
+                Tuple{Union{Int,Ref{T}},Vector{R},R,Int} where {T,R})
+    test_merged(Tuple{Union{Int,Vector{S},Ref{T}},R,Any} where {S,T,R}, Tuple{Any,Any,Int},
+                Tuple{Ref{Int},String,Int},
+                Tuple{Union{Int,Vector{S},Ref{T}},R,Int} where {S,T,R})
+    # one of the members has a `where` with the same variable inside of a parameter
+    let T = TypeVar(:T), S = TypeVar(:S), P = UnionAll(T, Pair{S,T})
+        test_merged(UnionAll(T, UnionAll(S, Tuple{Any,Union{Ref{T},P}})), Tuple{Int,Any},
+                    Tuple{Int,Pair{Any,Int}},
+                    Tuple{Int,Union{Ref{T1},Pair{T2}}} where {T1,T2})
+    end
+    # Here `T` can be an abstract type, unless it is used for both members
+    test_merged(Tuple{T,Union{Int,Ref{S}},S} where {T,S<:T}, Tuple{U,Union{Int,Ref{U}},Any} where U,
+                Tuple{Int,Int,Ref{Any}})
+    test_merged(Tuple{S,S,Any} where {T,S<:T}, Tuple{Any,T,Union{Int,T}} where T, Tuple{String,String,Int})
+    # both members have the same `T`, but one of them only in the bound of `S`
+    let T = TypeVar(:T), S = TypeVar(:S, T)
+        test_merged(UnionAll(T, UnionAll(S, Tuple{S,S,Any})), UnionAll(T, Tuple{Any,T,Union{Int,T}}),
+                    Tuple{String,String,Int})
+    end
+end
+merged_members(x::Union{Int,Ref{T}}, y::R, z) where {T,R} = "general"
+merged_members(x::Union{Int,Ref{S}}, y::S, z) where {S} = 1
+let f(x, y) = merged_members(x[], y[], 1)
+    @test f(Ref{Any}(Ref(1)), Ref{Any}("a")) == "general"
+    @test f(Ref{Any}(Ref(1)), Ref{Any}(2)) == 1
+    @test Base.infer_return_type(f, (Ref{Any}, Ref{Any})) == Union{Int,String}
+end
+
 # issue #65566: each variable of a `Union` member used to be intersected twice, nested
 struct Cache65566{P, M} end
 struct Problem65566{A, B, C, D, E, F, G, H, I, J} end

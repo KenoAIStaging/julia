@@ -6677,44 +6677,38 @@ jl_svec_t *jl_outer_unionall_vars(jl_value_t *u)
     return vec;
 }
 
+// Whether `v` is the variable of one of the UnionAlls that wrap `t`
+static int is_wrapped_in_typevar(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+{
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
+        if (((jl_unionall_t*)t)->var == v)
+            return 1;
+    }
+    return 0;
+}
+
+// Whether `switch_union_tuple` can use a single variable in place of those of `a` and `b`
+static int can_unify_typevars(jl_unionall_t *a, jl_unionall_t *b) JL_NOTSAFEPOINT
+{
+    if (!jl_egal(a->var->lb, b->var->lb) || !jl_egal(a->var->ub, b->var->ub))
+        return 0;
+    // The diagonal rule can apply to the new variable although it did not before: it occurs
+    // in place of both, and `Union{S,T}` is `T` if `S<:T`. Then it can only be a concrete
+    // type, which is too strict if it is also the upper bound of another variable.
+    if (unionall_body_occurs_inv(a) || unionall_body_occurs_inv(b))
+        return 1; // not diagonal
+    if (never_occurs_in_inside_ub(a->body, a->var) && never_occurs_in_inside_ub(b->body, b->var))
+        return 1; // no other variable depends on it
+    return !jl_has_typevar(jl_unwrap_unionall(a->body), a->var) &&
+           !jl_has_typevar(jl_unwrap_unionall(b->body), b->var);
+}
+
 // For (possibly unions or unionalls of) tuples `a` and `b`, return the tuple of
 // pointwise unions. Note that this may in general be wider than `Union{a,b}`.
 // If `a` and `b` are not (non va-)tuples of equal length (or unions or unionalls
 // of such), return NULL.
 static jl_value_t *switch_union_tuple(jl_value_t *a, jl_value_t *b) JL_CANSAFEPOINT
 {
-    if (jl_is_unionall(a)) {
-        jl_unionall_t *ua = (jl_unionall_t*)a;
-        if (jl_is_unionall(b)) {
-            jl_unionall_t *ub = (jl_unionall_t*)b;
-            if (ub->var->lb == ua->var->lb && ub->var->ub == ua->var->ub) {
-                jl_value_t *ub2 = jl_instantiate_unionall(ub, (jl_value_t*)ua->var);
-                jl_value_t *ans = NULL;
-                JL_GC_PUSH2(&ub2, &ans);
-                ans = switch_union_tuple(ua->body, ub2);
-                if (ans != NULL)
-                    ans = jl_type_unionall(ua->var, ans);
-                JL_GC_POP();
-                return ans;
-            }
-        }
-        jl_value_t *ans = switch_union_tuple(ua->body, b);
-        if (ans == NULL)
-            return NULL;
-        JL_GC_PUSH1(&ans);
-        ans = jl_type_unionall(ua->var, ans);
-        JL_GC_POP();
-        return ans;
-    }
-    if (jl_is_unionall(b)) {
-        jl_value_t *ans = switch_union_tuple(a, ((jl_unionall_t*)b)->body);
-        if (ans == NULL)
-            return NULL;
-        JL_GC_PUSH1(&ans);
-        ans = jl_type_unionall(((jl_unionall_t*)b)->var, ans);
-        JL_GC_POP();
-        return ans;
-    }
     if (jl_is_uniontype(a)) {
         a = switch_union_tuple(((jl_uniontype_t*)a)->a, ((jl_uniontype_t*)a)->b);
         if (a == NULL)
@@ -6730,6 +6724,39 @@ static jl_value_t *switch_union_tuple(jl_value_t *a, jl_value_t *b) JL_CANSAFEPO
             return NULL;
         JL_GC_PUSH1(&b);
         jl_value_t *ans = switch_union_tuple(a, b);
+        JL_GC_POP();
+        return ans;
+    }
+    if (jl_is_unionall(a) || jl_is_unionall(b)) {
+        // Always use new variables: `a` and `b` may contain the old ones elsewhere, for
+        // example in a `where` inside of a parameter (which would capture it), or in the
+        // bound of a variable from which one of them has already been unwrapped.
+        int unwrap_b = !jl_is_unionall(a);
+        jl_unionall_t *u = NULL;
+        jl_value_t *b2 = NULL;
+        jl_value_t *ans = NULL;
+        JL_GC_PUSH3(&u, &b2, &ans);
+        if (jl_is_unionall(a) && jl_is_unionall(b)) {
+            // Unify variables of `a` and `b` where possible, to get a narrower result.
+            // Intersection keeps a variable if it can, so both may have the same one, but not
+            // at the same position. Unify such a variable with itself, and others in order.
+            jl_unionall_t *ua = (jl_unionall_t*)a;
+            jl_unionall_t *ub = (jl_unionall_t*)b;
+            if (ua->var != ub->var && is_wrapped_in_typevar(ub->body, ua->var)) {
+                unwrap_b = 1; // until it gets to the variable of `a`
+            }
+            else if (!is_wrapped_in_typevar(ua->body, ub->var) && can_unify_typevars(ua, ub)) {
+                u = jl_rename_unionall(ua);
+                b2 = jl_instantiate_unionall(ub, (jl_value_t*)u->var);
+                ans = switch_union_tuple(u->body, b2);
+            }
+        }
+        if (u == NULL) {
+            u = jl_rename_unionall((jl_unionall_t*)(unwrap_b ? b : a));
+            ans = unwrap_b ? switch_union_tuple(a, u->body) : switch_union_tuple(u->body, b);
+        }
+        if (ans != NULL)
+            ans = jl_type_unionall(u->var, ans);
         JL_GC_POP();
         return ans;
     }
