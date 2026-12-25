@@ -847,7 +847,7 @@ function hasrefined(p::Plan, i::Int)
         (isrow(x) && p.to[rowof(x)] !== NOVALUE) || continue
         T = rowtype(p, rowof(x))
         y = resolve(p, x)
-        if isrow(y) ? !(p.le(T, rowtype(p, rowof(y)))::Bool) : isliteral(y) && !isa(T, Core.Const)
+        if isrow(y) ? !(p.le(T, rowtype(p, rowof(y)))::Bool) : !isa(T, Core.Const)
             return true
         end
     end

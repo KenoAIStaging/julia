@@ -1172,6 +1172,14 @@ end
     settype!(ir, 3, Int)
     forward!(p, 3, rowval(2)); drop!(p, 3)
     @test rowflag(applied(p)[1], 3) == 0
+    # a constant, be it a literal, a global or a static parameter, says more than any type but that of a constant
+    for constant in (p -> literalval!(p, 1), p -> globalval!(p, GlobalRef(Core, :Int)), p -> sparamval(1)), T in (Int, Core.Const(1))
+        ir = parse_ir("func(%f, %x::Int) {\n %a = refine %x\n %b = call sin(%a)\n return %b\n}")
+        p = Plan(ir; le = <:)
+        settype!(ir, 3, T)
+        forward!(p, 3, constant(p)); drop!(p, 3)
+        @test (rowflag(applied(p)[1], 3) & UnifiedIR.FLAG_REFINED != 0) == (T === Int)
+    end
 end
 
 @testset "no recursion on the depth" begin
