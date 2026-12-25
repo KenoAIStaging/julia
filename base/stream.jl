@@ -1217,18 +1217,42 @@ else
     end
 end
 
+# A large read lets libuv write into the array of its caller: while it waits, `s.buffer` is a
+# temporary buffer around that array. Other tasks must not mark that buffer or take data out of
+# it. They get the buffer of `s` from this function, with the iolock held, and again after each
+# time that they have released the lock. If the buffer is temporary, this moves the data to an
+# ordinary one, and the large read then goes on with that, in the same way as a small read.
+function shared_buffer!(s::LibuvStream)
+    if s.buffer.seekable # only a temporary buffer is
+        buf = PipeBuffer()
+        write(buf, s.buffer)
+        s.buffer = buf
+    end
+    return s.buffer
+end
+
+# At the end of a large read, put `sbuf` back in place of the temporary buffer `newbuf`. Return
+# `false` if `shared_buffer!` has replaced `newbuf` before: then `s.buffer` has the data.
+function restore_buffer!(s::LibuvStream, newbuf::IOBuffer, sbuf::IOBuffer)
+    iolock_begin() # the caller has lost the lock if its wait threw an error
+    direct = s.buffer === newbuf
+    direct && (s.buffer = sbuf)
+    iolock_end()
+    return direct
+end
+
 # bulk read / write
 
 readbytes!(s::LibuvStream, a::Vector{UInt8}, nb = length(a)) = readbytes!(s, a, Int(nb))
 function readbytes!(s::LibuvStream, a::Vector{UInt8}, nb::Int; cancel::CancelTokenArg=DEFAULT_CANCEL)
     tok = resolve_cancel_token(precheck_cancel_arg(cancel))
     iolock_begin()
-    sbuf = s.buffer
+    sbuf = shared_buffer!(s)
     @assert sbuf.seekable == false "buffer should not be seekable"
     @assert sbuf.maxsize >= nb "insufficient buffer size"
 
-    function wait_locked(s, buf, nb, tok)
-        while bytesavailable(buf) < nb
+    function wait_locked(s, nb, tok)
+        while bytesavailable(s.buffer) < nb
             s.readerror === nothing || throw(s.readerror)
             isopen(s) || break
             s.status != StatusEOF || break
@@ -1239,23 +1263,30 @@ function readbytes!(s::LibuvStream, a::Vector{UInt8}, nb::Int; cancel::CancelTok
     end
 
     if nb <= SZ_UNBUFFERED_IO # Under this limit we are OK with copying the array from the stream's buffer
-        wait_locked(s, sbuf, nb, tok)
+        wait_locked(s, nb, tok)
+        sbuf = shared_buffer!(s)
     end
     if bytesavailable(sbuf) >= nb
         nread = readbytes!(sbuf, a, nb)
     else
         initsize = length(a)
         newbuf = _truncated_pipebuffer(a; maxsize=nb)
-        nread = try
+        newbuf.seekable = true # tells `shared_buffer!` that it is temporary
+        direct = false
+        try
             s.buffer = newbuf
             write(newbuf, sbuf)
-            wait_locked(s, newbuf, nb, tok)
-            bytesavailable(newbuf)
+            wait_locked(s, nb, tok)
         finally
-            s.buffer = sbuf
+            direct = restore_buffer!(s, newbuf, sbuf)
         end
-        _take!(a, _unsafe_take!(newbuf))
-        length(a) >= initsize || resize!(a, initsize)
+        if direct
+            nread = bytesavailable(newbuf)
+            _take!(a, _unsafe_take!(newbuf))
+            length(a) >= initsize || resize!(a, initsize)
+        else
+            nread = readbytes!(shared_buffer!(s), a, nb)
+        end
     end
     iolock_end()
     return nread
@@ -1264,7 +1295,7 @@ end
 function read(stream::LibuvStream; cancel::CancelTokenArg=DEFAULT_CANCEL)
     wait_readnb(stream, typemax(Int), resolve_cancel_token(precheck_cancel_arg(cancel)))
     iolock_begin()
-    bytes = take!(stream.buffer)
+    bytes = take!(shared_buffer!(stream))
     iolock_end()
     return bytes
 end
@@ -1272,12 +1303,12 @@ end
 function unsafe_read(s::LibuvStream, p::Ptr{UInt8}, nb::UInt; cancel::CancelTokenArg=DEFAULT_CANCEL)
     tok = resolve_cancel_token(precheck_cancel_arg(cancel))
     iolock_begin()
-    sbuf = s.buffer
+    sbuf = shared_buffer!(s)
     @assert sbuf.seekable == false "buffer should not be seekable"
     @assert sbuf.maxsize >= nb "insufficient buffer size"
 
-    function wait_locked(s, buf, nb, tok)
-        while bytesavailable(buf) < nb
+    function wait_locked(s, nb, tok)
+        while bytesavailable(s.buffer) < nb
             s.readerror === nothing || throw(s.readerror)
             isopen(s) || throw(EOFError())
             s.status != StatusEOF || throw(EOFError())
@@ -1288,19 +1319,23 @@ function unsafe_read(s::LibuvStream, p::Ptr{UInt8}, nb::UInt; cancel::CancelToke
     end
 
     if nb <= SZ_UNBUFFERED_IO # Under this limit we are OK with copying the array from the stream's buffer
-        wait_locked(s, sbuf, Int(nb), tok)
+        wait_locked(s, Int(nb), tok)
+        sbuf = shared_buffer!(s)
     end
     if bytesavailable(sbuf) >= nb
         unsafe_read(sbuf, p, nb)
     else
         newbuf = _truncated_pipebuffer(unsafe_wrap(Array, p, nb); maxsize=Int(nb))
+        newbuf.seekable = true # tells `shared_buffer!` that it is temporary
+        direct = false
         try
             s.buffer = newbuf
             write(newbuf, sbuf)
-            wait_locked(s, newbuf, Int(nb), tok)
+            wait_locked(s, Int(nb), tok)
         finally
-            s.buffer = sbuf
+            direct = restore_buffer!(s, newbuf, sbuf)
         end
+        direct || unsafe_read(shared_buffer!(s), p, nb)
     end
     iolock_end()
     nothing
@@ -1309,12 +1344,13 @@ end
 function read(this::LibuvStream, ::Type{UInt8}; cancel::CancelTokenArg=DEFAULT_CANCEL)
     cancel = precheck_cancel_arg(cancel)
     iolock_begin()
-    sbuf = this.buffer
+    sbuf = shared_buffer!(this)
     @assert sbuf.seekable == false "buffer should not be seekable"
     while bytesavailable(sbuf) < 1
         iolock_end()
         eof(this; cancel) && throw(EOFError())
         iolock_begin()
+        sbuf = shared_buffer!(this)
     end
     c = read(sbuf, UInt8)
     iolock_end()
@@ -1324,7 +1360,7 @@ end
 function readavailable(this::LibuvStream; cancel::CancelTokenArg=DEFAULT_CANCEL)
     wait_readnb(this, 1, resolve_cancel_token(precheck_cancel_arg(cancel))) # unlike the other `read` family of functions, this one doesn't guarantee error reporting
     iolock_begin()
-    buf = this.buffer
+    buf = shared_buffer!(this)
     @assert buf.seekable == false "buffer should not be seekable"
     bytes = take!(buf)
     iolock_end()
@@ -1334,7 +1370,7 @@ end
 function copyuntil(out::IO, x::LibuvStream, c::UInt8; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     tok = resolve_cancel_token(precheck_cancel_arg(cancel))
     iolock_begin()
-    buf = x.buffer
+    buf = shared_buffer!(x)
     @assert buf.seekable == false "buffer should not be seekable"
     if !occursin(c, buf) # fast path checks first
         x.readerror === nothing || throw(x.readerror)
@@ -1358,6 +1394,7 @@ function copyuntil(out::IO, x::LibuvStream, c::UInt8; keep::Bool=false, cancel::
                     lock(x.cond)
                     locked = true
                 end
+                buf = shared_buffer!(x)
             finally
                 # see wait_readnb's teardown note
                 locked || lock(x.cond)
@@ -2223,7 +2260,12 @@ Upon completion, [`stdin`](@ref) is restored to its prior setting.
 """
 redirect_stdin(f::Function, stream)
 
-mark(x::LibuvStream)     = mark(x.buffer)
+function mark(x::LibuvStream)
+    iolock_begin()
+    pos = mark(shared_buffer!(x))
+    iolock_end()
+    return pos
+end
 unmark(x::LibuvStream)   = unmark(x.buffer)
 reset(x::LibuvStream)    = reset(x.buffer)
 ismarked(x::LibuvStream) = ismarked(x.buffer)
