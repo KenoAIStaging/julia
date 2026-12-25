@@ -408,11 +408,21 @@ function inferredruns(@nospecialize(f), types, args)
     m.isva && (given = Any[given[1:m.nargs-2]..., Tuple(given[m.nargs-1:end])])
     run(ir) = interpret(withoutsparams(ir, mi), Any[f, deepcopy(given)...]; foreign=compiled())
     want, new = run(frame.regions.source.ir), run(frame.regions.inferred)
-    if want.kind === :threw && want.value isa TypeError && want.value.func === :if # this becomes a `typeassert`, as today
-        return new.kind === :threw && new.value isa TypeError && new.value.expected === Bool ? nothing : "another error"
-    end
     return difference(want, new)
 end
+# A condition that is never a `Bool` throws the error of a condition, not that of a `typeassert`, whatever inference knows.
+neverbool(x::Int) = x ? 1 : 2
+neverbool(x::Any, y) = (z = x; z isa Int || return 0; (x ? y : 2)) # today's engine does not know that `x` is an `Int` here, too
+neverbool(x::Int, y, z) = (r = 0; try; r = y; x && (r = z); catch e; return e.func; end; r)
+@testset "a condition that is never a `Bool`: $args" for args in ((1,), (1, 2), (1, 2, 3))
+    types = length(args) == 2 ? (Any, Int) : Base.typesof(args...).parameters
+    @test inferredruns(neverbool, Tuple{types...}, args) === nothing
+    frame = framefor(neverbool, types...)
+    opt = Compiler.OptimizationState(frame, Compiler.NativeInterpreter(; opt_params=Compiler.OptimizationParams(; unified=true)))
+    code = Compiler.run_passes_ipo_safe(opt.src, opt).stmts.stmt
+    @test any(x -> x isa Compiler.GotoIfNot, code) && !any(x -> Base.isexpr(x, :call) && x.args[1] === Core.typeassert, code)
+end
+
 @testset "$f$args" for (f, args...) in PROGRAMS
     types = Base.typesof(args...)
     @test inferredruns(f, types, args) === nothing

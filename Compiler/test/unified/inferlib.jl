@@ -603,8 +603,9 @@ function checkbodies!(s::Session, @nospecialize(f), @nospecialize(types), inputs
             after = interpret(ir, Any[f, fresh(xs)...]; check=name !== :optimized, foreign=FOREIGN, sparams=collect(Any, mi.sparam_vals), limit=100_000)
             after.kind === :unsupported && (count!(s, :body_unsupported); continue)
             count!(s, name)
-            # If a condition is never a `Bool`, the optimizer, and for the other engine already the end of inference, makes `x::Bool` of it, so that the message is another one.
-            before.value isa TypeError && after.value isa TypeError && (name === :optimized || r !== nothing) && before.value.got === after.value.got && continue
+            # Where a condition is never a `Bool`, or both of its targets are the same, `IRCode` has `x::Bool`, and the message is another one.
+            before.value isa TypeError && after.value isa TypeError && (r === nothing ? name === :optimized : name in (:ircode, :ircode_coverage)) &&
+                samevalue(before.value.got, after.value.got) && continue
             d = difference(before, after)
             d === nothing || fault!(s, name, match.method, after.row, 0, t, "$d for $(short(xs))")
         end

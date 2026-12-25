@@ -154,7 +154,7 @@ A body of its own for the optimizer, once `finishinfer!` knows that no type is l
 and infos per row. Nothing in `frame` changes. Where a fact is narrower than the type of its row, at the start of a segment or behind the
 row that brought it, a `refine` stands there if a later row uses it. Control ends with an `unreachable` after a row
 of type `Union{}` and where no edge got to; an `if` that cannot throw and has one live arm is that arm, one that always throws
-is a `typeassert`; a handler that nothing reaches is gone.
+stays without its arms, so that its error is that of a condition; a handler that nothing reaches is gone.
 """
 function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
     regions = frame.regions::RegionState
@@ -189,13 +189,9 @@ function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
             end
             k = kind(b, i)
             if frame.ssavaluetypes[i] === Bottom
-                if k === K_IF
-                    insertrow!(p, i, K_CALL, (UnifiedIR.literalval!(p, Core.typeassert), operand(b, i, 1), UnifiedIR.literalval!(p, Bool)), Bottom)
-                    dead = droprest!(p, i, r)
-                else
-                    UnifiedIR.cutafter!(p, i)
-                    dead = terminator(b, r)
-                end
+                k === K_IF && break # no edge leaves it, so its arms and what follows go by themselves
+                UnifiedIR.cutafter!(p, i)
+                dead = terminator(b, r)
                 break
             elseif k === K_IF
                 then = regions.entry[block_for_inst(frame.cfg, i + 1)] !== nothing
