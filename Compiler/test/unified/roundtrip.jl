@@ -256,21 +256,24 @@ end
 
 @testset "what the optimizer left in the image" begin
     nbodies = nsettled = 0
+    # Which bodies an image holds depends on the passes that made it, so this is one test for all, not some for each.
+    bad = Pair{Core.MethodInstance,String}[]
     for f in (sort!, print, parse, convert, Base.cconvert, lock, read), m in methods(f), mi in Base.specializations(m)
         code = isdefined(mi, :cache) ? mi.cache : nothing
         code isa Core.CodeInstance && code.inferred isa String || continue
         src = Base._uncompressed_ir(code, code.inferred)
         ir = import_ssa(src, mi)
-        @test isempty(verify(ir))
-        @test isempty(lostinexport(ir))
-        @test isempty(lostinimport(Compiler.inflate_ir(src, mi)))
+        isempty(verify(ir)) || push!(bad, mi => "the import is not valid")
+        isempty(lostinexport(ir)) || push!(bad, mi => "lost in the export")
+        isempty(lostinimport(Compiler.inflate_ir(src, mi))) || push!(bad, mi => "lost in the import")
         new = export_ircode(ir)
         verify_ir(new)
         again = import_ircode(new)
-        @test isempty(verify(again))
+        isempty(verify(again)) || push!(bad, mi => "the second import is not valid")
         nsettled += isequal(sortedcode(ir, src), sortedcode(again, src))
         nbodies += 1
     end
+    @test isempty(bad)
     @test nbodies > 100
     # The first way out settles the form. Later ones change at most the place of a few jumps.
     @test nsettled > 0.99nbodies
