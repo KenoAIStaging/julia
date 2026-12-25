@@ -138,6 +138,10 @@ function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
             throw(LoweringError(body, "module expression third argument must be a block"))
         end
         newmod_name = Symbol(syntax_name(mname))
+        if macro_prov(ex) !== nothing && surrounding_macrocall(ex) === macro_prov(ex)
+            # Macros given the whole module are not part of the code in it
+            body = trim_provenance(body, true)
+        end
         coverage_visit_line(mod, ex)
         loc = first_linenode(ex)
         push!(iter.todo, (body, true, 1))
@@ -360,8 +364,47 @@ const LINENODE_SPAN_END = Int32(-5)
 const _has_byte_precise_debuginfo =
     hasmethod(Core.DebugInfo, Tuple{Symbol, String, Core.SimpleVector, String})
 
-function _di_pos(st::SyntaxTree, expanded=false)
-    src = (expanded ? sourceref : unexpanded_sourceref)(st)
+# Whether `st`, which went through `macrocall`, was written in its arguments and
+# doesn't come from the macro.  Only old-style macros show up in the provenance of
+# their arguments.  They leave just a line to go by, but a macro in the same file
+# must have been defined above its use.
+function _in_macro_args(st::SyntaxTree, macrocall::SyntaxTree)
+    src = sourceref(st)
+    msrc = first_linenode(macrocall)
+    src isa LineNumberNode && src.file === msrc.file && src.line >= msrc.line
+end
+
+# The innermost macrocall that was given all of the method or module `st` in its
+# arguments, e.g. `Core.@doc` if `st` has a docstring, or nothing.  This macrocall
+# and those around it are not part of the code in `st`.
+function surrounding_macrocall(st::SyntaxTree)
+    chain = SyntaxTree[st]
+    while (mp = macro_prov(chain[end])) !== nothing
+        push!(chain, mp)
+    end
+    i = lastindex(chain)
+    while i > 1
+        mc = chain[i]
+        # Outermost first: `st` may come from a macrocall in the arguments of `mc`
+        j = findprev(x->_in_macro_args(x, mc), chain, i-1)
+        j === nothing && break
+        i = j
+    end
+    i == lastindex(chain) ? nothing : chain[i+1]
+end
+
+# Location of `st` after all expansions if `expanded`, else before any of them,
+# but not counting `surrounding` and the macrocalls around it.
+function _di_sourceref(st::SyntaxTree, expanded, surrounding)
+    expanded && return sourceref(st)
+    while (mp = macro_prov(st)) !== nothing && mp !== surrounding
+        st = mp
+    end
+    sourceref(st)
+end
+
+function _di_pos(st::SyntaxTree, expanded=false, surrounding=nothing)
+    src = _di_sourceref(st, expanded, surrounding)
     pos = if src isa SourceRef
         (Int32(first_byte(src)), Int32(last_byte(src)))
     elseif src isa LineNumberNode
@@ -371,8 +414,8 @@ function _di_pos(st::SyntaxTree, expanded=false)
     end
 end
 
-function _di_sourcefile(st, expanded=false)
-    x = (expanded ? sourceref : unexpanded_sourceref)(st)
+function _di_sourcefile(st, expanded=false, surrounding=nothing)
+    x = _di_sourceref(st, expanded, surrounding)
     x isa LineNumberNode ? something(x.file, :var"") : x.code::SourceCode
 end
 
@@ -384,8 +427,12 @@ end
 # of macro-def line nodes).  Here, we have the problem that we need to omit some
 # information.  Only keep the pre-expansion provenance, as we always do, as well
 # as the latest-expansion provenance (if any) as a DebugInfo edge.
+#
+# This is relative to the method: if a macrocall was given a whole method, the
+# method is located where it was written, and not at the macrocall.
 function collect_locs(st::Syntax)
-    codeinfos = Syntax[]
+    # CodeInfo, its `surrounding_macrocall`, and the file to locate it in
+    codeinfos = Tuple{Syntax, Union{Syntax, Nothing}, Union{Symbol, SourceCode}}[]
     files = Union{Symbol, SourceCode}[]
     spansets = Set{Tuple{Int32, Int32}}[]
     top_file = _di_sourcefile(st)
@@ -404,20 +451,24 @@ function _collect_locs!(st, codeinfos, top_file, top_spanset, files, spansets)
         end
     end
     if head(st) === :code_info
-        push!(codeinfos, st)
+        # Macros around the top-level thunk (the first one) are a part of it
+        surrounding = isempty(codeinfos) ? nothing : surrounding_macrocall(st)
+        ci_file = _di_sourcefile(st, false, surrounding)
+        ci_file isa SourceCode && (ci_file = top_file)
+        push!(codeinfos, (st, surrounding, ci_file))
         for c in children(st[2])
-            c_file = _di_sourcefile(c)
-            if c_file === top_file
-                push!(top_spanset, _di_pos(c))
-            else
+            c_file = _di_sourcefile(c, false, surrounding)
+            c_pos = _di_pos(c, false, surrounding)
+            if c_file !== ci_file
                 # unexpected when c_file isa sourcecode (likely need further
                 # restriction in apply_expansion_layer or adopt_scope)
-                @jl_assert c_file isa Symbol c
-                collect1(c_file, _di_pos(c))
+                @jl_assert c_file isa Symbol || c_file === top_file c
+                collect1(c_file, c_pos)
+            elseif ci_file === top_file
+                push!(top_spanset, c_pos)
             end
-            mfile = _di_sourcefile(c, true)
-            macro_prov(c) === nothing ||
-                collect1(mfile, _di_pos(c, true))
+            mfile, mpos = _di_sourcefile(c, true), _di_pos(c, true)
+            (mfile !== c_file || mpos !== c_pos) && collect1(mfile, mpos)
             _collect_locs!(c, codeinfos, top_file, top_spanset, files, spansets)
         end
     elseif !is_leaf(st)
@@ -430,6 +481,7 @@ function _collect_locs!(st, codeinfos, top_file, top_spanset, files, spansets)
 end
 
 function add_ci_debuginfo!(st::SyntaxTree,
+                           surrounding::Union{SyntaxTree, Nothing},
                            top_file::Union{SourceCode, Symbol},
                            top_sbt::Union{String, Nothing},
                            top_spans::Vector{Tuple{Int32, Int32}},
@@ -438,21 +490,21 @@ function add_ci_debuginfo!(st::SyntaxTree,
                            edges::Core.SimpleVector)
     @jl_assert head(st) === :code_info && head(st[2]) === :block st
     locs = let a = sizehint!(Vector{Int32}(), 3*numchildren(st[2]))
-        local out_1 = Int32(0)
+        local out_1 = top_file isa Symbol ?
+            Int32(first_linenode(_di_sourceref(st, false, surrounding)).line) : Int32(0)
         for c in children(st[2])
             # Need (top_spans_i, edge_i, edge_spans[edge_i]_i)
             out_2, out_3 = Int32(0), Int32(0)
-            ufile = _di_sourcefile(c)
-            upos = _di_pos(c)
+            ufile = _di_sourcefile(c, false, surrounding)
+            upos = _di_pos(c, false, surrounding)
             foreign_linenode = false
             # false due to trim_provenance (`@eval`, generated-func desugaring)
             # @jl_assert typeof(top_file) === typeof(ufile) c st
-            if ufile isa SourceCode # precise provenance
+            if ufile === top_file && ufile isa SourceCode # precise provenance
                 out_1 = Int32(searchsortedfirst(top_spans, upos))
             elseif ufile === top_file
-                i = searchsortedfirst(top_spans, upos)
-                @jl_assert top_spans[i][2] == LINENODE_SPAN_END (c, "lno with span end?")
-                out_1 = top_spans[i][1]
+                @jl_assert upos[2] == LINENODE_SPAN_END (c, "lno with span end?")
+                out_1 = upos[1]
             end
             if ufile !== top_file
                 # this loc must be from Expr translation, so assume this is more
@@ -508,7 +560,7 @@ function add_debuginfo!(st::SyntaxTree)
     @jl_assert head(st) === :code_info st
     codeinfos, top_file, top_spanset, e_files, e_spansets = collect_locs(st)
     if !_has_byte_precise_debuginfo # lowered code isn't executable
-        for ci in codeinfos
+        for (ci, _, _) in codeinfos
             setmeta!(ci, :debuginfo, Core.NullDebugInfo)
         end
         return
@@ -522,10 +574,10 @@ function add_debuginfo!(st::SyntaxTree)
     end
     top_spans = sort!(collect(top_spanset))
     di1 = mk_edge_debuginfo(top_file, top_spans)
-    for ci in codeinfos
+    for (ci, surrounding, ci_file) in codeinfos
         add_ci_debuginfo!(
-            ci, top_file, di1.linetable, top_spans, e_files, e_spans,
-            Core.svec(e_debuginfos...))
+            ci, surrounding, ci_file, ci_file === top_file ? di1.linetable : nothing,
+            top_spans, e_files, e_spans, Core.svec(e_debuginfos...))
     end
 end
 
