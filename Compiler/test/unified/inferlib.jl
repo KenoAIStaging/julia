@@ -135,6 +135,11 @@ function Compiler.finishinfer!(me::InferenceState, interp::Watched, cycleid::Int
             readable!(s, m, last(s.typings[m]), me.src)
         end
     end
+    if s.fixpoint && !iszero(me.cache_mode & Compiler.CACHE_MODE_GLOBAL)
+        # The cache keeps the type of an exception and not which one it is, so whoever asks first hears more than all others. The second
+        # visit in `typeinf_local` asks the cache, and must not find something else because of that.
+        me.result.exc_result = me.exc_bestguess = Compiler.widenconst_split(me.exc_bestguess)
+    end
     return x
 end
 

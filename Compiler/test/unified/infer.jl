@@ -50,10 +50,7 @@ end
 @testset "dense random programs, unified=$unified" for unified in ENGINES
     s = Session(; unified, watch=isprogram, fixpoint=unified, limit=20_000)
     for seed in 1:60
-        faults = filter(check!(s, densedefs(seed); inputs=DENSE_INPUTS, signatures=DENSE_SIGNATURES)) do x
-            # A constant exception is wider when it comes from the cache, in both engines.
-            (unified || x.kind !== :row_nothrow) && !(startswith(String(x.kind), "fixpoint") && occursin("Const(ArgumentError(", x.message)) # master-items/44
-        end
+        faults = filter(x -> unified || x.kind !== :row_nothrow, check!(s, densedefs(seed); inputs=DENSE_INPUTS, signatures=DENSE_SIGNATURES)) # master-items/44
         isempty(faults) || (println("dense seed ", seed); foreach(println, faults))
         @test isempty(faults)
     end
@@ -198,6 +195,18 @@ end
             @test length(through_ircode(frame, interpreter(s)).stmts) < length(good.stmts)
         end
     end
+end
+
+# Each callee is new when its caller is inferred, and in the cache when the checker visits the caller once more. The cache keeps less of an exception.
+@testset "a callee throws a constant, unified=$unified" for unified in ENGINES
+    s = Session(; unified, watch=isprogram, fixpoint=true)
+    callee(name) = :(@noinline $name(n) = n === 3 ? throw(ArgumentError("c")) : n)
+    @test isempty(check!(s, Any[callee(:c1), define(:f1, :(c1(n)))]))
+    @test isempty(check!(s, Any[callee(:c2), define(:f1, :(try; c2(n); catch; end; 0))]))
+    @test isempty(check!(s, Any[callee(:c3), define(:f1, looks(:(try; c3(n); catch e; look(1, e); return e; end; 0)))]))
+    @test s.counts[:fixpoints] >= 3 && s.counts[:throws] >= 3
+    # what is said about the call itself stays exact, and is checked
+    @test any(ts -> any(t -> t.exct isa Core.Const, ts), values(s.typings))
 end
 
 # What the checker itself got wrong once.

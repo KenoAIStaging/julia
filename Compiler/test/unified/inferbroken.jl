@@ -32,6 +32,18 @@ const BROKEN = Dict{Symbol,Broken}(
             h = Compiler.gethandler(frame)
             return (h === nothing ? frame.exc_bestguess : h.exct) === Union{} ? old(args...) : nothing
         end]),
+    :exception_quiet => Broken(:both, "a handler is not visited again when the type of its exception grows",
+        [:update_exc_bestguess! => function (old, args...)
+            frame = frameof(args)
+            h = Compiler.gethandler(frame)
+            h === nothing && return old(args...)
+            entry = Compiler.handler_entry(frame, h)
+            waits = entry in frame.ip
+            old(args...)
+            reached = (frame.regions === nothing ? frame.bb_states : frame.regions.entry)[entry] !== nothing
+            reached && !waits && delete!(frame.ip, entry)
+            return nothing
+        end]),
     :result_first => Broken(:both, "only the first `return` counts",
         [:update_bestguess! => (old, args...) -> frameof(args).bestguess === Union{} && old(args...)]),
     :nothrow => Broken(:both, "no builtin throws", [:builtin_nothrow => (old, args...) -> true]),

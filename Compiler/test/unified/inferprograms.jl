@@ -786,6 +786,18 @@ case!(:scope_changes, "each round of the loop brings another scope to the same `
     end
     return r
 end)
+case!(:late_exception, "6: the type of an exception grows in the second round, and nothing else in the handler does", quote
+    x = 1; i = 0
+    while i < 3
+        i += 1
+        try
+            n === 3 && throw(x isa Int ? ErrorException("c") : ErrorException("d"))
+        catch e
+            look(1, e)
+        end
+        x = "s"
+    end
+end)
 case!(:late_stash, "6, 7: a value for the handler that is reached only in the second round", quote
     x = u; k = 0
     try
