@@ -53,6 +53,15 @@ function fromoptimized(@nospecialize(f), types)
     @test difference(new, verified(Compiler.import_ssa(src, frame.linfo)); code=true) === nothing
     return new
 end
+"""
+The only method of `f` in the C interpreter. What a test expects has to come from there: if Julia itself was built with this import,
+the compiled `f` has the same mistakes as `ir`.
+"""
+function interpreted(@nospecialize f)
+    m = only(methods(f))
+    return Base.Experimental.generate_opaque_closure(Tuple{anyargs(m.nargs - 1)...}, Union{}, Any, copy(lowered(m)), Int(m.nargs) - 1,
+        false; do_compile=false, isinferred=false)
+end
 nkind(ir::IR, k::Kind) = count(i -> kind(ir.body, i) === k, 1:nrows(ir.body))
 
 ##########################
@@ -424,10 +433,11 @@ const FUNCTIONS = Any[
 @testset "$f" for f in FUNCTIONS
     irs = [fromlowered(f), frominferred(f, (Int, Int)), frominferred(f, (Int, Int); unified=true), fromoptimized(f, (Int, Int))]
     compiled = map(compile, irs)
+    right = interpreted(f)
     for a in (1, 2, 5), b in (0, 2, 4)
-        n = length(throwing(() -> outcome(() -> f(a, b)), 0).events)
+        n = length(throwing(() -> outcome(() -> right(a, b)), 0).events)
         for throwat in 0:min(n, 12) + 1
-            expected = throwing(() -> outcome(() -> f(a, b)), throwat)
+            expected = throwing(() -> outcome(() -> right(a, b)), throwat)
             for ir in irs
                 @test difference(expected, throwing(() -> interpret(ir, Any[f, a, b]), throwat)) === nothing
             end
@@ -1158,7 +1168,7 @@ end
     src = only(code_typed(preserves, (Int, Int)))[1]
     irs = [fromlowered(preserves), frominferred(preserves, (Int, Int)), verified(Compiler.import_ssa(src, mi))]
     for ir in irs, (a, b) in ((1, 0), (2, 0), (1, 5), (2, 5))
-        expected = throwing(() -> outcome(() -> preserves(a, b)), 0)
+        expected = throwing(() -> outcome(() -> interpreted(preserves)(a, b)), 0)
         @test difference(expected, throwing(() -> interpret(ir, Any[preserves, a, b]), 0)) === nothing
         g = compile(ir)
         @test difference(expected, throwing(() -> outcome(() -> g(a, b)), 0)) === nothing
@@ -1167,10 +1177,8 @@ end
 
 macro begins(x) esc(Expr(:gc_preserve_begin, x)) end
 macro ends(x) esc(Expr(:gc_preserve_end, x)) end
-# Tokens meet in these. Julia with assertions cannot compile that, so they run in the C interpreter.
-# (`invokelatest` below keeps them out of the code that calls them.)
+# Tokens meet in these. Julia with assertions cannot compile that.
 module TokensMeet
-Base.Experimental.@compiler_options compile=min
 import ..t, ..@begins, ..@ends
 branches(a, c) = (if c; x = @begins a; else; x = @begins c; end; t(1); @ends x; 0)
 unassigned(a, c) = (if c; x = @begins a; end; t(1); @ends x; 0)
@@ -1282,7 +1290,7 @@ end
         for ir in (fromlowered(f), frominferred(f, (Vector{Int}, Bool)))
             @test nends(ir) == expected
             for c in (false, true), at in 0:2
-                out = throwing(() -> outcome(() -> Base.invokelatest(f, [1], c)), at)
+                out = throwing(() -> outcome(() -> interpreted(f)([1], c)), at)
                 @test difference(out, throwing(() -> interpret(ir, Any[f, [1], c]), at)) === nothing
                 g = compile(ir)
                 @test difference(out, throwing(() -> outcome(() -> g([1], c)), at)) === nothing
@@ -1620,17 +1628,18 @@ nphic(ir::IR) = count(x -> x isa PhiCNode, Compiler.export_ircode(ir).stmts.stmt
     end
 end
 
+@noinline fails(x) = Base.inferencebarrier(true)::Bool && throw(x)
 @testset "an exception that only a handler in the handler needs" begin
-    @noinline fails(x) = Base.inferencebarrier(true)::Bool && throw(x)
     for f in Any[
             () -> try; fails(1); catch e; try; fails(2); catch; return e; end; end,
             () -> try; fails(1); catch e; try; fails(2); catch; throw((e, 3)); end; end,
             () -> try; fails(1); catch e; try; fails(2); catch d; try; fails(3); catch; return (d, e); end; end; end,
             () -> (try; fails(1); return 0; catch e; try; fails(2); return 0; catch; end; return e; end)]
         ir = frominferred(f, ())
-        @test difference(outcome(f), interpret(ir, Any[f])) === nothing
+        expected = outcome(interpreted(f))
+        @test difference(expected, interpret(ir, Any[f])) === nothing
         g = compile(ir)
-        @test difference(outcome(f), outcome(g)) === nothing
+        @test difference(expected, outcome(g)) === nothing
     end
 end
 
