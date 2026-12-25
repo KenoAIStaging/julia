@@ -50,7 +50,7 @@ Stack information representing execution context, with the following fields:
 - `pc::Int`
 
   If `from_c`, this is a column number.  Otherwise, it is a 1-based statement
-  index within the frame's `linfo.debuginfo`, recovered from the DWARF column
+  index within the frame's `debuginfo`, recovered from the DWARF column
   emitted by codegen, or `0` when debuginfo is unavailable. Used internally by
   `StackTraces.lookup` to resolve the `MethodInstance` for inlined frames; also
   surfaced in low-level safe backtrace output (e.g. on segfault) but not in
@@ -160,21 +160,19 @@ Base.@constprop :none function lookup(pointer::Ptr{Cvoid})
     isempty(frames) && return [StackFrame(
         empty_sym, empty_sym, -1, nothing, true, false, pointer)]
 
-    # If we aren't given a PC and CodeInstance for the last (non-inlined) frame,
+    # If we aren't given a PC and DebugInfo for the last (non-inlined) frame,
     # we can't recover any more information than `frames`, so use those.
     # Otherwise, DebugInfo lets us recover `linfo` for inlined frames too, so
     # ignore `frames` and construct them by traversing the DebugInfo tree
     # instead.  This is a separate code path since attempting to enhance
     # existing `frames` would require matching them to our tree traversal.
     pc = frames[end][5]::Bool ? 0 : frames[end][7]::Int
-    di = let x = frames[end][4]
-        x isa Core.CodeInstance ? x.debuginfo : nothing
-    end
+    di = frames[end][8]
     if pc <= 0 || !(di isa Core.DebugInfo)
         out = Vector{StackFrame}(undef, length(frames))
         for i in 1:length(frames)
             f = frames[i]
-            @assert length(f) == 7 "corrupt return from jl_lookup_code_address"
+            @assert length(f) == 8 "corrupt return from jl_lookup_code_address"
             func = f[1]::Symbol
             file = f[2]::Symbol
             linenum = f[3]::Int

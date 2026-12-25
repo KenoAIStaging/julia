@@ -1029,6 +1029,14 @@ static int jl_unw_step(bt_cursor_t *cursor, int from_signal_handler, uintptr_t *
 }
 #endif
 
+// The debuginfo that the `pc` of `frame` is an index into, or NULL if there is none
+static jl_debuginfo_t *jl_frame_debuginfo(jl_frame_t *frame) JL_NOTSAFEPOINT
+{
+    if (frame->debuginfo || !frame->ci)
+        return frame->debuginfo;
+    return jl_atomic_load_relaxed(&frame->ci->debuginfo);
+}
+
 JL_DLLEXPORT jl_value_t *jl_lookup_code_address(void *ip, int skipC) JL_CANSAFEPOINT
 {
     jl_task_t *ct = jl_current_task;
@@ -1040,7 +1048,7 @@ JL_DLLEXPORT jl_value_t *jl_lookup_code_address(void *ip, int skipC) JL_CANSAFEP
     JL_GC_PUSH1(&rs);
     for (int i = 0; i < n; i++) {
         jl_frame_t frame = frames[i];
-        jl_value_t *r = (jl_value_t*)jl_alloc_svec(7);
+        jl_value_t *r = (jl_value_t*)jl_alloc_svec(8);
         jl_svecset(rs, i, r);
         if (frame.func_name)
             jl_svecset(r, 0, jl_symbol(frame.func_name));
@@ -1057,6 +1065,8 @@ JL_DLLEXPORT jl_value_t *jl_lookup_code_address(void *ip, int skipC) JL_CANSAFEP
         jl_svecset(r, 4, jl_box_bool(frame.fromC));
         jl_svecset(r, 5, jl_box_bool(frame.inlined));
         jl_svecset(r, 6, jl_box_long(frame.pc));
+        jl_debuginfo_t *debuginfo = jl_frame_debuginfo(&frame);
+        jl_svecset(r, 7, debuginfo != NULL ? (jl_value_t*)debuginfo : jl_nothing);
     }
     free(frames);
     JL_GC_POP();
@@ -1097,12 +1107,12 @@ void jl_fprint_native_codeloc(ios_t *s, uintptr_t ip) JL_NOTSAFEPOINT
     int i;
 
     // Like StackTraces.lookup: when DWARF gives a statement index for the outermost
-    // frame, rebuild the inlined frames from the CodeInstance debuginfo, since image
+    // frame, rebuild the inlined frames from the debuginfo of the code, since image
     // code may have no DWARF inline scopes.
     jl_debuginfo_t *di = NULL;
     jl_frame_t *outer = &frames[n - 1];
     if (outer->func_name && !outer->fromC && outer->pc > 0 && outer->ci)
-        di = jl_atomic_load_relaxed(&outer->ci->debuginfo);
+        di = jl_frame_debuginfo(outer);
     if (di && jl_is_debuginfo(di)) {
         jl_value_t *def = outer->ci->def;
         if (jl_is_abioverride(def))

@@ -2049,6 +2049,8 @@ typedef struct {
     // Carried in the DWARF column field by codegen (see `update_lineinfo` in codegen.cpp).
     int pc;
     jl_code_instance_t *ci;
+    // The debuginfo that `pc` is an index into, if it is not that of `ci`
+    jl_debuginfo_t *debuginfo;
     int fromC;
     int inlined;
 } jl_frame_t;
