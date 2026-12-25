@@ -14,14 +14,34 @@ include("newinterp.jl")
 # inlinee. Code from file `:none` in this user module is instrumented by the
 # `user` and `all` scopes, never by `@path`.
 coverage_instrumented = Base.JLOptions().code_coverage in (1, 2)
+"How many coverage effects are in the code of a call of `f` once `src` is inlined into it as the body of `f`?"
+function coverage_effects_inlined(@nospecialize(f), src::Core.CodeInfo)
+    mi = Base.method_instance(f, ())
+    interp = Compiler.NativeInterpreter()
+    ir = make_ircode(Any[Expr(:call, f), ReturnNode(SSAValue(1))]; slottypes=Any[Any])
+    if Compiler.unified_enabled()
+        opt_cache = IdDict{Core.MethodInstance,Core.CodeInstance}()
+        state = Compiler.PassState(Compiler.optimizer_lattice(interp), Compiler.InliningState(Any[], interp, opt_cache, true))
+        plan = Compiler.UnifiedIR.Plan(Compiler.import_ircode(ir), state)
+        call = only(findall(i -> Compiler.UnifiedIR.kind(plan.ir.body, i) === Compiler.UnifiedIR.K_CALL, 1:length(plan.ir.type)))
+        Compiler.inline_row!(plan, state, call, Compiler.inlinecallee(mi, src))
+        ir = verified_export(Compiler.applyplan(plan, state))
+    else
+        callee_ir, spec_info, di = Compiler.retrieve_ir_for_inlining(mi, src, true)
+        todo = Compiler.InliningTodo(mi, callee_ir, spec_info, di, Compiler.EFFECTS_TOTAL)
+        ir = Compiler.batch_inline!(ir, Pair{Int,Any}[1 => todo], false, interp)
+    end
+    Compiler.verify_ir(ir)
+    @test !any(iscall((ir, f)), ir.stmts.stmt)
+    return count(stmt -> isexpr(stmt, :code_coverage_effect), ir.stmts.stmt)
+end
 coverage_strip_callee() = nothing
-let mi = Base.method_instance(coverage_strip_callee, ()),
-    src = make_codeinfo(Any[Expr(:code_coverage_effect), ReturnNode(nothing)];
+let src = make_codeinfo(Any[Expr(:code_coverage_effect), ReturnNode(nothing)];
                         ssavaluetypes=Any[Nothing, Nothing],
                         slottypes=Any[typeof(coverage_strip_callee)], slotnames=[:self])
-    ir, _, _ = Compiler.retrieve_ir_for_inlining(mi, src, true)
+    src.nargs = 1
     @test Compiler.should_insert_coverage(@__MODULE__, src.debuginfo) == coverage_instrumented
-    @test any(stmt -> isexpr(stmt, :code_coverage_effect), ir.stmts.stmt) == coverage_instrumented
+    @test (coverage_effects_inlined(coverage_strip_callee, src) != 0) == coverage_instrumented
     @test isexpr(src.code[1], :code_coverage_effect)
 end
 
@@ -30,20 +50,14 @@ end
 # instruments the callee.
 coverage_entry_callee() = nothing
 if coverage_instrumented
-    let mi = Base.method_instance(coverage_entry_callee, ())
-        for has_marker in (false, true)
-            code = has_marker ? Any[Expr(:code_coverage_effect), ReturnNode(nothing)] :
-                                Any[ReturnNode(nothing)]
-            src = make_codeinfo(code; ssavaluetypes=Any[Nothing for _ in code],
-                                slottypes=Any[typeof(coverage_entry_callee)], slotnames=[:self])
-            callee_ir, spec_info, di = Compiler.retrieve_ir_for_inlining(mi, src, true)
-            @test any(stmt -> isexpr(stmt, :code_coverage_effect), callee_ir.stmts.stmt) == has_marker
-            ir = make_ircode(Any[ReturnNode(nothing)])
-            Compiler.ir_prepare_inlining!(Compiler.InsertBefore(ir, SSAValue(1)), ir, callee_ir,
-                                          spec_info, di, mi, (Int32(1), Int32(0), Int32(0)), Any[])
-            inserted = any(stmt -> isexpr(stmt, :code_coverage_effect), ir.new_nodes.stmts.stmt)
-            @test inserted == (!has_marker || Base.JLOptions().code_coverage_mode != 0)
-        end
+    for has_marker in (false, true)
+        code = has_marker ? Any[Expr(:code_coverage_effect), ReturnNode(nothing)] :
+                            Any[ReturnNode(nothing)]
+        src = make_codeinfo(code; ssavaluetypes=Any[Nothing for _ in code],
+                            slottypes=Any[typeof(coverage_entry_callee)], slotnames=[:self])
+        src.nargs = 1
+        inserted = !has_marker || Base.JLOptions().code_coverage_mode != 0
+        @test coverage_effects_inlined(coverage_entry_callee, src) == has_marker + inserted
     end
 end
 
@@ -1985,7 +1999,7 @@ for src in (
     @test count(iscall((src, Core.task_result_type)), src.code) == 1
 end
 
-# apply `ssa_inlining_pass` multiple times
+# apply the inliner multiple times
 func_mul_int(a::Int, b::Int) = Core.Intrinsics.mul_int(a, b)
 multi_inlining1(a::Int, b::Int) = @noinline func_mul_int(a, b)
 let i::Int, continue_::Bool
@@ -1996,8 +2010,7 @@ let i::Int, continue_::Bool
     @test i !== nothing
     # now delete the callsite flag, and see the second inlining pass can inline the call
     ir.stmts[i][:flag] &= ~Compiler.IR_FLAG_NOINLINE
-    inlining = Compiler.InliningState(interp)
-    ir = Compiler.ssa_inlining_pass!(ir, inlining, false)
+    ir = run_pass(:inlining, ir, interp)
     @test findfirst(isinvoke(:func_mul_int), ir.stmts.stmt) === nothing
     @test (i = findfirst(iscall((ir, Core.Intrinsics.mul_int)), ir.stmts.stmt)) !== nothing
     lins = Compiler.IRShow.buildLineInfoNode(ir.debuginfo, nothing, i)
@@ -2020,8 +2033,7 @@ let i::Int, continue_::Bool
     @test i !== nothing
     # now delete the callsite flag, and see the second inlining pass does not inline the call, since inference recorded it should not
     ir.stmts[i][:flag] &= ~Compiler.IR_FLAG_NOINLINE
-    inlining = Compiler.InliningState(interp)
-    ir = Compiler.ssa_inlining_pass!(ir, inlining, false)
+    ir = run_pass(:inlining, ir, interp)
     @test findfirst(isinvoke(:func_mul_int), ir.stmts.stmt) !== nothing
     @test findfirst(iscall((ir, Core.Intrinsics.mul_int)), ir.stmts.stmt) === nothing
 end
@@ -2033,8 +2045,7 @@ mutable struct MultiInliningObject; x::Int; end
 Base.@assume_effects :nothrow :notaskstate @noinline multi_inlining_finalizer(x) = (Base.donotdelete(x); nothing)
 multi_inlining4(o) = (Core.finalizer(multi_inlining_finalizer, o); o)
 let interp = Compiler.NativeInterpreter()
-    rerun(f, types) = Compiler.ssa_inlining_pass!(only(Base.code_ircode(f, types; optimize_until="CC: INLINING", interp))[1],
-        Compiler.InliningState(interp), false)
+    rerun(f, types) = run_pass(:inlining, only(Base.code_ircode(f, types; optimize_until="CC: INLINING", interp))[1], interp)
     @test count(isinvoke(:multi_inlining_throws), rerun(multi_inlining3, ()).stmts.stmt) == 1
     ir = rerun(multi_inlining4, (MultiInliningObject,))
     call = only(filter(iscall((ir, Core.finalizer)), ir.stmts.stmt))
@@ -2628,6 +2639,13 @@ let m = Module()
     assign_cost = Compiler.statement_cost(Expr(:(=), part, 0), -1, src, sptypes, params)
     @test store_cost == Compiler.T_FFUNC_COST[Compiler.find_tfunc(Core.setglobal_partition)]
     @test assign_cost == Compiler.T_FFUNC_COST[Compiler.find_tfunc(Core.setglobal!)]
+    # The same in the cost of a whole function, which starts to count at `MIN_INLINE_COST`
+    reads_and_writes = Core.eval(m, :(function (x)
+        $(Any[:(x += getglobal($m, :gcost, :acquire); setglobal!($m, :gcost, x, :release)) for _ in 1:8]...)
+        return x
+    end))
+    add_cost = Compiler.T_IFUNC_COST[Int(reinterpret(Int32, Core.Intrinsics.add_int)) + 1]
+    @test code_typed1(reads_and_writes, (Int,)).inlining_cost == 8 * (0 + add_cost + store_cost) > Compiler.MIN_INLINE_COST
 end
 
 # `typename` of a non-constant `DataType` is inlined rather than left as a dynamic call,
@@ -2693,6 +2711,9 @@ let ir = first(only(Base.code_ircode(llvmcall_add_one, (Int32,))))
     i = findfirst(iscall((ir, Core.Intrinsics.llvmcall)), ir.stmts.stmt)::Int
     cost = Compiler.statement_cost(ir.stmts.stmt[i], i, ir, ir.sptypes, Compiler.OptimizationParams())
     @test cost == Compiler.T_IFUNC_COST[Int(reinterpret(Int32, Core.Intrinsics.llvmcall)) + 1]
+    # in the cost of a whole function, which starts to count at `MIN_INLINE_COST`
+    llvmcall_add_two(x) = llvmcall_add_one(llvmcall_add_one(x))
+    @test code_typed1(llvmcall_add_two, (Int32,)).inlining_cost == Compiler.inline_cost_clamp(2cost) > Compiler.MIN_INLINE_COST
 end
 
 end # module inline_tests

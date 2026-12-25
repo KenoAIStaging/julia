@@ -58,7 +58,7 @@ let world = Base.tls_world_age()
 
     interp = Compiler.NativeInterpreter(world)
     argtypes = Any[Const(myplus), Const(10)]
-    parent = Compiler.IRInterpretationState(interp, new_ci, mi, argtypes, new_source)
+    parent = evaluation_frame(interp, new_ci, mi, argtypes, new_source)
     @test first(Compiler.concrete_eval_invoke(interp, new_ci, argtypes, parent)) === nothing
 end
 

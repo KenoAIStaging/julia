@@ -470,9 +470,12 @@ let code = Any[
     end
     @test 2 ∈ visited
     @test 3 ∈ visited
-    oc = Core.OpaqueClosure(ir)
-    @test oc(false, 1) == 1
-    @test_throws "potential throw" oc(true, 1)
+    # as it is, and after a pass that knows about such blocks
+    for ir in (ir, run_pass(:dead, Compiler.copy(ir)))
+        oc = Core.OpaqueClosure(ir)
+        @test oc(false, 1) == 1
+        @test_throws "potential throw" oc(true, 1)
+    end
 end
 
 let code = Any[
@@ -492,9 +495,12 @@ let code = Any[
     end
     @test 2 ∈ visited
     @test 3 ∈ visited
-    oc = Core.OpaqueClosure(ir)
-    @test oc(true, 1) == 1
-    @test_throws "potential throw" oc(false, 1)
+    # as it is, and after a pass that knows about such blocks
+    for ir in (ir, run_pass(:dead, Compiler.copy(ir)))
+        oc = Core.OpaqueClosure(ir)
+        @test oc(true, 1) == 1
+        @test_throws "potential throw" oc(false, 1)
+    end
 end
 
 let code = Any[
@@ -521,9 +527,12 @@ let code = Any[
     @test 3 ∈ visited
     @test 4 ∈ visited
     @test 5 ∈ visited
-    oc = Core.OpaqueClosure(ir)
-    @test oc(false, 1, 1) == 2
-    @test_throws "potential throw" oc(true, 1, 1)
+    # as it is, and after a pass that knows about such blocks
+    for ir in (ir, run_pass(:dead, Compiler.copy(ir)))
+        oc = Core.OpaqueClosure(ir)
+        @test oc(false, 1, 1) == 2
+        @test_throws "potential throw" oc(true, 1, 1)
+    end
 end
 
 # Test dynamic update of domtree with edge insertions and deletions in the

@@ -3322,21 +3322,17 @@ end
     # LimitedAccuracy from nested IR interpretation should be recorded on the
     # nearest enclosing inference frame.
     limited_parent62001(x) = x
-    function make_irsv62001(interp, mi, argtypes, world)
-        src = Compiler.retrieve_code_info(mi, world)
-        spec_info = Compiler.SpecInfo(src)
-        ir = Compiler.inflate_ir(src, mi)
-        return Compiler.IRInterpretationState(interp, spec_info, ir, mi,
-            Any[argtypes...], UInt(1), world)
-    end
     let interp = Compiler.NativeInterpreter(), world = Base.get_world_counter()
         match = only(Base._methods_by_ftype(Tuple{typeof(limited_parent62001),Int}, -1, world))
         mi = Compiler.specialize_method(match)
         parent = Compiler.InferenceState(Compiler.InferenceResult(mi, Compiler.typeinf_lattice(interp)),
             :global, interp)
-        child = make_irsv62001(interp, mi, (Core.Const(limited_parent62001), Int), world)
+        code = Compiler.typeinf_ext(interp, mi, Compiler.SOURCE_MODE_GET_SOURCE)
+        src = Compiler.ci_get_source(interp, code)::CodeInfo
+        make_irsv62001() = evaluation_frame(interp, code, mi, Any[Core.Const(limited_parent62001), Int], src)
+        child = make_irsv62001()
         Compiler.assign_parentchild!(child, parent)
-        grandchild = make_irsv62001(interp, mi, (Core.Const(limited_parent62001), Int), world)
+        grandchild = make_irsv62001()
         Compiler.assign_parentchild!(grandchild, child)
         causes = IdSet{Compiler.InferenceState}()
         push!(causes, parent)
@@ -5922,9 +5918,7 @@ let # Test the presence of PhiNodes in lowered IR by taking the above function,
     ci.slottypes = Any[ Any for i = 1:length(ci.slotflags) ]
     ci.ssavaluetypes = Any[Any for i = 1:ci.ssavaluetypes]
     sv = Compiler.OptimizationState(mi, Compiler.NativeInterpreter())
-    ir = Compiler.convert_to_ircode!(ci, sv)
-    ir = Compiler.slot2reg(ir, ci, sv)
-    ir = Compiler.compact!(ir)
+    ir = Compiler.run_passes_ipo_safe(ci, sv, "CC: COMPACT_1")
     Compiler.replace_code_newstyle!(ci, ir)
     ci.ssavaluetypes = length(ci.ssavaluetypes)
     @test any(x->isa(x, Core.PhiNode), ci.code)

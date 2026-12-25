@@ -735,8 +735,10 @@ let code = Any[
     ]
     slottypes = Any[Any, Any, Any]
     ir = make_ircode(code; ssavaluetypes, slottypes)
-    ir = @test_nowarn Compiler.sroa_pass!(ir)
-    @test Compiler.verify_ir(ir) === nothing
+    ir = @test_nowarn run_pass(:sroa, ir)
+    unwrap = Core.OpaqueClosure(ir)
+    @test unwrap(Array, nothing) === Base.unwrap_unionall(Array)
+    @test unwrap(1, nothing) === 1
 end
 
 # A lifted Core.ifelse with an eliminated branch (#50276)
@@ -779,8 +781,11 @@ let code = Any[
     ]
     slottypes = Any[Any, Any, Any]
     ir = make_ircode(code; ssavaluetypes, slottypes)
-    ir = @test_nowarn Compiler.sroa_pass!(ir)
-    @test Compiler.verify_ir(ir) === nothing
+    ir = @test_nowarn run_pass(:sroa, ir)
+    @test !any(iscall((ir, isa)), ir.stmts.stmt) # known for both values of the `PhiNode`
+    oc = Core.OpaqueClosure(ir)
+    @test oc(true, nothing) === false
+    @test_throws TypeError oc(false, nothing)
 end
 
 # Issue #31546 - missing widenconst in SROA
@@ -1578,7 +1583,7 @@ end
 let code = Any[
         # block 1  → 2, 3
         #=  %1: =# Expr(:(=), Core.SlotNumber(4), Core.Argument(2)),
-        #=  %2: =# Expr(:call, :(===), Core.SlotNumber(4), nothing),
+        #=  %2: =# Expr(:call, ===, Core.SlotNumber(4), nothing),
         #=  %3: =# GotoIfNot(Core.SSAValue(1), 5),
         # block 2
         #=  %4: =# ReturnNode(nothing),
@@ -1586,12 +1591,13 @@ let code = Any[
         #=  %5: =# Expr(:(=), Core.SlotNumber(4), false),
         #=  %6: =# GotoIfNot(Core.Argument(2), 8),
         # block 4  → 5
-        #=  %7: =# Expr(:(=), Core.SlotNumber(4), true),
+        #=  %7: =# Expr(:(=), Core.SlotNumber(4), Expr(:call, Core.Intrinsics.not_int, Core.Argument(3))),
         # block 5
         #=  %8: =# ReturnNode(nothing), # Must not insert a π-node here
     ]
     slottypes = Any[Any, Union{Bool, Nothing}, Bool, Union{Bool, Nothing}]
-    src = make_codeinfo(code; slottypes)
+    src = make_codeinfo(code; slottypes, slotnames=[:self, :a, :b, :x])
+    src.nargs = 3
 
     mi = ccall(:jl_new_method_instance_uninit, Ref{Core.MethodInstance}, ());
     mi.specTypes = Tuple{}
@@ -1605,11 +1611,10 @@ let code = Any[
     sv.bb_states[#=block_id=#4].vartable[#=slot_id=#4] = VarState(Bool, #=def=#7, #=maybe_undef=#false)
     sv.bb_states[#=block_id=#5].vartable[#=slot_id=#4] = VarState(Bool, #=def=#7, #=maybe_undef=#false)
 
-    ir = Compiler.convert_to_ircode!(src, sv)
-    ir = Compiler.slot2reg(ir, src, sv)
-    ir = Compiler.compact!(ir)
-
-    Compiler.verify_ir(ir)
+    ir = Compiler.run_passes_ipo_safe(src, sv, "CC: COMPACT_1")
+    @test Compiler.verify_ir(ir) === nothing
+    # no variable is left, and none is read before it is assigned
+    @test !any(@nospecialize(x) -> isa(x, Core.SlotNumber) || isexpr(x, :(=)) || isexpr(x, :throw_undef_if_not), ir.stmts.stmt)
 end
 
 # The result slot of a value-position `while` with a conditional `break` is
@@ -1625,9 +1630,7 @@ let m = only(methods(f_breakblock_undef))
     ci.slottypes = Any[Any for _ = 1:length(ci.slotflags)]
     ci.ssavaluetypes = Any[Any for _ = 1:(ci.ssavaluetypes::Int)]
     sv = Compiler.OptimizationState(mi, ci, Compiler.NativeInterpreter())
-    ir = Compiler.convert_to_ircode!(ci, sv)
-    ir = Compiler.slot2reg(ir, ci, sv)
-    ir = Compiler.compact!(ir)
+    ir = Compiler.run_passes_ipo_safe(ci, sv, "CC: COMPACT_1")
     Compiler.verify_ir(ir)
     Compiler.replace_code_newstyle!(ci, ir)
     ci.ssavaluetypes = length(ci.ssavaluetypes::Vector{Any})
@@ -1762,6 +1765,7 @@ let code = Any[
     @test (ir[SSAValue(length(ir.stmts))][:stmt]::ReturnNode).val !== nothing
 end
 
+# The type of a `Core.ifelse` can say more than those of its arguments
 let code = Any[
     Expr(:call, Base.inferencebarrier, Argument(1)), # ::Bool
     Expr(:call, Core.tuple, 1), # ::Tuple{Int}
@@ -1774,9 +1778,11 @@ let code = Any[
         argtypes = Any[Bool]
         ssavaluetypes = Any[Bool, Tuple{Int}, Tuple{Float64}, Tuple{Int}, Int, Any]
         ir = make_ircode(code; slottypes=argtypes, ssavaluetypes, verify=true)
-        Compiler.__set_check_ssa_counts(true)
-        ir = Compiler.sroa_pass!(ir)
-        Compiler.verify_ir(ir)
+        Compiler.__set_check_ssa_counts(true) # only those of `IncrementalCompact`
+        ir = run_pass(:sroa, ir)
+        @test !any(iscall((ir, getfield)), ir.stmts.stmt)
+        ret = (ir.stmts.stmt[end]::ReturnNode).val
+        @test argextype(ret, ir) === Core.Const(1)
     finally
         Compiler.__set_check_ssa_counts(false)
     end
@@ -1785,19 +1791,19 @@ end
 # Test SROA all_same on NewNode
 let code = Any[
     # Block 1
-    Expr(:call, tuple, Argument(1)),
-    GotoIfNot(Argument(4), 5),
-    # Block 2
     Expr(:call, tuple, Argument(2)),
-    GotoIfNot(Argument(4), 9),
+    GotoIfNot(Argument(5), 5),
+    # Block 2
+    Expr(:call, tuple, Argument(3)),
+    GotoIfNot(Argument(5), 9),
     # Block 3
     PhiNode(Int32[2, 4], Any[SSAValue(1), SSAValue(3)]),
     Expr(:call, getfield, SSAValue(5), 1),
-    Expr(:call, tuple, SSAValue(6), Argument(2)), # ::Tuple{Int, Int}
-    Expr(:call, tuple, SSAValue(7), Argument(3)), # ::Tuple{Tuple{Int, Int}, Int}
+    Expr(:call, tuple, SSAValue(6), Argument(3)), # ::Tuple{Int, Int}
+    Expr(:call, tuple, SSAValue(7), Argument(4)), # ::Tuple{Tuple{Int, Int}, Int}
     # Block 4
     PhiNode(Int32[4, 8], Any[nothing, SSAValue(8)]),
-    Expr(:call, Core.Intrinsics.not_int, Argument(4)),
+    Expr(:call, Core.Intrinsics.not_int, Argument(5)),
     GotoIfNot(SSAValue(10), 13),
     # Block 5
     ReturnNode(1),
@@ -1808,16 +1814,17 @@ let code = Any[
     ReturnNode(SSAValue(15))
 ]
 
-    argtypes = Any[Int, Int, Int, Bool]
+    argtypes = Any[Any, Int, Int, Int, Bool]
     ssavaluetypes = Any[Tuple{Int}, Any, Tuple{Int}, Any, Tuple{Int}, Int, Tuple{Int, Int}, Tuple{Tuple{Int, Int}, Int},
                         Union{Nothing, Tuple{Tuple{Int, Int}, Int}}, Bool, Any, Any,
                         Tuple{Tuple{Int, Int}, Int},
                         Tuple{Int, Int}, Int, Any]
     ir = make_ircode(code; slottypes=argtypes, ssavaluetypes, verify=true)
-    ir = Compiler.sroa_pass!(ir)
-    Compiler.verify_ir(ir)
-    ir = Compiler.compact!(ir)
-    Compiler.verify_ir(ir)
+    ir = run_pass(:sroa, ir)
+    @test !any(iscall((ir, getfield)), ir.stmts.stmt)
+    oc = Core.OpaqueClosure(ir)
+    @test oc(5, 6, 7, true) === 6
+    @test oc(5, 6, 7, false) === 1
 end
 
 # Test correctness of current_scope folding
@@ -1904,17 +1911,21 @@ let code = Any[
 end
 
 # Issue #52857 - Affinity of sroa definedness check
+struct ImmutableUndef; x; ImmutableUndef() = new(); end
 let code = Any[
-    Expr(:new, ImmutableRef{Any}),
-    GotoIfNot(Argument(1), 4),
+    Expr(:new, ImmutableUndef),
+    GotoIfNot(Argument(2), 4),
     Expr(:call, GlobalRef(Base, :getfield), SSAValue(1), 1), # Will throw
     ReturnNode(1)
 ]
-    ir = make_ircode(code; ssavaluetypes = Any[ImmutableRef{Any}, Any, Any, Any], slottypes=Any[Bool], verify=true)
-    ir = Compiler.sroa_pass!(ir)
-    @test Compiler.verify_ir(ir) === nothing
+    ir = make_ircode(code; ssavaluetypes = Any[ImmutableUndef, Any, Any, Any], slottypes=Any[Any, Bool], verify=true)
+    ir = run_pass(:sroa, ir)
     @test !any(iscall((ir, getfield)), ir.stmts.stmt)
-    @test length(ir.cfg.blocks[end].stmts) == 1
+    @test count(@nospecialize(x) -> isexpr(x, :throw_undef_if_not), ir.stmts.stmt) == 1
+    # The check stays on its side of the branch
+    oc = Core.OpaqueClosure(ir)
+    @test oc(false) === 1
+    @test_throws UndefRefError oc(true)
 end
 
 # https://github.com/JuliaLang/julia/issues/47065
@@ -1991,7 +2002,7 @@ let sval = ScopedValue(1)
     @test_throws ErrorException scope_renumber(true)
 end
 
-# Test that adce_pass! sets Refined on PhiNode values
+# Test that the removal of dead code finds the type of a PhiNode without the edges that are gone, and sets Refined on it
 let code = Any[
     # Basic Block 1
     GotoIfNot(false, 3)
@@ -2002,9 +2013,39 @@ let code = Any[
     ReturnNode(Core.SSAValue(3))
 ]
     ir = make_ircode(code; ssavaluetypes=Any[Any, Nothing, Union{Int64, Float64}, Any])
-    (ir, made_changes) = Compiler.adce_pass!(ir)
-    @test made_changes
-    @test (ir[Core.SSAValue(length(ir.stmts))][:flag] & Compiler.IR_FLAG_REFINED) != 0
+    ir = run_pass(:dead, ir)
+    ret = (ir.stmts.stmt[end]::ReturnNode).val
+    @test argextype(ret, ir) === Core.Const(1.0)
+    # On `UnifiedIR` the constant takes the place of the value, so there is no statement left to infer again.
+    Compiler.unified_enabled() || @test (ir[Core.SSAValue(length(ir.stmts))][:flag] & Compiler.IR_FLAG_REFINED) != 0
+end
+# The same for a PhiNode that stays, because a PiNode does not use one of its values
+let code = Any[
+    # Basic Block 1
+    GotoIfNot(Argument(2), 3),
+    # Basic Block 2
+    GotoNode(5),
+    # Basic Block 3
+    GotoIfNot(Argument(3), 5),
+    # Basic Block 4
+    nothing,
+    # Basic Block 5
+    PhiNode(Int32[2, 3, 4], Any[1, Argument(4), Argument(5)]),
+    GotoIfNot(Argument(2), 8),
+    # Basic Block 6
+    ReturnNode(0.0),
+    # Basic Block 7
+    PiNode(SSAValue(5), Float64),
+    ReturnNode(SSAValue(8))
+]
+    ir = make_ircode(code; slottypes=Any[Any, Bool, Bool, Float64, Float64],
+        ssavaluetypes=Any[Any, Any, Any, Nothing, Union{Int64, Float64}, Any, Any, Float64, Any])
+    ir = run_pass(:dead, ir)
+    phi = ir[SSAValue(only(findall(@nospecialize(x) -> isa(x, PhiNode), ir.stmts.stmt)))]
+    @test phi[:type] === Float64
+    @test (phi[:flag] & Compiler.IR_FLAG_REFINED) != 0
+    oc = Core.OpaqueClosure(ir)
+    @test (oc(false, true, 1.0, 2.0), oc(false, false, 1.0, 2.0), oc(true, true, 1.0, 2.0)) === (2.0, 1.0, 0.0)
 end
 
 # JuliaLang/julia#52991: statements that may not :terminate should not be deleted
@@ -2166,16 +2207,19 @@ let f = (x)->nothing, mi = Base.method_instance(f, (Base.RefValue{Nothing},)), c
    Expr(:call, Core.finalizer, f, SSAValue(1), true, mi)
    GotoIfNot(false, 6)
    # Basic Block 2
-   Expr(:call, Base.getfield, SSAValue(1), :x)
+   Expr(:call, Base.getfield, SSAValue(1), QuoteNode(:x))
    ReturnNode(SSAValue(4))
    # Basic Block 3
-   Expr(:call, Base.getfield, SSAValue(1), :x)
+   Expr(:call, Base.getfield, SSAValue(1), QuoteNode(:x))
    ReturnNode(SSAValue(6))
 ]
-   ir = make_ircode(code; ssavaluetypes=Any[Base.RefValue{Nothing}, Nothing, Any, Nothing, Any, Nothing, Any], verify=true)
-   inlining = Compiler.InliningState(Compiler.NativeInterpreter())
-   ir = Compiler.sroa_pass!(ir, inlining)
-   Compiler.verify_ir(ir)
+   ir = make_ircode(code; ssavaluetypes=Any[Base.RefValue{Nothing}, Nothing, Any, Nothing, Any, Nothing, Any],
+                    slottypes=Any[Any], verify=true)
+   ir = run_pass(:sroa, ir, Compiler.NativeInterpreter())
+   # Nobody can tell where the object dies, so the finalizer stays, and with it the object
+   @test count(iscall((ir, Core.finalizer)), ir.stmts.stmt) == 1
+   @test count(isnew, ir.stmts.stmt) == 1
+   @test Core.OpaqueClosure(ir)() === nothing
 end
 
 let code = Any[

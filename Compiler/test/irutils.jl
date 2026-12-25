@@ -103,3 +103,50 @@ let m = Meta.@lower 1 + 1
         return ir
     end
 end
+
+"""
+    run_pass(name::Symbol, ir::IRCode, interp=nothing) -> ir::IRCode
+
+One pass of the optimizer on code written by hand: `:inlining`, `:sroa`, or `:dead`, the removal of dead code. These are the
+passes on `UnifiedIR` if the build has them switched on, and those on `IRCode` otherwise. The result is verified.
+
+Both give code that does the same, but with other blocks and statement numbers. So a test should ask what the code does
+(`Core.OpaqueClosure(ir)`) and what is left in it (`iscall`, `isinvoke`, `isnew`), not where.
+"""
+function run_pass(name::Symbol, ir::IRCode, interp::Union{Nothing,Compiler.AbstractInterpreter}=nothing)
+    @assert name in (:inlining, :sroa, :dead)
+    unified = Compiler.unified_enabled()
+    inlining = interp === nothing ? nothing :
+        Compiler.InliningState(Any[], interp, IdDict{Core.MethodInstance,Core.CodeInstance}(), unified)
+    if unified
+        𝕃ₒ = interp === nothing ? Compiler.SimpleInferenceLattice.instance : Compiler.optimizer_lattice(interp)
+        state = Compiler.PassState(𝕃ₒ, inlining)
+        body = Compiler.import_ircode(ir)
+        body = name === :inlining ? Compiler.inline(body, state) : Compiler.simplify(body, state; dead = name === :dead)
+        ir = verified_export(body)
+    elseif name === :inlining
+        ir = Compiler.ssa_inlining_pass!(ir, inlining, false)
+    elseif name === :sroa
+        ir = Compiler.sroa_pass!(ir, inlining)
+    else
+        ir, _ = Compiler.adce_pass!(ir, inlining)
+    end
+    Compiler.verify_ir(ir)
+    isempty(ir.new_nodes) && return ir
+    ir = Compiler.compact!(ir) # `sroa_pass!` leaves what it adds to be put in
+    Compiler.verify_ir(ir)
+    return ir
+end
+function verified_export(body::Compiler.UnifiedIR.IR)
+    problems = Compiler.UnifiedIR.verify(body)
+    isempty(problems) || error("the body is not valid: $(first(problems))")
+    return Compiler.export_ircode(body)
+end
+
+"The optimized code `src` of `mi` as a frame of constant evaluation, with `code` for its result."
+function evaluation_frame(interp::Compiler.AbstractInterpreter, code::Core.CodeInstance, mi::Core.MethodInstance,
+                          argtypes::Vector{Any}, src::CodeInfo)
+    Compiler.unified_enabled() || return Compiler.IRInterpretationState(interp, code, mi, argtypes, src)
+    worlds = Compiler.WorldRange(code.min_world, code.max_world)
+    return Compiler.callstate(interp, Compiler.decodedbody(interp, code, mi, src), mi, worlds)
+end
