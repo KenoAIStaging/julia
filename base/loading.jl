@@ -2944,9 +2944,15 @@ function _include_dependency!(dep_list::Vector{Any}, track_dependencies::Bool,
         path = normpath(joinpath(dirname(prev), _path))
     end
     if !track_dependencies[]
-        if !path_may_be_dir && !isfile(path)
-            throw(SystemError("opening file $(repr(path))", Libc.ENOENT))
-        elseif path_may_be_dir && !Filesystem.isreadable(path)
+        if !path_may_be_dir
+            # Do not require a regular file: code can also come from a pipe or a device.
+            st = stat(path)
+            if !ispath(st)
+                throw(SystemError("opening file $(repr(path))", Libc.ENOENT))
+            elseif isdir(st)
+                throw(SystemError("opening file $(repr(path))", Libc.EISDIR))
+            end
+        elseif !Filesystem.isreadable(path)
             throw(SystemError("opening file or folder $(repr(path))", Libc.ENOENT))
         end
     else
