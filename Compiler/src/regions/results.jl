@@ -23,11 +23,12 @@ function region_frame(result::InferenceResult, cache_mode::UInt8, interp::Abstra
     # A thunk is inferred once, and with fewer calls: it is not worth a `Source`.
     def isa Method || return nothing
     try
-        source = getsource(mi, get_inference_world(interp))
+        source = getsource(mi, get_inference_world(interp), showsvariables(interp))
         source === nothing && return nothing
         # The rows for coverage are placed when code goes from inference to the optimizer, statement by statement.
         should_insert_coverage(def.module, source.src.debuginfo) && return nothing
         frame = InferenceState(result, source, cache_mode, interp)
+        showsvariables(interp) && ((frame.regions::RegionState).variables = source.variables)
         @atomic REGION_COUNTS.inferred += 1
         return frame
     catch e
@@ -156,7 +157,9 @@ row that brought it, a `refine` stands there if a later row uses it. Control end
 of type `Union{}` and where no edge got to; an `if` that cannot throw and has one live arm is that arm, one that always throws
 stays without its arms, so that its error is that of a condition; a handler that nothing reaches is gone.
 """
-function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
+inferred_ir(interp::AbstractInterpreter, frame::InferenceState) = rebuilt_ir(interp, frame)[1]
+"The same, and what became of each row of the `Source`, see `UnifiedIR.rebuild`."
+function rebuilt_ir(interp::AbstractInterpreter, frame::InferenceState)
     regions = frame.regions::RegionState
     ir = typedbody(frame)
     b = ir.body
@@ -209,8 +212,8 @@ function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
             i += 1
         end
     end
-    new, _ = UnifiedIR.rebuild(p)
-    return checked(new)
+    new, map = UnifiedIR.rebuild(p)
+    return checked(new), map
 end
 
 "Row `i` and what follows it in region `r` goes, and control ends there. Returns the last row of the region."
@@ -235,6 +238,7 @@ Only then `finish_regions!` is worth its time. `frame` has a result that is not 
 """
 function iscoderead(interp::AbstractInterpreter, frame::InferenceState)
     frame.cache_mode === CACHE_MODE_NULL && return true # it is not cached, so whoever made it reads it
+    showsvariables(interp) && return true
     may_optimize(interp) || return true # an analyzer reads it, also if the result is a constant
     return !(keepsregions(interp) || result_is_constabi(interp, frame.result)) # what a package does with inferred code is not known here
 end
@@ -242,7 +246,8 @@ end
 """
     finish_regions!(interp, frame::InferenceState)
 
-Puts the inferred body into `regions.inferred`, where the optimizer takes it, and back into the goto form in `frame`: `src`, `cfg`,
+If the frame is to show the variables, see `finish_variables!`. Otherwise it
+puts the inferred body into `regions.inferred`, where the optimizer takes it, and back into the goto form in `frame`: `src`, `cfg`,
 `ssavaluetypes`, `ssaflags`, `stmt_info`, `handler_info`, `ssavalue_uses` and `bb_states` then describe the same new code, whose only
 slots are the arguments. So every reader of `code_typed` without the optimizer, and every package that asks for inference on
 `UnifiedIR`, finds what the other engine leaves. `finishinfer!` calls this if `iscoderead`. Without it `src` keeps one
@@ -250,13 +255,22 @@ statement per row of the `Source`, which is no code.
 """
 function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
     regions = frame.regions::RegionState
-    ir = inferred_ir(interp, frame)
+    if regions.variables !== nothing
+        return finish_variables!(interp, frame)
+    end
+    ir, map = rebuilt_ir(interp, frame)
+    origin = zeros(Int32, nrows(ir.body))
+    for i in length(frame.ssavaluetypes):-1:1 # where two rows have become one, the first of them counts
+        v = isempty(map) ? UnifiedIR.rowval(i) : map[i]
+        isrow(v) && (origin[rowof(v)] = i)
+    end
     x = UnifiedIR.layout(ir, false)
     src = UnifiedIR.export_codeinfo(x, frame.src)
     code = src.code
     n = length(code)
     types = src.ssavaluetypes::Vector{Any}
     infos = Vector{CallInfo}(undef, n)
+    rows = Vector{NTuple{2,Int32}}(undef, n)
     for s in 1:n
         # Whoever reads such code takes type `Union{}` for a call that does not return. A jump, or a value that is never there, is none.
         stmt = code[s]
@@ -264,8 +278,10 @@ function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
         row = s <= length(x.row) ? Int(x.row[s]) : 0 # 0 if it is for no row; the layout has rows of its own, too
         info = 1 <= row <= length(ir.info) ? ir.info[row] : nothing
         infos[s] = info === nothing ? NoCallInfo() : info::CallInfo
+        rows[s] = 1 <= row <= length(origin) ? (origin[row], row % Int32) : (Int32(0), Int32(0))
     end
     regions.inferred = ir
+    regions.rows = rows
     frame.src = src
     frame.cfg = compute_basic_blocks(code)
     frame.ssavaluetypes = types

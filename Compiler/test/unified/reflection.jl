@@ -96,8 +96,8 @@ end
         @test Meta.isexpr(unopt.code[i], (:call, :invoke, :static_parameter, :throw_undef_if_not, :foreigncall, :new)) || unopt.code[i] isa GlobalRef
         @test unopt.code[i+1] === ReturnNode()
     end
-    # who asks for code that is not optimized gets it with all variables, whatever infers
-    read, readrt = only(code_typed(f, types(xs); optimize=false, interp=engine(true)))
+    # who asks for code that is not optimized gets it with all variables, and it is the same from both
+    read, readrt = onregions(() -> only(code_typed(f, types(xs); optimize=false, interp=engine(true))))
     @test read.slotnames == old.slotnames && read.slottypes == old.slottypes && read.ssavaluetypes == old.ssavaluetypes && readrt == rt
     @test sprint(show, read) == sprint(show, old)
     opt, optrt = only(code_typed(f, types(xs); interp=regions))

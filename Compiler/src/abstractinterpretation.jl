@@ -11,7 +11,7 @@ end
 # the final answer for the method (aside from optimization potential and exceptions).
 # To do that, we need to check both for slot assignment and SSA usage.
 call_result_unused(sv::InferenceState, currpc::Int) =
-    isexpr(sv.src.code[currpc], :call) && isempty(sv.ssavalue_uses[currpc])
+    isexpr(sv.src.code[currpc], :call) && isempty(sv.ssavalue_uses[currpc]) && !isassignedrow(regionstate(sv), currpc)
 call_result_unused(si::StmtInfo) = !si.used
 
 is_const_bool_or_bottom(@nospecialize(b)) = (isa(b, Const) && isa(b.val, Bool)) || b == Bottom

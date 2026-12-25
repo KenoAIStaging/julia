@@ -232,6 +232,31 @@ struct Walk
     phis::Vector{Int32}           # those that stay a join though only one edge leads to them
 end
 
+"Where control gets to the start of a node, which is statement `stmt`, variable `slot` is `state`, and somebody may read it."
+struct Entry
+    stmt::Int32
+    slot::Int32
+    state::State
+end
+"""
+    Trace(n::Int)
+
+What becomes of the `n` statements of the code and of its variables. An import writes that down if it is asked to, for whoever wants
+to see the code itself with what is found out about the rows. Nothing in an `IR` depends on it.
+
+- `first[s]:last[s]`: the rows that are made for statement `s`. If it needs none, `last[s]` is less and `first[s]` is the next row, which
+  stands in the same region. Both are 0 if control never gets there.
+- `value[s]`: the operand that is the value of the statement, `NOVALUE` if it has none.
+- `entries`: what the variables are where the nodes start.
+"""
+struct Trace
+    first::Vector{Int32}
+    last::Vector{Int32}
+    value::Vector{Operand}
+    entries::Vector{Entry}
+end
+Trace(n::Int) = Trace(zeros(Int32, n), zeros(Int32, n), fill!(Vector{Operand}(undef, n), NOVALUE), Entry[])
+
 """
 The code to import, and the state of the import. Most of it is work space, which `takeimport`
 keeps from one import to the next: half of all bodies have only a few statements.
@@ -256,6 +281,7 @@ mutable struct Import
     last::Int
     const walk::Walk
     nothingliteral::Operand # `NOVALUE` until it is needed
+    trace::Union{Nothing,Trace}
 end
 
 # An empty one of each type, so that the order of the fields does not matter
@@ -265,6 +291,7 @@ blank(::Type{T}) where {T<:Integer} = zero(T)
 blank(::Type{Operand}) = NOVALUE
 blank(::Type{Code}) = NOCODE
 blank(::Type{Any}) = nothing
+blank(::Type{Union{Nothing,Trace}}) = nothing
 
 # One `Import` that nobody uses, or `nothing`. An import that finds none makes its own.
 mutable struct SpareImport
@@ -279,6 +306,7 @@ function giveimport(c::Import)
         length(c.vars.loopassigns), length(c.nodes.phivalues))
     issmall = length(c.src.stmts) <= 2000 && n <= 10_000
     c.src = NOCODE
+    c.trace = nothing
     empty!(c.b.ir)
     issmall && setfield!(SPARE_IMPORT, :import_, c, :release)
     return nothing
@@ -296,28 +324,29 @@ The location of a row is `(i, 0, 0)` for statement `i` of `src`, and `debuginfo`
 import_ssa(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(sptypes)) = import_codeinfo(src, argtypes, sptypes, 0)
 
 """
-    import_slots(src::CodeInfo, argtypes, sptypes) -> IR
+    import_slots(src::CodeInfo, argtypes, sptypes, trace=nothing) -> IR
 
 Import code with variables, as it is after lowering or after inference. The variables become
 values. In code that is not inferred, types are `Any`, and every load of a global that is no constant
-of `Core` is a row: such code does not depend on the world.
+of `Core` is a row: such code does not depend on the world. A new `Trace` for the statements of `src` gets
+what becomes of them.
 """
-import_slots(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(sptypes)) =
-    import_codeinfo(src, argtypes, sptypes, length(src.slotnames))
+import_slots(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(sptypes), trace::Union{Nothing,Trace}=nothing) =
+    import_codeinfo(src, argtypes, sptypes, length(src.slotnames), trace)
 
-function import_codeinfo(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(sptypes), nslots::Int)
+function import_codeinfo(src::CodeInfo, argtypes::Vector{Any}, @nospecialize(sptypes), nslots::Int, trace::Union{Nothing,Trace}=nothing)
     types, slottypes = src.ssavaluetypes, src.slottypes
     types isa Vector{Any} || (types = NOTYPES)
     slottypes isa Vector{Any} && !isempty(types) || (slottypes = NOTYPES)
     ir = importcode(Code(src.code, types, src.ssaflags, NOTYPES, NOINTS, NOSTARTS, false, nslots, src.slotnames,
-        slottypes, sptypes, nothing, Base.tls_world_age(), NOMARKS), argtypes)
+        slottypes, sptypes, nothing, Base.tls_world_age(), NOMARKS), argtypes, trace)
     ir.valid_worlds = src.min_world:src.max_world
     ir.edges = src.edges
     ir.debuginfo = src.debuginfo
     return ir
 end
 
-function importcode(src::Code, argtypes::Vector{Any})
+function importcode(src::Code, argtypes::Vector{Any}, trace::Union{Nothing,Trace}=nothing)
     n, nslots = length(src.stmts), src.nslots
     n == 0 && throw(ImportError("no code"))
     length(src.flags) == n && (isempty(src.types) || length(src.types) == n) &&
@@ -328,6 +357,7 @@ function importcode(src::Code, argtypes::Vector{Any})
     c.nargs = length(argtypes)
     c.b = Builder(empty!(c.b.ir))
     c.meta = nothing
+    c.trace = trace
     c.nlive = 0
     c.searched = 0
     c.hastokens = false

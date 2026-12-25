@@ -197,6 +197,7 @@ include("regions/source.jl")
 include("regions/environment.jl")
 include("regions/engine.jl")
 include("regions/results.jl")
+include("regions/variables.jl")
 include("typeinfer.jl")
 include("optimize.jl")
 

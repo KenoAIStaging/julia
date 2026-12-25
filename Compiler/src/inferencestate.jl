@@ -568,7 +568,7 @@ is_inferred(result::InferenceResult) = result.result !== nothing
 
 was_reached(sv::InferenceState, pc::Int) = sv.ssavaluetypes[pc] !== NOT_FOUND
 "Is `sv.src` code? Else it has one statement per row of a `Source`, and so it stays if nobody reads it, see `iscoderead`."
-hascode(sv::InferenceState) = sv.regions === nothing || sv.regions.inferred !== nothing
+hascode(sv::InferenceState) = sv.regions === nothing || sv.regions.rows !== nothing
 
 struct ComputeTryCatch{T<:Handler} end
 

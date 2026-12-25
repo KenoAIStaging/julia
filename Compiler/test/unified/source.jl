@@ -179,9 +179,15 @@ end
     keep!(new)
     @test !kept(full[2]) && all(kept, full[3:end]) && kept(full[1]) && kept(new)
     @test all(i -> (Base.getindex_atomic(table, :monotonic, i) === nothing) == !(i in set+1:set+Compiler.SOURCE_WAYS), eachindex(table))
+    @test Compiler.keptsource(table, new, new.source, #=variables=#true) === nothing # it has none
     replaced = Compiler.CachedSource(new, "another code", s)
     Compiler.keepsource!(table, replaced)
     @test Compiler.keptsource(table, new, "a third code") === nothing
+    # who asks for variables gets a new one, and from then on it is there for all
+    mi, world = instance(Many.f, Val{7}, Int), Base.get_world_counter()
+    @test Compiler.getsource(mi, world).variables === nothing
+    x = Compiler.getsource(mi, world, #=variables=#true)
+    @test x.variables !== nothing && Compiler.getsource(mi, world) === x === Compiler.getsource(mi, world, true)
 end
 
 @testset "while an image is written" begin

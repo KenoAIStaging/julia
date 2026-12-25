@@ -188,6 +188,16 @@ const FUNCTIONS = Any[
         s + v[b]
     end,
 ]
+"The code of `f` with its variables, inferred on regions: today's passes on `IRCode` have to make the same of it as of what they get else."
+function withvariables(@nospecialize(f), types)
+    interp = Compiler.NativeInterpreter(Base.get_world_counter(); inf_params=Compiler.InferenceParams(; unified=true),
+        opt_params=Compiler.OptimizationParams(; unified=false))
+    frame = Compiler.typeinf_frame(interp, specialization(f, types), false, #=variables=#true)
+    @test frame.regions !== nothing && length(frame.src.slotnames) == length(Base.uncompressed_ir(frame.linfo.def).slotnames)
+    opt = Compiler.OptimizationState(frame, interp)
+    opt.inferred = nothing # or the passes start from that body
+    return Compiler.run_passes_ipo_safe(opt.src, opt)::Compiler.IRCode
+end
 const ARGS = [(a, b) for a in -1:4 for b in -1:4]
 
 refused() = @atomic Compiler.UNIFIED_REFUSED.n
@@ -201,7 +211,9 @@ refused() = @atomic Compiler.UNIFIED_REFUSED.n
     Compiler.verify_ir(optimized(unified(true), f, types))
     @test effects(unified(false), f, types) == effects(unified(true), f, types)
     @test refused() == before # or both would be the same code
-    fold, fnew = map((old, new)) do ir
+    read = withvariables(f, types)
+    Compiler.verify_ir(read)
+    fold, fnew, fread = map((old, new, read)) do ir
         ir.argtypes[1] = Tuple{} # the captures; none of the functions has any
         Core.OpaqueClosure(ir; isva=which(f, types).isva)
     end
@@ -209,6 +221,7 @@ refused() = @atomic Compiler.UNIFIED_REFUSED.n
         expected = outcome(f, args...)
         @test isequal(outcome(fold, args...), expected)
         @test isequal(outcome(fnew, args...), expected)
+        @test isequal(outcome(fread, args...), expected)
     end
 end
 

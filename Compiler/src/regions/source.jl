@@ -10,16 +10,17 @@ using .UnifiedIR: Body, Feed, K_ANYLOOP, K_BLOCK, K_CONTINUE, K_EXIT, K_EXPR, K_
 @noinline notwritten(what::String) = throw(ErrorException(what))
 
 """
-    Source(src::CodeInfo)::Source
+    Source(src::CodeInfo, variables::Bool=false)::Source
 
-Import lowered code. `src` is not changed, but the `Source` shares its constants and settings. Throws an `ImportError` for code
-that the engine does not take: see `isaccepted`.
+Import lowered code. `src` is not changed, but the `Source` shares its constants and settings, and with `variables` it keeps `src` itself.
+Throws an `ImportError` for code that the engine does not take: see `isaccepted`.
 """
-function Source(src::CodeInfo)
+function Source(src::CodeInfo, variables::Bool=false)
     nargs = Int(src.nargs)
     argtypes = Vector{Any}(undef, nargs)
     fill!(argtypes, Any)
-    ir = UnifiedIR.import_slots(src, argtypes, nothing)
+    trace = variables ? UnifiedIR.Trace(length(src.code)) : nothing
+    ir = UnifiedIR.import_slots(src, argtypes, nothing, trace)
     isaccepted(ir) || throw(UnifiedIR.ImportError("a row that inference on `UnifiedIR` does not take"))
     b = ir.body
     statementflags!(ir, src)
@@ -28,7 +29,8 @@ function Source(src::CodeInfo)
     stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg, trys, handler_at)
     uses = rowuses(b)
     needed = lastneeds(b, uses, nargs)
-    return Source(ir, rowcode(ir, src, nargs), cfg, uses, needed, longerneeds(uses, needed), trys, handler_at, stashes)
+    return Source(ir, rowcode(ir, src, nargs), cfg, uses, needed, longerneeds(uses, needed), trys, handler_at, stashes,
+        trace === nothing ? nothing : Variables(src, trace))
 end
 
 """
@@ -628,12 +630,13 @@ end
 "The place before the set of `def`"
 sourceset(table::AtomicMemory{Any}, def::Method) = Int(objectid(def) & UInt(length(table) ÷ SOURCE_WAYS - 1)) * SOURCE_WAYS
 
-"The `Source` that `table` has for `def`, made of `code`, or `nothing`"
-function keptsource(table::AtomicMemory{Any}, def::Method, @nospecialize(code))
+"The `Source` that `table` has for `def`, made of `code` and, if they are asked for, with `variables`, or `nothing`"
+function keptsource(table::AtomicMemory{Any}, def::Method, @nospecialize(code), variables::Bool=false)
     set = sourceset(table, def)
     for k in 1:SOURCE_WAYS
         cached = Base.getindex_atomic(table, :acquire, set + k)
-        if isa(cached, CachedSource) && cached.method === def && cached.code === code
+        if isa(cached, CachedSource) && cached.method === def && cached.code === code &&
+                !(variables && cached.source.variables === nothing)
             k == 1 || keepsource!(table, cached, k)
             return cached.source
         end
@@ -655,25 +658,26 @@ end
 forgetsources!() = (@atomic :release SOURCE_CACHE.table = nothing; nothing)
 
 """
-    getsource(mi::MethodInstance, world::UInt)::Union{Source,Nothing}
+    getsource(mi::MethodInstance, world::UInt, variables::Bool=false)::Union{Source,Nothing}
 
-The `Source` for `mi`, or `nothing` if there is no code. Only that of a method without generator is kept: what a generator
-makes depends on `mi` and on the world. The code comes from `retrieve_code_info`, which also scans it for bindings, once per method.
+The `Source` for `mi`, or `nothing` if there is no code. With `variables` it has those; without, it can have them, too. Only that of
+a method without generator is kept: what a generator makes depends on `mi` and on the world. The code comes from
+`retrieve_code_info`, which also scans it for bindings, once per method.
 """
-function getsource(mi::MethodInstance, world::UInt)
+function getsource(mi::MethodInstance, world::UInt, variables::Bool=false)
     def = mi.def
     table = isa(def, Method) && !hasgenerator(def) && isdefined(def, :source) ? sourcetable() : nothing
     if table === nothing
         src = retrieve_code_info(mi, world)
-        return src === nothing ? nothing : Source(src)
+        return src === nothing ? nothing : Source(src, variables)
     end
     def = def::Method
     code = def.source # before the import: if somebody replaces it meanwhile, the entry is not valid
-    source = keptsource(table, def, code)
+    source = keptsource(table, def, code, variables)
     source === nothing || return source
     src = retrieve_code_info(mi, world)
     src === nothing && return nothing
-    source = Source(src)
+    source = Source(src, variables)
     keepsource!(table, CachedSource(def, code, source))
     return source
 end

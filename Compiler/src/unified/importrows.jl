@@ -859,11 +859,13 @@ end
 "The statements of node `v` and all that follows from its terminator."
 function visitnode!(c::Import, v::Int)
     setnode!(c, v)
+    c.trace === nothing || traceentry!(c, c.trace, v)
     lo, hi = c.first, c.last
     k = c.nodes.ending[v]
     if k === END_BRANCH || k === END_ENTER
         statements!(c, lo, hi - 1)
         iscovered(c, hi) && coverage!(c, hi)
+        c.trace === nothing || k === END_BRANCH || lo == hi || traceenter!(c, c.trace, v)
         return nest!(c, v)
     elseif k === END_JUMP
         statements!(c, lo, hi)
@@ -873,6 +875,30 @@ function visitnode!(c::Import, v::Int)
     end
     return nothing
 end
+"The variables where node `v` starts, for `trace`."
+function traceentry!(c::Import, trace::Trace, v::Int)
+    for i in 1:c.src.nslots
+        islive(c, v, i) && push!(trace.entries, Entry(c.first % Int32, i % Int32, state(c, i)))
+    end
+    return nothing
+end
+"The same where node `v` enters a `try`: in the lowered code a block starts there. Its body or the handler may read a variable that `v` assigns."
+function traceenter!(c::Import, trace::Trace, v::Int)
+    body, handler = Int(c.g.succ1[v]), Int(c.g.succ2[v])
+    for i in 1:c.src.nslots
+        islive(c, body, i) || handler != 0 && islive(c, handler, i) || continue
+        push!(trace.entries, Entry(c.last % Int32, i % Int32, state(c, i)))
+    end
+    return nothing
+end
+"The rows from `first` to the last one are those of statement `s`, for `trace`."
+function tracestatement!(c::Import, trace::Trace, s::Int, first::Int)
+    trace.first[s] = first
+    trace.last[s] = nrows(c.b.ir.body)
+    trace.value[s] = c.walk.value[c.src.nslots+s]
+    return nothing
+end
+
 "Header `v` at the start of its region."
 function enterheader!(c::Import, v::Int)
     bindphis!(c, v, K_PARAM)
@@ -1049,8 +1075,10 @@ end
 function openbranch!(c::Import, u::Int, v::Int)
     g = c.g
     s = laststmt(c, u)
+    from = nrows(c.b.ir.body) + 1
     cond = operand!(c, s, (c.src.stmts[s]::GotoIfNot).cond)
     X, rs = operation!(c.b, K_IF, 2, 0, c.src.flags[s], stmtloc(c, s))
+    c.trace === nothing || tracestatement!(c, c.trace, s, from)
     operand!(c.b, cond)
     if v != 0
         follow!(c, X, v)
@@ -1111,6 +1139,7 @@ function opentry!(c::Import, E::Int, v::Int)
     s = laststmt(c, E)
     x = c.src.stmts[s]::EnterNode
     h = Int(c.g.succ2[E])
+    from = nrows(c.b.ir.body) + 1
     scope = isdefined(x, :scope) ? operand!(c, s, x.scope) : UNDEF
     start = noperands(c)
     push!(c.b.ir.body.operands, scope)
@@ -1125,6 +1154,7 @@ function opentry!(c::Import, E::Int, v::Int)
         n += 1
     end
     X, rs = operation!(c.b, K_TRY, h == 0 ? 1 : 2, 0, c.src.flags[s], stmtloc(c, s), lastoperands(c, start))
+    c.trace === nothing || tracestatement!(c, c.trace, s, from)
     c.handlers.row[E] = X
     follow!(c, X, v)
     h == 0 || next!(c, DO_HANDLER, E; region=rs[2])
@@ -1163,6 +1193,7 @@ function statements!(c::Import, lo::Int, hi::Int)
     for s in lo:hi
         x = code[s]
         iscovered(c, s) && coverage!(c, s)
+        from = c.trace === nothing ? 0 : nrows(c.b.ir.body) + 1
         if isa(x, Expr)
             y = x.head === :(=) ? assignment!(c, s, x) : expression!(c, s, x, facts(c, s))
             setvalue!(c, s, y === NOVALUE ? nothingvalue!(c) : y)
@@ -1177,6 +1208,7 @@ function statements!(c::Import, lo::Int, hi::Int)
         elseif !(isa(x, GotoNode) || isa(x, PhiNode))
             otherstatement!(c, s, x)
         end
+        c.trace === nothing || tracestatement!(c, c.trace, s, from)
     end
     return nothing
 end

@@ -104,6 +104,17 @@ struct StashStates
 end
 
 """
+    Variables
+
+The lowered code that a `Source` was made of, with all its variables, and which rows stand for its statements: what
+`finish_variables!` needs to show what was inferred in that code.
+"""
+struct Variables
+    src::CodeInfo
+    trace::UnifiedIR.Trace
+end
+
+"""
     Source
 
 The code of a method for inference: nothing in it depends on the world or on the types of a call. Several frames read it
@@ -119,6 +130,7 @@ struct Source
     trys::Vector{Int}      # the `try`s with their number in `HandlerInfo.handlers`
     handler_at::Vector{Tuple{Int,Int}} # for each row, as in `HandlerInfo`
     stashes::StashStates
+    variables::Union{Nothing,Variables} # only for interpreters with `showsvariables`, and for readers
 end
 
 """
@@ -155,7 +167,9 @@ What a frame has instead of `bb_states` if its code is a `Source`. `entry[s]` is
 brings it the value of row `same[i]`, which stands before the operation; -1 if there are different values, 0 if that is not
 known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says.
 A frame that waits for a call has in `env` and `saw_latestworld` what is known at `currpc`; the future is in the `CurrentState`
-that `typeinf_local` returns, as ever.
+that `typeinf_local` returns, as ever. When the frame has ended and its `src` is code again, `rows` has for each statement of that
+the row that it stands for and that in `inferred`, 0 for none. `variables` are those of `source` if `src`
+is to be the lowered code then. A `Source` can also have them because somebody else has asked.
 """
 mutable struct RegionState
     const source::Source
@@ -166,7 +180,9 @@ mutable struct RegionState
     env::Environment
     saw_latestworld::Bool
     after::Vector{Union{Fact,Nothing}} # for each row, what is known behind it if it has brought a fact; empty if no row has
-    inferred::Union{Nothing,UnifiedIR.IR} # the body that `src` of the frame was made of, if `finish_regions!` has made it
+    inferred::Union{Nothing,UnifiedIR.IR} # the body for the optimizer, if it was made when the frame ended
+    rows::Union{Nothing,Vector{NTuple{2,Int32}}}
+    variables::Union{Nothing,Variables}
 end
 function RegionState(source::Source, types::Vector{Any})
     same = zeros(Int32, length(types))
@@ -174,5 +190,18 @@ function RegionState(source::Source, types::Vector{Any})
     env = Environment(nothing, RowTables(types, same, zeros(Bool, n), zeros(Int32, n)))
     entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
     entry[1] = env
-    return RegionState(source, entry, Readers(n), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing)
+    return RegionState(source, entry, Readers(n), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing, nothing, nothing)
+end
+
+"""
+    isassignedrow(regions::Union{Nothing,RegionState}, row::Int)::Bool
+
+Does the frame show variables, and does one get the value of this row? Then its type matters, even if nobody reads the variable.
+"""
+function isassignedrow(regions::Union{Nothing,RegionState}, row::Int)
+    regions === nothing && return false
+    variables = regions.variables
+    variables === nothing && return false
+    s = Int(UnifiedIR.location(regions.source.ir.body, row)[1])
+    return isexpr(variables.src.code[s], :(=)) && variables.trace.value[s] === UnifiedIR.rowval(row)
 end
