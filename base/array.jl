@@ -690,6 +690,7 @@ function _collect(::Type{T}, itr, isz::SizeUnknown) where T
     end
     return a
 end
+_collect(::Type{T}, itr, isz::IsInfinite) where {T} = _similar_shape(itr, isz) # throws
 
 # make a collection similar to `c` and appropriate for collecting `itr`
 _similar_for(c, ::Type{T}, itr, isz, shp) where {T} = similar(c, T)
@@ -697,6 +698,7 @@ _similar_for(c, ::Type{T}, itr, isz, shp) where {T} = similar(c, T)
 _similar_shape(itr, ::SizeUnknown) = nothing
 _similar_shape(itr, ::HasLength) = length(itr)::Integer
 _similar_shape(itr, ::HasShape) = axes(itr)
+_similar_shape(itr, ::IsInfinite) = throw(ArgumentError("cannot collect an infinite iterator"))
 
 _similar_for(c::AbstractArray, ::Type{T}, itr, ::SizeUnknown, ::Nothing) where {T} =
     similar(c, T, 0)
@@ -782,6 +784,8 @@ function _collect(cont, itr, ::HasEltype, isz::SizeUnknown)
     end
     return a
 end
+
+_collect(cont, itr, ::IteratorEltype, isz::IsInfinite) = _similar_shape(itr, isz) # throws
 
 function _collect_indices(::Tuple{}, A)
     dest = Array{eltype(A),0}(undef)
