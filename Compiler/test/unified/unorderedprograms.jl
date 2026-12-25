@@ -324,6 +324,19 @@ example("which type a value has that comes through a join", token("""
     }
     out %o
     %v = call isa(%o, Nothing)"""), tick => 3, isa => 1)
+example("which field of an object is written", HEADER * """
+    %y = call yes(:y, 1)::Core.Const(true)
+    %f = call Core.ifelse(%y, 1, 2)
+    %o = new Plain(%n, nothing)
+    block {
+      call setfield!(%o, %f, 7)::Int
+      %x = call getfield(%o, :a)
+      exit (%x)
+    }
+    out %v
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, yes => 1, setfield! => 1, getfield => 1)
 example("which type an object has that a `foreigncall` keeps", HEADER * """
     %a = call tick(:a, %n)
     %T = call part_token(:T, %k)::Core.Const(Part)
@@ -340,6 +353,27 @@ example("an object that may fail and that a `foreigncall` keeps", HEADER * """
     call tick(:b, %r)
     return %n
   }""", tick => 2, :new => 1)
+example("a `try` around unordered rows is a step, also if nothing throws", HEADER * """
+    %t = call tick(:a, %n)
+    try (undef) unordered {
+      call setfield!(%m, :a, %n)
+      call setfield!(%m, :b, %t)
+      exit
+    } catch unordered {
+      param %e
+      exit
+    }
+    return %n
+  }""", :try => 1, tick => 1, setfield! => 2)
+example("a step waits for a check that holds", HEADER * """
+    %y = call yes(:y, %k)::Core.Const(true)
+    block {
+      throw_undef_if_not %y :x
+      call tick(:a, %n)
+      exit
+    }
+    return %n
+  }""", yes => 1, tick => 1)
 example("which type `isa` asks for", token("""
     %T = call typeof_token(:y, %k)::Core.Const(Int)
     if %c unordered {
@@ -690,6 +724,67 @@ example("written and read in an arm, stored the other way round", HEADER * """
     out %v
     return %v
   }""")
+example("written in a step, and in an unordered region of it, the other way round", HEADER * """
+    block {
+      %o = new Plain(%n, nothing)
+      call setfield!(%o, :a, %k)
+      block unordered {
+        %w = call setfield!(%o, :a, %v)
+        %v = call mix(%r, 1)
+        %r = call getfield(%o, :a)
+        exit (%w)
+      }
+      out %x
+      exit (%x)
+    }
+    out %z
+    return %z
+  }""", :new => 1, setfield! => 2, getfield => 1)
+example("an object in a loop, and a jump over two levels", HEADER * """
+    %t = call tick(:t, %n)
+    block ^B {
+      %o = new Plain(%n, nothing)
+      loop ^L (0) {
+        param %i::Int
+        %b = call getfield(%o, :b)
+        call tick(:in, %b, %i)
+        call setfield!(%o, :b, %t)
+        call setfield!(%o, :a, %i)
+        if %c {
+          %a = call getfield(%o, :a)
+          exit ^B (%a)
+        } else {
+          exit
+        }
+        call tick(:more, %i)
+        %j = call Core.Intrinsics.add_int(%i, 1)
+        %q = call Core.Intrinsics.slt_int(%i, 2)
+        if %q {
+          continue ^L (%j)
+        } else {
+          exit ^L
+        }
+        unreachable
+      }
+      %r = call getfield(%o, :a)
+      exit ^B (%r)
+    }
+    out %v
+    call tick(:z, %v)
+    return %v
+  }""", tick => 4, :new => 0, setfield! => 0, getfield => 0, :loop => 1)
+example("a write that may throw", HEADER * """
+    %a = call Core.ifelse(%c, %n, :no)::Union{Int,Symbol}
+    block {
+      %o = new Plain(%n, nothing)
+      call setfield!(%o, :a, %a)::Int
+      %r = call getfield(%o, :a)
+      exit (%r)
+    }
+    out %v
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, setfield! => 1)
 example("two arms of a guard in one step", HEADER * """
     block {
       %o = new Plain(%n, nothing)
@@ -869,6 +964,28 @@ example("a `try` is one step, and its handler waits", HEADER * """
     call tick(:z, %v)
     return %n
   }""", tick => 4, :try => 1)
+example("the scope of a `try` and of its handler", HEADER * """
+    %a = call tick(:a, %n)
+    try (%a) {
+      if %c unordered {
+        %s = call Core.current_scope()
+        %i = call ===(%s, nothing)
+        call tick(:b, %i)
+        exit
+      } else unordered {
+        exit
+      }
+      call risky(:r, %k)
+      exit
+    } catch {
+      param %e
+      %u = call Core.current_scope()
+      %j = call ===(%u, nothing)
+      call tick(:h, %j)
+      exit
+    }
+    return %n
+  }""", tick => 3, Core.current_scope => 1)
 example("a `try` with an unordered region", HEADER * """
     %t = call tick(:t, %n)
     try (undef) unordered {
@@ -923,6 +1040,23 @@ example("one that runs its unordered region twice", HEADER * """
     %r = call mix(%v, %w)
     return %r
   }""", emit => 1, setfield! => 1, twice => 1)
+example("one that runs its region twice, in which an object changes", HEADER * """
+    block {
+      %o = new Plain(%n, nothing)
+      ext twice(%k) {
+        param %x::Int
+        %a = call getfield(%o, :a)
+        %b = call emit(:b, %a)
+        call setfield!(%o, :a, %b)
+        return %x
+      }
+      out %v::Int
+      %w = call getfield(%o, :a)
+      exit (%w)
+    }
+    out %r
+    return %r
+  }""", emit => 1, setfield! => 1, getfield => 2, :new => 1)
 example("a loop with an unordered region in it", HEADER * """
     %t = call tick(:t, %n)
     loop ^L (0, 0) {
@@ -1247,6 +1381,15 @@ example("a block with a clock stays around rows that have none", HEADER * """
     }
     return %n
   }""", :block => 1, emit => 1; columns=CLOCK)
+example("so does the arm of an `if` with a clock when it is known which one runs", HEADER * """
+    if true [clock=on(%c, true)] unordered {
+      call emit(:a, %n)
+      exit
+    } else unordered {
+      exit
+    }
+    return %n
+  }""", :if => 0, :block => 1, emit => 1; columns=CLOCK)
 example("a clock on a clock, and state that runs on it", HEADER * """
     %x = ext delay(%y, 0) [clock=on(%b, true, on(%c, true))]
     %y = call mix(%x, %z) [clock=on(%b, true, on(%c, true))]
@@ -1305,6 +1448,74 @@ for side in (1, 2)
         return %n
       }""", tick => 1, :new => side - 1; columns=SIDE)
 end
+
+for side in (1, 2)
+    example("a column $(side == 1 ? "allows" : "forbids") to name what an object that is kept was made of", HEADER * """
+        %a = call tick(:a, %n) [side=$side]
+        %o = new Plain(3, %a) [side=1]
+        foreigncall SAFEPOINT (%o)::Nothing [side=1]
+        return %n
+      }""", tick => 1, :new => side - 1; columns=SIDE)
+    # as for a tuple: the value is in the new `out` then
+    example("a column $(side == 1 ? "allows" : "forbids") a value that is written in one arm", HEADER * """
+        %x = call mix(%n, %k) [side=$side]
+        block [side=1] {
+          %o = new Plain(3, nothing) [side=1]
+          if %c [side=1] {
+            call setfield!(%o, :a, %x) [side=1]
+            exit [side=1]
+          } else {
+            exit [side=1]
+          }
+          %y = call getfield(%o, :a) [side=1]
+          call tick(:a, %y) [side=1]
+          exit [side=1]
+        }
+        return %n
+      }""", tick => 1, :new => side - 1, setfield! => side - 1, getfield => side - 1; columns=SIDE)
+    # the place of an `out` may say something else than that row
+    example("a column $(side == 1 ? "allows" : "forbids") the new `out` behind another one", HEADER * """
+        %x = call mix(%n, %k) [side=1]
+        %p = call tuple(%x, 1) [side=1]
+        if %c [side=$side] unordered {
+          exit (%p) [side=1]
+        } else unordered {
+          exit ((1, 2)) [side=1]
+        }
+        out %o::Tuple{Int,Int} [side=1]
+        if %d [side=1] unordered {
+          exit (%o) [side=1]
+        } else unordered {
+          exit ((3, 4)) [side=1]
+        }
+        out %q::Tuple{Int,Int} [side=1]
+        %w = call getfield(%q, 1) [side=1]
+        call tick(:a, %w) [side=1]
+        return %n
+      }""", tick => 1, getfield => side - 1; columns=SIDE)
+end
+
+example("a column forbids the new `out` behind another one, which is there already", HEADER * """
+    %x = call mix(%n, %k) [side=1]
+    %p = call tuple(%x, 1) [side=1]
+    if %c [side=2] unordered {
+      exit (%p) [side=1]
+    } else unordered {
+      exit ((1, 2)) [side=1]
+    }
+    out %o::Tuple{Int,Int} [side=1]
+    %v = call getfield(%o, 1) [side=2]
+    call tick(:a, %v) [side=2]
+    if %d [side=1] unordered {
+      exit (%o) [side=1]
+    } else unordered {
+      exit ((3, 4)) [side=1]
+    }
+    out %q::Tuple{Int,Int} [side=1]
+    %w = call getfield(%q, 1) [side=1]
+    call tick(:b, %w) [side=1]
+    return %n
+  }""", tick => 2, getfield => 1; columns=SIDE)
 
 ##########################################
 # after the public documentation of Dyad #
