@@ -436,6 +436,39 @@ end
     @test sameruns(ir, runpass(sroa!, ir), [Any[nothing, c, (1,), 2] for c in (true, false)]) === nothing
 end
 
+@testset "a join without an answer is asked once" begin
+    # Otherwise n reads behind n joins take n^2 steps.
+    text = """
+        func(%f, %c::Bool, %x::Any, %y::Any) {
+          %a = call tuple(%x)::Tuple{Any}
+          %b = call tuple(%y)::Tuple{Any}
+          CHOICE
+          if ^X %c {
+            exit ^X (%o)
+          } else {
+            exit ^X (nothing)
+          }
+          out %q::Union{Nothing,Tuple{Any}}
+          %p = refine %q::Tuple{Any}
+          %r = call getfield(%p, 1)::Any
+          return %r
+        }"""
+    function isremembered(ir)
+        p, i = Plan(ir, passstate()), findlast(i -> iscallto(Plan(ir), i, getfield), 1:nrows(ir.body))
+        s = Compiler.FieldScan(p, passstate().lattice, false, nothing, false, false, false)
+        q, T = Compiler.Question(Compiler.FIELD, 1, nothing), Tuple{Any}
+        @test Compiler.ask!(s, q, operand(p, i, 2), T, i) === NOVALUE
+        return Compiler.known(s.walk, q, Compiler.definition(p, operand(p, i, 2)), T) != 0
+    end
+    ir = parse_ir(replace(text, "CHOICE" => "%o = call Core.ifelse(%c, %a, %b)::Tuple{Any}"))
+    @test isremembered(ir) # the answer would be an `ifelse` with an operand that is undefined
+    ir = parse_ir(replace(text, "CHOICE" => "if ^Y %c {\nexit ^Y (%a)\n} else {\nexit ^Y (%b)\n}\nout %o::Tuple{Any}"))
+    @test left(getfield, exact_text(ir)[1]; objects=exact_text(ir)[2]) == 0
+    colors = addcolumn!(ir, Column(:color, 0; canreplace=(old, new) -> old == new))
+    colors.values[Compiler.UnifiedIR.outs(ir.body, 7)] .= 1 # no new column can stand beside `%o`
+    @test isremembered(ir)
+end
+
 @testset "one join, read as two types" begin
     # What is known for `Tuple{Any,Int}` says nothing about a `Two` in the same place.
     text = """

@@ -458,11 +458,12 @@ function askall!(s::FieldScan, w::JoinWalk, q::Question, @nospecialize(T), reade
         end
     end
     # An `ifelse` may stand where one side is not what the reader wants, and no operand of a call may be undefined.
-    holes && choices && return NOVALUE
+    holes && choices && return noanswer!(w, q, T, 1)
     if !isempty(p.ir.columns)
         # What is new at a join takes the place of that join where another one names it, and the first that of the reader.
         for n in 1:length(w.joins)
-            UnifiedIR.columnsallownew(p, n == 1 ? reader : w.joins[n], w.joins[n]) || return NOVALUE
+            UnifiedIR.columnsallownew(p, n == 1 ? reader : w.joins[n], w.joins[n]) ||
+                return n == 1 ? NOVALUE : noanswer!(w, q, T, 1) # another reader may be allowed to name it
         end
     end
     makejoins!(s, w, q, T, R, holes)
