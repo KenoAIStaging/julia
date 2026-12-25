@@ -1850,6 +1850,8 @@ function show_block(io::IO, head, args::Vector, body, indent::Int, quote_level::
         print(io, ' ')
         if head === :elseif
             show_list(io, args, " ", indent, 0, quote_level)
+        elseif head === :for
+            show_iteration_specs(io, args, indent, quote_level)
         else
             show_list(io, args, ", ", indent, 0, quote_level)
         end
@@ -2055,12 +2057,28 @@ function show_generator(io, ex::Expr, indent, quote_level)
         show_unquoted(io, fg.args[1], indent, 0, quote_level)
         for r in ranges
             print(io, " for ")
-            show_list(io, r, ", ", indent, 0, quote_level)
+            show_iteration_specs(io, r, indent, quote_level)
         end
     else
         show_unquoted(io, ex.args[1], indent, 0, quote_level)
         print(io, " for ")
-        show_list(io, ex.args[2:end], ", ", indent, 0, quote_level)
+        show_iteration_specs(io, ex.args[2:end], indent, quote_level)
+    end
+end
+
+# Show the `i = itr, j = itr` of a `for` loop or generator. Unlike in an assignment, only operators
+# that bind tighter than a comparison can be used in `itr` without parentheses.
+function show_iteration_specs(io::IO, specs::Vector, indent::Int, quote_level::Int)
+    for (i, spec) in enumerate(specs)
+        i > 1 && print(io, ", ")
+        show_iteration_spec(io, spec, indent + indent_width, quote_level)
+    end
+end
+function show_iteration_spec(io::IO, @nospecialize(spec), indent::Int, quote_level::Int)
+    if is_expr(spec, :(=), 2)
+        show_list(io, (spec::Expr).args, " = ", indent, prec_comparison, quote_level, true)
+    else
+        show_unquoted(io, spec, indent, 0, quote_level)
     end
 end
 
@@ -2349,7 +2367,7 @@ function show_unquoted(io::IO, ex::Expr, indent::Int, prec::Int, quote_level::In
         print(io, ')')
 
     elseif head === :filter && nargs == 2
-        show_unquoted(io, args[2], indent, 0, quote_level)
+        show_iteration_spec(io, args[2], indent, quote_level)
         print(io, " if ")
         show_unquoted(io, args[1], indent, 0, quote_level)
 
