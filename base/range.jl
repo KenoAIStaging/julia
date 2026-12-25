@@ -41,8 +41,26 @@ _range_wrapping_add(x::_RangeWrappingInteger, y::_RangeWrappingInteger) = x +% y
 _range_wrapping_add(x, y) = x + y
 _range_wrapping_sub(x::_RangeWrappingInteger, y::_RangeWrappingInteger) = x -% y
 _range_wrapping_sub(x, y) = x - y
-_range_wrapping_mul(x::_RangeWrappingInteger, y::_RangeWrappingInteger) = x *% y
-_range_wrapping_mul(x, y) = x * y
+# `x` is an element that `T` can represent, but may have wrapped around in an unsigned type
+_range_wrapping_convert(::Type{T}, x::_RangeWrappingInteger) where {T<:_RangeWrappingInteger} = x % T
+_range_wrapping_convert(::Type{T}, x) where {T} = convert(T, x)
+
+# The product `x * y` of a step and a number of steps, to be added to or subtracted from `a`.
+# The result can be an element of the range although the product does not fit in the type of
+# `x * y`, so use a wider type if `a` has one.
+_range_offset(a, x, y) = x * y
+function _range_offset(a, x::_RangeWrappingInteger, y::_RangeWrappingInteger)
+    A = typeof(a)
+    if A <: _RangeWrappingInteger
+        # `T` is at least as wide as `a`, so if this wraps around, then so does the sum with `a`
+        T = promote_type(A, typeof(x), typeof(y))
+        return (x % T) *% (y % T)
+    elseif A <: Union{Integer, Rational}
+        offset = widemul(x, y)
+        promote_type(A, typeof(offset)) === A && return offset
+    end
+    return x * y
+end
 
 """
     (:)(start, [step], stop)
@@ -203,8 +221,10 @@ range_stop(stop) = range_start_stop(oftype(stop, 1), stop)
 range_stop(stop::Integer) = range_length(stop)
 
 function range_step_stop_length(step, a, len::Integer)
-    start = _range_wrapping_sub(a, _range_wrapping_mul(step, len - oneunit(len)))
+    start = _range_wrapping_sub(a, _range_offset(a, step, len - oneunit(len)))
     if start isa Signed
+        # `len - oneunit(len)` is not -1 if `len` is an unsigned zero
+        len isa Unsigned && iszero(len) && (start = _range_wrapping_add(oftype(start, a), step))
         # overflow in recomputing length from stop is okay
         return StepRange{typeof(start),typeof(step)}(start, step, convert(typeof(start), a))
     end
@@ -236,8 +256,10 @@ end
 range_start_stop(start, stop) = start:stop
 
 function range_start_step_length(a, step, len::Integer)
-    stop = _range_wrapping_add(a, _range_wrapping_mul(step, len - oneunit(len)))
+    stop = _range_wrapping_add(a, _range_offset(a, step, len - oneunit(len)))
     if stop isa Signed
+        # `len - oneunit(len)` is not -1 if `len` is an unsigned zero
+        len isa Unsigned && iszero(len) && (stop = _range_wrapping_sub(oftype(stop, a), step))
         # overflow in recomputing length from stop is okay
         return StepRange{typeof(stop),typeof(step)}(convert(typeof(stop), a), step, stop)
     end
@@ -946,7 +968,8 @@ iterate(r::OrdinalRange) = isempty(r) ? nothing : (first(r), first(r))
 function iterate(r::OrdinalRange{T}, i) where {T}
     @inline
     i == last(r) && return nothing
-    next = convert(T, i + step(r))
+    # if only the step is unsigned, the sum is too, and wraps around for elements below zero
+    next = _range_wrapping_convert(T, _range_wrapping_add(i, step(r)))
     (next, next)
 end
 
@@ -994,9 +1017,15 @@ unsafe_getindex(v::OneTo{T}, i::Integer) where T = convert(T, i)
 unsafe_getindex(v::AbstractRange{T}, i::Integer) where T = convert(T, first(v) + (i - oneunit(i))*step_hp(v))
 function unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T
     u = oftype(r.offset, i) - r.offset
-    convert(T, (r.ref + u*r.step))
+    convert(T, _range_wrapping_add(r.ref, _range_offset(r.ref, u, r.step)))
 end
 unsafe_getindex(r::LinRange, i::Integer) = lerpi(i-oneunit(i), r.lendiv, r.start, r.stop)
+# the product of a machine integer index and step can overflow, or be unsigned
+function unsafe_getindex(r::StepRange{T,<:_RangeWrappingInteger}, i::_RangeWrappingInteger) where {T<:Number}
+    f = first(r)
+    offset = _range_offset(f, i - oneunit(i), step(r))
+    _range_wrapping_convert(T, _range_wrapping_add(f, offset))
+end
 
 lerpi(j::Integer, d::Integer, a::T, b::T) where {T<:Number} = T(_lerp(j/d, a, b))
 
@@ -1080,7 +1109,7 @@ function getindex(r::StepRange, s::AbstractRange{T}) where {T<:Integer}
         start = oftype(f, f + (fs - firstindex(r)) * st)
         st *= step(s)
         len = length(s)
-        stop = oftype(f, isempty(s) ? _empty_stop(start, st) : start + (len - oneunit(len)) * st)
+        stop = oftype(f, isempty(s) ? _empty_stop(start, st) : start + _range_offset(start, len - oneunit(len), st))
         return range(start, stop; step=st)
     end
 end
@@ -1117,7 +1146,7 @@ end
 
 function _getindex_hiprec(r::StepRangeLen, i::Integer)  # without rounding by T
     u = oftype(r.offset, i) - r.offset
-    r.ref + u*r.step
+    _range_wrapping_add(r.ref, _range_offset(r.ref, u, r.step))
 end
 
 function getindex(r::LinRange{T}, s::OrdinalRange{S}) where {T, S<:Integer}
@@ -1481,8 +1510,10 @@ sortperm(r::AbstractRange) = issorted(r) ? (firstindex(r):1:lastindex(r)) : (las
 function sum(r::AbstractRange{<:Real})
     l = length(r)
     # note that a little care is required to avoid overflow in l*(l-1)/2
-    return l * first(r) + (iseven(l) ? (step(r) * (l-1)) * (l>>1)
-                                     : (step(r) * l) * ((l-1)>>1))
+    s = l * first(r) + (iseven(l) ? (step(r) * (l-1)) * (l>>1)
+                                  : (step(r) * l) * ((l-1)>>1))
+    # if only the step is unsigned, the sum is too, and wraps around if it is below zero
+    return eltype(r) <: Signed && s isa Unsigned ? signed(s) : s
 end
 
 function _in_range(x, r::AbstractRange)
