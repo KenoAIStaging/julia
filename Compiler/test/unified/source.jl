@@ -56,6 +56,14 @@ function endsafter(n)
     end
     return n
 end
+function laterstart(n)
+    @goto top
+    @label again
+    n -= 1
+    @label top
+    n > 0 && @goto again
+    return n
+end
 inboundsread(x, i) = @inbounds x[i]
 function maybeundefined(c)
     if c
@@ -92,6 +100,13 @@ varargs(x::T, ys::Vararg{Any,N}) where {T,N} = (T, N, ys)
     @test lowered(s, i) == back && s.src.ssaflags[i] == flags[back]
     @test !override(s.src.ssaflags[only(rowsof(s, K_RETURN))]).terminates_locally # behind the loop
     @test s.src.ssaflags === s.ir.flag
+    # but not if the last statement in front of the loop's start is no jump: what is said of that is not about the loop
+    src = copy(code_lowered(laterstart)[1])
+    i = only(rowsof(Source(src), K_CONTINUE))
+    at = lowered(Source(src), i)
+    @test !(src.code[at] isa Core.GotoNode)
+    src.ssaflags[at] = flags[back]
+    @test Source(src).src.ssaflags[i] == 0
     s = source(inboundsread, Vector{Int}, Int)
     inbounds = filter(i -> has_flag(s.src.ssaflags[i], Compiler.IR_FLAG_INBOUNDS), 1:nrows(s.ir.body))
     @test !isempty(inbounds) && all(i -> has_flag(code_lowered(inboundsread)[1].ssaflags[lowered(s, i)], Compiler.IR_FLAG_INBOUNDS), inbounds)
@@ -135,6 +150,13 @@ end
     @test s.stashes.at[reads[1]] == 0 # the handler inside uses no variable
     @test values(reads[2]) == [1, 2]
     @test values(reads[3]) == [3]
+end
+
+@testset "what no lowering makes" begin
+    src = copy(Base.uncompressed_ir(only(methods(inboundsread))))
+    @test Source(src) isa Source
+    src.code[1] = Expr(:the_exception)
+    @test_throws UnifiedIR.ImportError Source(src) # there is no handler
 end
 
 #########

@@ -745,6 +745,67 @@ case!(:same_changes_late, "5, 6: `c` is about `u`, on one edge only as long as `
     e = true
     @goto again
 end)
+case!(:three_continues, "7: three values come to the start of a loop inside of a `try`", quote
+    x = 1; i = 0
+    try
+        @label top
+        i += 1
+        maythrow(n + i)
+        if i == 1
+            x = "a"
+            @goto top
+        end
+        if i == 2
+            x = :s
+            @goto top
+        end
+    catch
+        look(1, x)
+    end
+end)
+case!(:two_headers_in_try, "7: a loop with two headers inside of a `try` sets a variable of the handler", quote
+    x = 1; i = 0
+    try
+        u isa Int && @goto b
+        @label a
+        i += 1
+        maythrow(n + i)
+        x = "a"
+        @label b
+        i += 1
+        maythrow(n + i)
+        x = :s
+        i < 6 && @goto a
+    catch
+        look(1, x)
+    end
+end)
+case!(:call_says_no_more, "a call says something about its operand on the first visit, and nothing on a later one", quote
+    x = n > 2 ? nothing : 1
+    for i in 1:3
+        g(x)
+        if x isa Int; look(1, x); else; look(2, x); end
+        x = v
+    end
+end, :(g(x::Int) = 1), :(g(x::String) = 2), :(g(x::Float64) = 3), :(g(x::Symbol) = 4))
+case!(:object_until_later, "5, 6: what a condition about a field says of the object follows from another variable, which is the same in the first round", quote
+    s = wrap(1); o = s; i = 0
+    while i < n
+        i += 1
+        c = false
+        if i < 9
+            d = o.a isa Int
+            if s isa W{Int} # and so is `o`, in the first round
+                c = d
+                @goto done
+            end
+            maythrow(i)
+        end
+        @label done
+        if c; look(1, o); look(2, o.b); end
+        o = wrap("s")
+    end
+end, :(struct W{T}; a::Any; b::T; end), :(@noinline wrap(x)::W = Base.inferencebarrier(W(1, x))))
 case!(:handler_knows, "7: what a call that threw would have told of its operand is not true in the handler", quote
     x = u
     try
