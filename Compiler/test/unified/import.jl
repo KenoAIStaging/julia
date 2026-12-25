@@ -26,10 +26,13 @@ anyargs(n) = Any[Any for _ in 1:n]
 lowered(m::Method) = Base.uncompressed_ir(m)
 "The import of what lowering made of the only method of `f`."
 fromlowered(@nospecialize f) = (m = only(methods(f)); verified(import_slots(lowered(m), anyargs(m.nargs), Core.svec())))
-"The import of inferred code, before any optimization."
-function frominferred(@nospecialize(f), types; world::UInt=Base.get_world_counter())
+"""
+The import of inferred code, before any optimization: with variables, as inference on lowered code leaves it, or if `unified`
+what inference on `UnifiedIR` makes for everybody but the optimizer.
+"""
+function frominferred(@nospecialize(f), types; world::UInt=Base.get_world_counter(), unified::Bool=false)
     match = Base._which(Base.signature_type(f, types); world)
-    interp = Compiler.NativeInterpreter(world)
+    interp = Compiler.NativeInterpreter(world; inf_params=Compiler.InferenceParams(; unified))
     frame = Compiler.typeinf_frame(interp, Compiler.specialize_method(match), false)
     sv = Compiler.OptimizationState(frame, interp)
     ir = Compiler.convert_to_ircode!(sv.src, sv)
@@ -419,7 +422,7 @@ const FUNCTIONS = Any[
 ]
 
 @testset "$f" for f in FUNCTIONS
-    irs = [fromlowered(f), frominferred(f, (Int, Int)), fromoptimized(f, (Int, Int))]
+    irs = [fromlowered(f), frominferred(f, (Int, Int)), frominferred(f, (Int, Int); unified=true), fromoptimized(f, (Int, Int))]
     compiled = map(compile, irs)
     for a in (1, 2, 5), b in (0, 2, 4)
         n = length(throwing(() -> outcome(() -> f(a, b)), 0).events)

@@ -103,6 +103,39 @@ end
     @test faultswith(t -> changed(t; effects=Compiler.Effects(t.effects; effect_free=Compiler.ALWAYS_TRUE))) == [:effect_free]
 end
 
+# An assignment that may not have happened, and nothing else that throws: whoever takes the type of `ϒ (#undef)` for that of a call loses the rest.
+@testset "code for others" begin
+    m = load(Any[define(:f1, quote
+        r = 0
+        for i in 1:3
+            local y
+            try
+                i == 2 && (y = i)
+                maythrow(n)
+            catch
+            end
+            @isdefined(y) && (r += 100y)
+            y = 7
+        end
+        return r
+    end)])
+    Base.invokelatest() do
+        s = Session(; unified=true)
+        frame = infer(s, m.f1, (Int, Any, Any))
+        @test any(x -> x isa Core.UpsilonNode && !isdefined(x, :val), frame.src.code)
+        @test isempty(misread(frame.src))
+        run(ir) = [(empty!(EVENTS); interpret(Compiler.import_ircode(ir), Any[m.f1, n, 1, 1]; foreign=FOREIGN).value) for n in 0:4]
+        good = through_ircode(frame, interpreter(s))
+        @test run(good) == run(through_ircode(frame, interpreter(s); coverage=true)) == [m.f1(n, 1, 1) for n in 0:4]
+        # control: with the type that says that it throws
+        for (k, x) in enumerate(frame.src.code)
+            x isa Core.UpsilonNode && !isdefined(x, :val) && (frame.src.ssavaluetypes[k] = Union{})
+        end
+        @test !isempty(misread(frame.src))
+        @test length(through_ircode(frame, interpreter(s)).stmts) < length(good.stmts)
+    end
+end
+
 @testset "what a type admits" begin
     P = Core.PartialStruct
     lattice = Compiler.fallback_lattice

@@ -129,6 +129,7 @@ function Compiler.finishinfer!(me::InferenceState, interp::Watched, cycleid::Int
             r.ipo_effects, collect(Any, me.edges), r.overridden_by_const !== nothing, !(r.result isa Compiler.LimitedAccuracy)))
         count!(s, regions === nothing ? :frames_today : :frames_regions)
         regions === nothing || names!(s, m, last(s.typings[m]))
+        regions === nothing || readable!(s, m, last(s.typings[m]), me.src)
     end
     return x
 end
@@ -165,6 +166,35 @@ function names!(s::Session, m::Method, t::Typing)
         end
     end
     return nothing
+end
+
+"""
+For whoever reads the inferred code, type `Union{}` means that the statement throws. So nothing else may have it, and
+control ends there.
+"""
+function readable!(s::Session, m::Method, t::Typing, src::CodeInfo)
+    for pc in misread(src)
+        fault!(s, :readable, m, 0, pc, t, "statement $pc of the inferred code, `$(short(src.code[pc]))`, has type Union{}, but control goes on")
+    end
+    return nothing
+end
+function misread(src::CodeInfo)
+    ends(x) = x isa Core.ReturnNode && !isdefined(x, :val)
+    throws(x) = !(Compiler.isterminator(x) || x isa Union{Core.PhiNode,Core.PhiCNode,Core.UpsilonNode} || Meta.isexpr(x, :the_exception))
+    types = src.ssavaluetypes::Vector{Any}
+    return [pc for pc in eachindex(types) if types[pc] === Union{} && !(throws(src.code[pc]) && pc < length(types) && ends(src.code[pc+1]))]
+end
+"""
+The inferred code of `frame` on the way of a package that has its own pipeline: through `convert_to_ircode!` and `slot2reg`.
+With `coverage` statements are put in between, so all are numbered anew.
+"""
+function through_ircode(frame::InferenceState, interp::AbstractInterpreter; coverage::Bool=false)
+    opt = Compiler.OptimizationState(frame, interp)
+    opt.src, opt.stmt_info, opt.insert_coverage = copy(opt.src), copy(opt.stmt_info), coverage
+    opt.cfg = Compiler.compute_basic_blocks(opt.src.code)
+    ir = Compiler.compact!(Compiler.slot2reg(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt))
+    Compiler.verify_ir(ir)
+    return ir
 end
 
 """
@@ -505,7 +535,7 @@ end
     checkbodies!(s, f, types, inputs)
 
 What inference hands on must do what the function does, and keep the promises of its types and flags: the inferred body
-on `UnifiedIR`, the inferred `CodeInfo`, and optimized code, which has to do the same only. They run in the interpreter, calls inside natively.
+on `UnifiedIR`, the inferred `CodeInfo`, the `IRCode` that a package can make of that, and optimized code, which has to do the same only. They run in the interpreter, calls inside natively.
 """
 function checkbodies!(s::Session, @nospecialize(f), @nospecialize(types), inputs)
     match = Base._which(Base.signature_type(f, types); raise=false)
@@ -518,6 +548,9 @@ function checkbodies!(s::Session, @nospecialize(f), @nospecialize(types), inputs
     r === nothing || r.inferred === nothing || push!(bodies, :inferred_ir => r.inferred)
     argtypes = Any[widenconst(ignorelimited(t)) for t in frame.slottypes[1:Int(match.method.nargs)]]
     push!(bodies, :inferred_code => UnifiedIR.import_slots(frame.src, argtypes, Compiler.sptypes_from_meth_instance(mi)))
+    r === nothing || for coverage in (false, true)
+        push!(bodies, (coverage ? :ircode_coverage : :ircode) => Compiler.import_ircode(through_ircode(frame, interpreter(s); coverage)))
+    end
     if s.optimize
         src = Compiler.typeinf_code(interpreter(s), mi, true)
         src isa CodeInfo && push!(bodies, :optimized => Compiler.import_ssa(src, mi))

@@ -237,18 +237,23 @@ undefined(x) = (x && (local y = 1); @isdefined(y) ? y : 0)
 const SHAPES = Any[(varargs, 1, 2, 3), (varargs, 1), (generated, 1), (closure, 1), (opaque, 1), (nested, 1), (nested, 2), (nested, 3),
     (static, [1]), (loops, 9), (undefined, true), (gcd, 12, 18), (string, 1, "a"), (sprint, show, [1.5]), (parse, Int, "7")]
 
-function samelater(mi::Core.MethodInstance; coverage::Bool=false, change! = identity)
-    interp = Compiler.NativeInterpreter()
+function samelater(mi::Core.MethodInstance; unified::Bool=false, coverage::Bool=false, change! = identity)
+    interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified))
     frame() = (f = Compiler.typeinf_frame(interp, mi, false); s = Compiler.OptimizationState(f, interp); s.insert_coverage = coverage; s)
     x, y = frame(), frame()
     change!(x)
     ir = front(x)
     old = overircode(y)
+    # Inference on `UnifiedIR` writes `unreachable` itself. The import puts one of its own there, with the location of the call.
+    unified && for z in (ir, old), i in 1:nrows(z.body)
+        kind(z.body, i) === K_UNREACHABLE && setflag!(z, i, Compiler.IR_FLAG_NOTHROW)
+    end
     d = difference(ir, old; code=true)
     d === nothing || return d
     ir.meta == something(old.meta, Expr[]) || ir.meta == old.meta || return "meta"
     ir.valid_worlds == old.valid_worlds && ir.sptypes == old.sptypes || return "worlds or static parameters"
     for i in 1:nrows(ir.body)
+        unified && kind(ir.body, i) === K_UNREACHABLE && continue
         location(ir.body, i) == location(old.body, i) && rowflag(ir, i) == rowflag(old, i) || return "row $i"
     end
     return nothing
@@ -256,18 +261,24 @@ end
 instance(f, args...) = Compiler.specialize_method(Base._which(Base.signature_type(f, Base.typesof(args...))))
 
 @testset "the same as over an `IRCode`" begin
-    for (f, args...) in SHAPES, coverage in (false, true)
-        d = samelater(instance(f, args...); coverage)
+    for (f, args...) in SHAPES, coverage in (false, true), unified in (false, true)
+        d = samelater(instance(f, args...); unified, coverage)
         @test d === nothing
-        d === nothing || println(f, args, " ", d)
+        d === nothing || println(f, args, unified ? " inferred on regions: " : " ", d)
     end
     # controls: it notices a throw that is lost, and coverage where there should be none
     function losethrow!(opt)
         types = opt.src.ssavaluetypes
         types[findfirst(s -> types[s] === Union{} && !(s in opt.unreachable), eachindex(types))] = Any
     end
+    # and a value that got lost on the way into a join
+    function losejoin!(opt)
+        phi = opt.src.code[findfirst(x -> x isa PhiNode, opt.src.code)]
+        phi.values[findfirst(k -> isassigned(phi.values, k), eachindex(phi.values))] = 0
+    end
     @test samelater(instance(static, [1.0]); change! = losethrow!) !== nothing
     @test samelater(instance(static, [1.0]); change! = opt -> opt.insert_coverage = true) !== nothing
+    @test samelater(instance(nested, 1); unified=true, change! = losejoin!) !== nothing
 end
 
 @testset "code that inference did not see" begin

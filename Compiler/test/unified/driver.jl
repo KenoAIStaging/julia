@@ -108,8 +108,11 @@ fromsource(i) = onesource(i) + 1
     @test leavesloop(150) == -50 && fromloop(3) == 4 && onesource(150) == 0 && fromsource(3) == 4
 end
 
-@testset "where to stop" begin
-    code(on, until) = sprint(show, Compiler.typeinf_ircode(nativeinterpreter(on), calledinstance(finalizes, (Int,)), until)[1])
+@testset "where to stop, inference on regions=$inference" for inference in (false, true)
+    function code(on, until)
+        interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified=inference), opt_params=Compiler.OptimizationParams(; unified=on))
+        return sprint(show, Compiler.typeinf_ircode(interp, calledinstance(finalizes, (Int,)), until)[1])
+    end
     names, others = map(on -> Compiler.pass_names(nativeinterpreter(on)), (true, false))
     @test names == ["CC: IMPORT", "CC: INLINING", "CC: SROA", "CC: ADCE"]
     @test length(others) == 9 && !(names[1] in others)
