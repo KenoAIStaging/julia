@@ -7546,7 +7546,6 @@ static std::pair<Function*, Function*> get_oc_function(jl_codectx_t &ctx, jl_met
     std::string name;
     std::string oc;
 
-    StringRef protoname = ctx.emission_context.get_call_target(ci, true, false);
     StringRef proto_oc = ctx.emission_context.get_call_target(ci, false, false);
 
     // Get the fptr1 OC
@@ -7568,6 +7567,7 @@ static std::pair<Function*, Function*> get_oc_function(jl_codectx_t &ctx, jl_met
     bool is_opaque_closure = jl_is_method(mi->def.value) && mi->def.method->is_for_opaque_closure;
     assert(is_opaque_closure);
     if (specsig) {
+        StringRef protoname = ctx.emission_context.get_call_target(ci, true, false);
         jl_returninfo_t returninfo = get_specsig_function(ctx.emission_context, jl_Module, nullptr, protoname, mi->specTypes, rettype, is_opaque_closure);
         specF = cast<Function>(returninfo.decl.getCallee());
     }
@@ -7807,8 +7807,11 @@ static jl_cgval_t emit_expr(jl_codectx_t &ctx, jl_value_t *expr, ssize_t ssaidx_
             emit_error(ctx, "(INTERNAL ERROR - IR Validity): opaque closure source must be constant");
             return jl_cgval_t();
         }
-        // these must match the checks in `new_opaque_closure`, which throws otherwise
-        bool can_optimize = argt.constant != NULL && lb.constant != NULL && ub.constant != NULL &&
+        // The world can change while a top-level thunk runs (see `latestworld` below), so it
+        // leaves finding the code for the world the closure is created in to the runtime.
+        // The other conditions must match the checks in `new_opaque_closure`, which throws otherwise.
+        bool can_optimize = jl_is_method(ctx.linfo->def.value) &&
+            argt.constant != NULL && lb.constant != NULL && ub.constant != NULL &&
             jl_is_tuple_type(argt.constant) && !jl_has_free_typevars(argt.constant) &&
             jl_is_type(lb.constant) && jl_is_type(ub.constant) &&
             !jl_has_free_typevars(lb.constant) && !jl_has_free_typevars(ub.constant) &&
