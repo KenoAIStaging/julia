@@ -240,12 +240,16 @@ global counter::Int = 0
 @inline addone(x::Int) = x + 1
 
 @testset "a body that is refused" begin
-    # A `try` without a body, which no lowering makes. Before that there is something to do for each pass: a callee to
-    # inline, a tuple for SROA, and a global whose type is resolved last.
+    # There is something to do for each pass: a callee to inline, a tuple for SROA, and a global whose type is resolved
+    # last. Then comes a `try` in a handler, whose body drops the exception of that handler before it ends. No lowering
+    # makes that, and only the import does not take it.
     global_(name) = GlobalRef(@__MODULE__, name)
     code() = Any[Expr(:call, global_(:note), Argument(2)), Expr(:call, global_(:addone), Argument(2)),
         Expr(:call, GlobalRef(Core, :tuple), SSAValue(2), 1), Expr(:call, GlobalRef(Core, :getfield), SSAValue(3), 1),
-        global_(:counter), Expr(:call, global_(:note), SSAValue(5)), EnterNode(8), ReturnNode(SSAValue(4))]
+        global_(:counter), Expr(:call, global_(:note), SSAValue(5)),
+        EnterNode(11), Expr(:call, global_(:positive), Argument(2)), Expr(:leave, SSAValue(7)), GotoNode(16),
+        EnterNode(17), Expr(:pop_exception, SSAValue(7)), GotoNode(14), Expr(:call, global_(:note), 1), Expr(:leave, SSAValue(11)),
+        ReturnNode(SSAValue(4)), ReturnNode(SSAValue(4))]
     n = refused()
     old = optimized_code(false, identity, (Int,), code())
     @test refused() == n

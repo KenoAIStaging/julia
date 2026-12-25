@@ -172,21 +172,26 @@ end
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 2
 end
 
-# With a jump into a handler too.
+# In the handler of a `try` there is another one, whose body drops the exception of that handler before it ends. No lowering
+# makes that, and only the import does not take it. (Inference of today does not take a jump into a handler either.)
 const IDENTITY = Base.uncompressed_ir(which(identity, (Any,)))
-function jumpsin_code(world::UInt, source, self, x)
+function dropsouter_code(world::UInt, source, self, x)
     src = copy(IDENTITY)
-    src.code = Any[Core.EnterNode(4), nothing, Core.GotoNode(4), Core.ReturnNode(Core.SlotNumber(2))]
-    src.ssavaluetypes, src.ssaflags, src.debuginfo = 4, zeros(UInt32, 4), Core.DebugInfo(:none)
+    x = Core.SlotNumber(2)
+    call = Expr(:call, GlobalRef(Base, :sqrt), x) # it can throw, or nobody would need the handler
+    src.code = Any[Core.EnterNode(5), call, Expr(:leave, Core.SSAValue(1)), Core.GotoNode(10),
+        Core.EnterNode(11), Expr(:pop_exception, Core.SSAValue(1)), Core.GotoNode(8), call, Expr(:leave, Core.SSAValue(5)),
+        Core.ReturnNode(x), Core.ReturnNode(x)]
+    src.ssavaluetypes, src.ssaflags, src.debuginfo = 11, zeros(UInt32, 11), Core.DebugInfo(:none)
     return src
 end
-@eval jumpsin(x) = ($(Expr(:meta, :generated, jumpsin_code)); $(Expr(:meta, :generated_only)))
+@eval dropsouter(x) = ($(Expr(:meta, :generated, dropsouter_code)); $(Expr(:meta, :generated_only)))
 
 @testset "`code_ircode` of a body that is refused" begin
     interp = nativeinterpreter(true)
     n = @atomic Compiler.UNIFIED_REFUSED.n
-    @test only(Base.code_ircode(jumpsin, (Int,); interp, unified=true)) == (only(methods(jumpsin)) => Any)
-    @test only(Base.code_ircode(jumpsin, (Int,); interp)).second === Int
+    @test only(Base.code_ircode(dropsouter, (Int,); interp, unified=true)) == (only(methods(dropsouter)) => Any)
+    @test only(Base.code_ircode(dropsouter, (Int,); interp)).second === Int
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 2
 end
 
