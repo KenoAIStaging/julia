@@ -413,8 +413,10 @@ inlining_enabled() = (JLOptions().can_inline == 1)
 unified_enabled() = !iszero(ccall(:jl_unified_ir_default, Int8, ()))
 
 # Where the passes on `UnifiedIR` are the default of the build, the compiler's image is made without the passes on `IRCode`:
-# `@ircode_file` names a file of these, and `infer_all_method_defs!` leaves its methods out, as nothing else gets to them
-# but by a call through `apart`. They are inferred when somebody needs them.
+# `@ircode_file` names a file of these, and `infer_all_method_defs!` leaves its methods out. They are inferred when somebody
+# needs them. The passes on `UnifiedIR` call some small functions in these files too, as `concrete_eval_code`; inference
+# sees that and puts these into the image. All other calls into these files have to go through `apart`: one that does not
+# brings all it can reach back into the image. `Compiler/test/unified/image.jl` has the list of what may be there.
 const IRCODE_PASSES_APART = unified_enabled()
 const IRCODE_FILES = Symbol[]
 macro ircode_file()

@@ -29,6 +29,7 @@ unified/evaluate
 unified/export
 unified/front
 unified/globals
+unified/image
 unified/import
 unified/mutable
 unified/optimize_ircode
