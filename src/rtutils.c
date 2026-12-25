@@ -870,7 +870,7 @@ static size_t jl_static_show_string(JL_STREAM *out, const char *str, size_t len,
 // `var"..."`: which names are operators is for the frontend to say, which
 // cannot be asked from where this may be called (while the GC is running, on a
 // thread that the runtime does not know, while reporting an error).
-static size_t jl_static_show_symbol(JL_STREAM *out, jl_sym_t *name) JL_NOTSAFEPOINT
+size_t jl_static_show_symbol(JL_STREAM *out, jl_sym_t *name) JL_NOTSAFEPOINT
 {
     size_t n = 0;
     const char *sn = jl_symbol_name(name);
