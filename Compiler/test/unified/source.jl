@@ -557,5 +557,11 @@ end
                  :abstract_call_opaque_closure, :abstract_eval_task_builtin, :abstract_finalizer, :from_interprocedural!, :from_interconditional)
         @test onebody(name, table)
     end
+    @test onebody(:_concrete_eval_call, Pair{Any,Vector{Any}}[
+        Union{Nothing,Core.CodeInstance} => Any[Nothing, Core.CodeInstance],
+        Compiler.AbsIntState => Any[Compiler.InferenceState{Compiler.NativeInterpreter}, Compiler.IRInterpretationState{Compiler.NativeInterpreter}],
+        Union{Compiler.InvokeCall,Nothing} => Any[Compiler.InvokeCall, Nothing],
+        Union{Compiler.InferenceProof,Nothing} => Any[Compiler.LocalInferenceProof, Core.CodeInstance, Nothing]])
+    @test onebody(:abstract_call_method_with_const_args, Pair{Any,Vector{Any}}[Union{Compiler.InvokeCall,Nothing} => Any[Compiler.InvokeCall, Nothing]])
     @test !onebody(:stupdate!, Pair{Any,Vector{Any}}[Compiler.VarTable => Any[Vector{Compiler.VarState}, Compiler.Environment]]) # it works on the table
 end

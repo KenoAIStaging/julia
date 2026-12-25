@@ -941,9 +941,9 @@ function use_concrete_eval_result(
         concrete_eval_result.rt === Bottom # unless this call deterministically throws and thus is non-inlineable
 end
 
-function abstract_call_method_with_const_args(interp::AbstractInterpreter,
+@nospecializeinfer function abstract_call_method_with_const_args(interp::AbstractInterpreter,
     result::MethodCallResult, @nospecialize(f), arginfo::ArgInfo, si::StmtInfo,
-    match::MethodMatch, sv::AbsIntState, invokecall::Union{Nothing,InvokeCall}=nothing)
+    match::MethodMatch, sv::AbsIntState, @nospecialize(invokecall::Union{Nothing,InvokeCall}=nothing))
     if bail_out_const_call(interp, result, si, match, sv)
         return nothing
     end
@@ -1125,10 +1125,11 @@ function concrete_eval_call(
         interp, f, result.edge, result.effects, arginfo, sv, invokecall; proof)
 end
 
-function _concrete_eval_call(
-        interp::AbstractInterpreter, @nospecialize(f), edge::Union{Nothing,CodeInstance}, effects::Effects,
-        arginfo::ArgInfo, ::AbsIntState, invokecall::Union{InvokeCall,Nothing} = nothing;
-        proof::Union{Nothing,InferenceProof} = nothing
+# One body for all calls: of these arguments only `interp` decides what is called here.
+@nospecializeinfer function _concrete_eval_call(
+        interp::AbstractInterpreter, @nospecialize(f), @nospecialize(edge::Union{Nothing,CodeInstance}), effects::Effects,
+        arginfo::ArgInfo, @nospecialize(sv::AbsIntState), @nospecialize(invokecall::Union{InvokeCall,Nothing} = nothing);
+        @nospecialize(proof::Union{Nothing,InferenceProof} = nothing)
     )
     args = collect_const_args(arginfo, #=start=#2)
     if invokecall !== nothing
