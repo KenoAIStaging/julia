@@ -3374,7 +3374,8 @@ function parse_brackets(after_parse::F,
         end
     end
     release_positions(ps.stream, params_positions)
-    bump_closing_token(ps, closing_kind, " or `,`")
+    # Do not suggest a `,` if the unexpected token is one, as in `f(,)`
+    bump_closing_token(ps, closing_kind, peek(ps) == K"," ? nothing : " or `,`")
     return (; opts..., delim_flags=trailing_comma ? TRAILING_COMMA_FLAG : EMPTY_FLAGS)
 end
 
