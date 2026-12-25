@@ -126,6 +126,18 @@ end
     out = both(text, 3, identity)
     @test out.kind === :threw && out.value isa UndefVarError && out.value.var === :b
     @test events(out) == [(:mayfail, 3), Failure(3)]
+    # An array that is thrown is one value.
+    @test is(both("""
+        func(%a) {
+          try ^T (undef, 7) {
+            call throw(%a)::Union{}
+            unreachable
+          } catch {
+            param %exc, %h
+            return %h
+          }
+          unreachable
+        }""", [1, 2]), :returned, 7)
     # `keep`, a second activation of the same `try`, and a jump out of the handler
     @test events(both("""
         func() {

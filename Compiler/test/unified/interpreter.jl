@@ -254,7 +254,7 @@ function try!(m::Machine, i::Int, rs)
         return run()
     catch e
         isthrown(m, e) || rethrow()
-        return runregion!(m, last(rs), Any[e; m.state[i]])
+        return runregion!(m, last(rs), Any[e, m.state[i]...])
     end
 end
 @eval inscope(f, scope) = $(Expr(:tryfinally, :(f()), nothing, :scope))
