@@ -1031,9 +1031,14 @@ end
 
 const MACROEXPAND_LIKE = Symbol.(("@macroexpand", "@macroexpand1", "macroexpand"))
 
+# An undefined field, as in `BoundsError()`, is equal only to another undefined field.
+function isequalfield(@nospecialize(a), @nospecialize(b), fld::Union{Int,Symbol})
+    isdefined(a, fld) == isdefined(b, fld) || return false
+    return !isdefined(b, fld) || isequal(getfield(a, fld), getfield(b, fld))
+end
 function isequalexception(@nospecialize(a), @nospecialize(b))
     for fld in 1:nfields(b)
-        if !isequal(getfield(a, fld), getfield(b, fld))
+        if !isequalfield(a, b, fld)
             return false
         end
     end
@@ -1041,7 +1046,7 @@ function isequalexception(@nospecialize(a), @nospecialize(b))
 end
 function isequalexception(a::UndefVarError, b::UndefVarError)
     # Ignore different world ages
-    return isequal(a.var, b.var) && isequal(a.scope, b.scope)
+    return isequal(a.var, b.var) && isequalfield(a, b, :scope)
 end
 
 # Helper to format extype for display (handles 3-arg form)
