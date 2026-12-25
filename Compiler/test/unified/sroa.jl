@@ -772,6 +772,12 @@ static6(::Some{Vector{T}}) where {T} = T
 static7(::Vararg{Some{T}}) where {T} = T
 static8(::Type{Pair2{Int,B}}) where {B} = B
 static9(::Pair2{T,Any}) where {T} = T
+"Is there still a static parameter that `_compute_sparams` finds?"
+function asksmethod(ir::IR)
+    p = Plan(ir)
+    isfound(x) = isrow(x) && iscallto(p, rowof(x), Core._compute_sparams)
+    return any(i -> iscallto(p, i, Core._svec_ref) && isfound(operand(ir.body, i, 2)), 1:nrows(ir.body))
+end
 @testset "static parameters" begin
     text(f, C, args) = """
         func(%f, %t::DataType, %x::Any) {
@@ -785,16 +791,60 @@ static9(::Pair2{T,Any}) where {T} = T
                                 (static8, "PairInt", "%T", true),
                                 (static9, "PairInt", "%o", false),      # `%t` is the other parameter
                                 (static3, "PairInt", "%o", false),      # two of them
-                                (static4, "PairInt", "%o", true),       # the method is only called with `%t === Int`
+                                (static4, "PairInt", "%o", false),      # is it `%t`, or the equal type in the other place?
                                 (static5, "Some", "%o, %o", false),
                                 (static6, "Some", "%o", false),         # the element type of `%t`
                                 (static7, "Some", "%o", false))
         t = text(f, C, args)
         objects = Any[only(methods(f))]
-        @test left(Core._svec_ref, t; objects) == !known
         ir = parse_ir(t; objects)
+        @test asksmethod(runpass(sroa!, ir)) == !known
         x = f === static6 ? Vector{Int} : f === static9 ? Any : Int
         @test sameruns(ir, runpass(sroa!, ir), (Any[nothing, x, f === static6 ? [1] : 1],)) === nothing
+    end
+end
+
+struct Bounded{A,B<:A} end
+const BoundedVector{S} = Bounded{S,Vector}
+const Once{S} = Tuple{S}
+const Twice{S} = Tuple{S,Vector{S}}
+const Missing{S} = Tuple{S,Union{S,B}} where B
+equal1(::Val{T}) where {T} = T
+equal2(::Type{Array{T}}) where {T} = T
+equal3(::Type{Twice{T}}) where {T} = T
+equal4(::Type{Once{T}}) where {T>:(Tuple{S} where S)} = T
+equal5(::Bounded{T}) where {T} = T
+equal6(::Type{Tuple{T,Any}}) where {T} = T
+equal7(::Type{Array{T,N} where N}) where {T} = T
+@testset "a type parameter that is only equal" begin
+    text(f, C, x, args) = """
+        func(%f, %t::$x) {
+          %T = call Core.apply_type($C, %t)::Any
+          %o = new %T()::Any
+          %s = call Core._compute_sparams(&1, $f, $args)::Core.SimpleVector
+          %r = call Core._svec_ref(%s, 1)::Any
+          return %r
+        }"""
+    W = Union{S1,S2} where {S1<:Int,S2<:Int} # `Val{W}` is `Val{Int}`, because that is there already
+    @test W !== Int && Val{W} === Val{Int} && equal1(Val{W}()) === Int
+    for (f, C, x, args, found, t) in ((equal1, "Val", "Any", "%o", true, W), (equal1, "Val", "Any", "%o", true, 1),
+                                      (equal2, "Array", "Any", "%T", true, W), (equal7, "Array", "Any", "%T", true, W),
+                                      (equal1, "Val", "Int", "%o", true, 1),
+                                      (equal3, "Twice", "Any", "%T", false, Type),
+                                      (equal4, "Once", "Any", "%T", false, Tuple{Any}),
+                                      (equal5, "BoundedVector", "Any", "%o", false, Union{Vector{T},T} where T>:Int),
+                                      (equal6, "Missing", "Any", "%T", false, Any))
+        before = text(f, C, x, args)
+        args == "%T" && (before = replace(before, r".* = new .*\n" => ""))
+        ir = parse_ir(before; objects=Any[only(methods(f))])
+        new = runpass(sroa!, ir)
+        @test asksmethod(new) == !found
+        @test sameruns(ir, new, (Any[nothing, t],)) === nothing
+        # It is the object that a call finds, not only an equal one.
+        P = Core.apply_type(getglobal(@__MODULE__, Symbol(C)), t)
+        want = Base.invokelatest(f, args == "%T" ? P : P.instance)
+        @test interpret(new, Any[nothing, t]).value === want
+        x == "Int" && @test left(Core._svec_ref, before; objects=Any[only(methods(f))]) == 0 # what is no type is the same object
     end
 end
 

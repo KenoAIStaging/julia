@@ -714,57 +714,90 @@ function elementofsvec!(s::FieldScan, d::Int)
     if calls(p, c, Core.svec)
         i < noperands(p, c) && take!(s, d, operand(p, c, 1 + i))
     elseif i == 1 && !s.unordered && calls(p, c, Core._compute_sparams)
-        v = firstsparam(p, c)
-        v === NOVALUE || take!(s, d, v)
+        firstsparam!(s, d, c)
     end
     return nothing
 end
 """
-The first static parameter that `Core._compute_sparams(method, f, args...)` in row `c` finds, if only one parameter of the
-method names it, as in `f(::Foo{T}) where T`, and the type of that argument is made by `Core.apply_type(Foo, x)`: then it is
-`x`. Else `NOVALUE`.
+Row `d` reads the first static parameter that `Core._compute_sparams(method, f, args...)` in row `c` finds. If only one parameter
+of the method names it, as in `f(::Foo{T}) where T`, and the type of that argument is made by `Core.apply_type(Foo, x)`, then it is
+`x`, or the parameter of that type if `x` may be a type: `Val{x}` can be a type that there was already, whose parameter is only
+equal to `x`.
 """
-function firstsparam(p::Plan, c::Int)
-    noperands(p, c) >= 3 || return NOVALUE
+function firstsparam!(s::FieldScan, d::Int, c::Int)
+    p = s.p
+    noperands(p, c) >= 3 || return nothing
     m = argextype(operand(p, c, 2), p)
-    isa(m, Const) || return NOVALUE
+    isa(m, Const) || return nothing
     m = m.val
-    isa(m, Method) || return NOVALUE
+    isa(m, Method) || return nothing
     sig = m.sig
-    isa(sig, UnionAll) || return NOVALUE
+    isa(sig, UnionAll) || return nothing
     var = sig.var
     sig = sig.body
-    (isa(sig, DataType) && sig.name === Tuple.name) || return NOVALUE
+    (isa(sig, DataType) && sig.name === Tuple.name) || return nothing
     q = 0
     for i in 1:length(sig.parameters)
         has_typevar(sig.parameters[i], var) || continue
-        q == 0 || return NOVALUE
+        q == 0 || return nothing
         q = i
     end
-    (q != 0 && 2 + q <= noperands(p, c)) || return NOVALUE
+    (q != 0 && 2 + q <= noperands(p, c)) || return nothing
     T = sig.parameters[q]
-    t = definition(p, operand(p, c, 2 + q))
-    t == 0 && return NOVALUE
+    made = operand(p, c, 2 + q) # the type
+    t = definition(p, made)
+    t == 0 && return nothing
     if kind(p, t) === K_NEW
-        t = definition(p, operand(p, t, 1))
-        t == 0 && return NOVALUE
+        made = operand(p, t, 1)
+        t = definition(p, made)
+        t == 0 && return nothing
     else
-        isType(T) || return NOVALUE
+        isType(T) || return nothing
         T = type_parameter(T)
     end
-    (calls(p, t, Core.apply_type) && noperands(p, t) == 3) || return NOVALUE
+    (calls(p, t, Core.apply_type) && noperands(p, t) == 3) || return nothing
     C = argextype(operand(p, t, 2), p)
-    isa(C, Const) || return NOVALUE
+    isa(C, Const) || return nothing
     C = C.val
-    isa(C, UnionAll) || return NOVALUE
-    given = C.var
-    T, body = unwrap_unionall(T), unwrap_unionall(C)
-    (isa(T, DataType) && isa(body, DataType) && body.name === T.name) || return NOVALUE
-    length(body.parameters) == length(T.parameters) || return NOVALUE
-    for i in 1:length(T.parameters)
-        body.parameters[i] === given && T.parameters[i] === var && return operand(p, t, 3)
+    isa(C, UnionAll) || return nothing
+    inbound = false # does a parameter that is missing in `T` depend on `var`?
+    while isa(T, UnionAll)
+        inbound |= has_typevar(T.var.lb, var) || has_typevar(T.var.ub, var)
+        T = T.body
     end
-    return NOVALUE
+    body = unwrap_unionall(C)
+    (isa(T, DataType) && isa(body, DataType) && body.name === T.name) || return nothing
+    length(body.parameters) == length(T.parameters) || return nothing
+    for i in 1:length(T.parameters)
+        body.parameters[i] === C.var && T.parameters[i] === var || continue
+        x = operand(p, t, 3)
+        # What is no type is the same object in the new type.
+        hasintersect(widenconst(argextype(x, p)), Type) || return take!(s, d, x)
+        # `var` can be yet another equal type if it has a lower bound, or stands in a second place.
+        (var.lb === Union{} && !inbound) || return nothing
+        for j in 1:length(T.parameters)
+            j != i && has_typevar(T.parameters[j], var) && return nothing
+        end
+        # Has the new type a `UnionAll` for each missing parameter? In the type that the name stands for, each is itself one of the
+        # parameters. Others can lose one: `(Tuple{S,Union{S,B}} where B) where S` with `S = Any` is a `DataType`.
+        isa(C.body, DataType) || C === body.name.wrapper || return nothing
+        C = C.body
+        while isa(C, UnionAll)
+            made = insertread!(s, d, made, UnionAll, :body, Any)
+            C = C.body
+        end
+        made = insertread!(s, d, made, DataType, :parameters, SimpleVector)
+        replacerow!(p, d, K_CALL, (literalval!(p, Core._svec_ref), made, literalval!(p, i)))
+        return nothing
+    end
+    return nothing
+end
+"A new row before row `d` that reads the field `name`, of type `S`, of `x`, which is a `T`. It always has a value."
+function insertread!(s::FieldScan, d::Int, x::Operand, @nospecialize(T), name::Symbol, @nospecialize(S))
+    x = insertrow!(s.p, d, K_REFINE, (x,), T, FLAGS_VALUE)
+    x = insertcall!(s, d, (literalval!(s.p, getfield), x, literalval!(s.p, name)), S)
+    setflag!(s.p, rowof(x), rowflag(s.p, rowof(x)) | IR_FLAGS_REMOVABLE)
+    return x
 end
 
 "`Core.current_scope()` in the body of a `try` that sets one."
