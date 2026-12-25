@@ -393,14 +393,6 @@ region_active(s::ModeState) = :off
 
 input_string(s::PromptState) = takestring!(copy(s.input_buffer))::String
 
-input_string_newlines(s::PromptState) = count(c->(c == '\n'), input_string(s))
-function input_string_newlines_aftercursor(s::PromptState)
-    str = input_string(s)
-    isempty(str) && return 0
-    rest = str[nextind(str, position(s)):end]
-    return count(c->(c == '\n'), rest)
-end
-
 struct EmptyCompletionProvider <: CompletionProvider end
 struct EmptyHistoryProvider <: HistoryProvider end
 
@@ -578,8 +570,10 @@ end
 
 # Show available completions
 function show_completions(s::PromptState, completions::Vector{String}, internal::Vector{String}=String[])
-    # skip any lines of input after the cursor
-    cmove_down(terminal(s), input_string_newlines_aftercursor(s))
+    # skip any rows of input after the cursor
+    if s.ias.curs_row < s.ias.num_rows
+        cmove_down(terminal(s), s.ias.num_rows - s.ias.curs_row)
+    end
     println(terminal(s))
     multiline = any(Base.Fix1(occursin, '\n'), completions) || any(Base.Fix1(occursin, '\n'), internal)
     for group in (completions, internal)
@@ -597,10 +591,9 @@ function show_completions(s::PromptState, completions::Vector{String}, internal:
         end
     end
 
-    # make space for the prompt
-    for i = 1:input_string_newlines(s)
-        println(terminal(s))
-    end
+    # The next refresh draws the prompt below the list, where there is no old one to clear
+    s.ias = InputAreaState(0, 0)
+    nothing
 end
 
 function show_completion_columns(s::PromptState, completions::Vector{String})

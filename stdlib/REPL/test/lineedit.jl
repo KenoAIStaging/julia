@@ -1038,26 +1038,45 @@ end
     # LineEdit.MULTICOLUMN_THRESHOLD, they should be in a single column.
     strings = ["abcdef", "123456", "ijklmn"]
     @assert length(strings) < LineEdit.MULTICOLUMN_THRESHOLD
-    @test getcompletion(strings) == "\033[0B\n\rabcdef\n\r123456\n\rijklmn\n"
+    @test getcompletion(strings) == "\n\rabcdef\n\r123456\n\rijklmn\n"
 
     # But with more than the threshold there should be multiple columns
     strings2 = repeat(["foo"], LineEdit.MULTICOLUMN_THRESHOLD + 1)
-    @test getcompletion(strings2) == "\033[0B\n\rfoo\r\e[5Cfoo\n\rfoo\r\e[5Cfoo\n\rfoo\r\e[5Cfoo\n"
+    @test getcompletion(strings2) == "\n\rfoo\r\e[5Cfoo\n\rfoo\r\e[5Cfoo\n\rfoo\r\e[5Cfoo\n"
 
     # Check that newlines in completions are handled correctly (issue #45836)
     strings3 = ["abcdef", "123456\nijklmn"]
-    @test getcompletion(strings3) == "\033[0B\nabcdef\n123456\nijklmn\n"
+    @test getcompletion(strings3) == "\nabcdef\n123456\nijklmn\n"
 
     # Internal names come after the public ones, under a header and in their own columns.
     # Lists without internal names get no header, as checked above.
     named = [LineEdit.NamedCompletion("b", "b", true), LineEdit.NamedCompletion("a"),
              LineEdit.NamedCompletion("long_internal", "long_internal", true)]
-    @test getcompletion(named) == "\033[0B\n\ra\n\rInternal:\n\rb\n\rlong_internal\n"
+    @test getcompletion(named) == "\n\ra\n\rInternal:\n\rb\n\rlong_internal\n"
     named2 = vcat(map(LineEdit.NamedCompletion, strings2),
                   [LineEdit.NamedCompletion("internal", "internal", true) for _ in strings2])
     @test getcompletion(named2) ==
-        "\033[0B\n" * "\rfoo\r\e[5Cfoo\n" ^ 3 * "\rInternal:\n" * "\rinternal\r\e[10Cinternal\n" ^ 3
-    @test getcompletion([LineEdit.NamedCompletion("x", "x", true)]) == "\033[0B\n\rInternal:\n\rx\n"
+        "\n" * "\rfoo\r\e[5Cfoo\n" ^ 3 * "\rInternal:\n" * "\rinternal\r\e[10Cinternal\n" ^ 3
+    @test getcompletion([LineEdit.NamedCompletion("x", "x", true)]) == "\n\rInternal:\n\rx\n"
+
+    # The list goes below all rows of the input, and the prompt is then drawn below the list
+    # without clearing any of it, also if the input wraps (issue #38198)
+    list = "\n\rabcdef\n\r123456\n\rijklmn\n"
+    for (input, rows) in ["x" => 1, "x"^100 => 2, "x"^200 => 3, "x\ny" => 2, "x\n" * "y"^100 => 3],
+            at_start in (false, true)
+        s = REPL.LineEdit.init_state(term, REPL.LineEdit.mode(new_state()))
+        write(buffer(s), input)
+        at_start && seekstart(buffer(s))
+        LineEdit.refresh_line(s)
+        @test s.ias == LineEdit.InputAreaState(rows, at_start ? 1 : rows)
+        take!(term.out_stream)
+        LineEdit.show_completions(s, strings)
+        @test String(take!(term.out_stream)) ==
+            (at_start && rows > 1 ? "\e[$(rows - 1)B" : "") * list
+        LineEdit.refresh_line(s)
+        @test count("\e[0K", String(take!(term.out_stream))) == 1 # clears only the row it is in
+        @test s.ias == LineEdit.InputAreaState(rows, at_start ? 1 : rows)
+    end
 end
 
 # Each binding of the default keymap, with `|` typed at the end to show where the cursor is.
