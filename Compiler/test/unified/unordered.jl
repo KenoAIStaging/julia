@@ -14,6 +14,7 @@ include("dataflow.jl")
 include("unorderedprograms.jl")
 include("unorderedrandom.jl")
 include("unorderedpasses.jl")
+include("unorderedmodels.jl")
 
 #############
 # the judge #
@@ -204,5 +205,25 @@ end
     foreach(println, Iterators.take(failed, 10))
     @test isempty(failed)
     @test nopen < 300
+end
+end
+
+@testset "larger programs" begin
+@testset "$(x[1])" for x in MODELS
+    for (name, pass, full) in PASSES, seed in 1:3
+        w = wrongmodel(pass, x, Xoshiro(seed), full)
+        w === nothing || println(x[1], ", ", name, ": ", w)
+        @test w === nothing
+    end
+    # what is said to be right matters: another state, or an event more, is noticed
+    (name, make, expected, argument, chains) = x
+    ticks = [argument(Xoshiro(k)) for k in 1:12]
+    DEVICE.a = 4
+    right = expected(ticks)
+    outcomes = [Outcome(:returned, value, 0, copy(events)) for (value, events) in right]
+    @test wrong(outcomes, right, chains) === nothing
+    @test wrong(outcomes, circshift(right, 1), chains) !== nothing
+    push!(right[end][2], (:more,))
+    @test wrong(outcomes, right, chains) !== nothing
 end
 end
