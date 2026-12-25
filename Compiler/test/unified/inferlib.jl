@@ -661,7 +661,7 @@ function Compiler.typeinf_local(interp::Watched, frame::InferenceState, next::Co
         entered = regionsof(frame) === nothing ? frame.bb_states : frame.regions.entry
         regionsof(frame) === nothing || fill!(frame.regions.shown, false) # the handlers get all values once more
         for (g, x) in enumerate(entered)
-            x === nothing || push!(frame.ip, g)
+            x === nothing || push!(frame.ip, regionsof(frame) === nothing ? g : Int(frame.regions.source.turn[g]))
         end
         next = run(Compiler.CurrentState())
         isdefined(next, :result) && return next

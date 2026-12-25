@@ -88,6 +88,14 @@ function twotries(x)
     end
     return -a
 end
+function lateleave(x) # in the rows the first `return` is the last one
+    (x == 0 || x == 1) && return 1
+    for i in 1:x
+        (i == 5 || iseven(i)) && continue
+        x -= 1
+    end
+    return x
+end
 varargs(x::T, ys::Vararg{Any,N}) where {T,N} = (T, N, ys)
 
 @testset "flags" begin
@@ -110,6 +118,22 @@ varargs(x::T, ys::Vararg{Any,N}) where {T,N} = (T, N, ys)
     s = source(inboundsread, Vector{Int}, Int)
     inbounds = filter(i -> has_flag(s.src.ssaflags[i], Compiler.IR_FLAG_INBOUNDS), 1:nrows(s.ir.body))
     @test !isempty(inbounds) && all(i -> has_flag(code_lowered(inboundsread)[1].ssaflags[lowered(s, i)], Compiler.IR_FLAG_INBOUNDS), inbounds)
+end
+
+@testset "the order of the visits" begin
+    for (f, T) in ((lateleave, Int), (endsafter, Int), (laterstart, Int), (twotries, Vector{Int}), (maybeundefined, Bool), (Base.show_unquoted, Tuple{IO,Expr,Int,Int,Int}))
+        s = T <: Tuple ? source(f, T.parameters...) : source(f, T)
+        n = length(s.cfg.blocks)
+        @test isperm(s.turn) && length(s.turn) == n && s.turn[1] == 1
+        @test all(t -> s.turn[s.segment[t]] == t, 1:n)
+        statements = [lowered(s, first(s.cfg.blocks[g].stmts)) for g in s.segment[2:end]]
+        @test issorted(filter(!iszero, statements))
+    end
+    s = source(lateleave, Int)
+    @test !issorted(s.turn)
+    at(i) = s.turn[Compiler.block_for_inst(s.cfg, i)]
+    first_, last_ = sort!(rowsof(s, K_RETURN); by=i -> lowered(s, i))
+    @test first_ > last_ && at(first_) < at(last_)
 end
 
 @testset "names, arguments, lines" begin

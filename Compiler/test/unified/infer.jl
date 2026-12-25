@@ -269,6 +269,20 @@ end
     end
 end
 
+# `||` puts the first `return` behind everything else in the rows. If it was visited last, the broadcast would be inferred with `Union{}` for
+# the type of `f1` before, and a type of its result never goes away.
+@testset "a recursion that ends behind `||`, unified=$unified" for unified in ENGINES
+    m = load(Any[:(function f1(n::Int, b::Bool); (n == 0 || b) && return 1; n == 3 && return f1(2, b); xs = f1.([n - 1], b); return length(xs); end)])
+    s = Session(; unified, watch=isprogram, fixpoint=unified)
+    Base.invokelatest() do
+        @test Compiler.widenconst(infer(s, m.f1, (Int, Bool)).result.result) === Int
+        types = last(only(ts for (k, ts) in s.typings if k.name === :f1)).types
+        @test Vector{Int} in types && !any(T -> T isa Union && Vector{Union{}} <: T, types)
+        foreach(n -> run!(s, m.f1, n, false), 0:4)
+        @test isempty(s.faults)
+    end
+end
+
 # What the checker itself got wrong once.
 @testset "which results hold for a call" begin
     m = load(Any[:(g(a, b) = a ? b : 0), :(function f1(n::Int, u, v); g(u isa Int, u); end), # `a` is a condition about `b` in there

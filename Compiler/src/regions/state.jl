@@ -133,32 +133,34 @@ struct Source
     trys::Vector{Int}      # the `try`s with their number in `HandlerInfo.handlers`
     handler_at::Vector{Tuple{Int,Int}} # for each row, as in `HandlerInfo`
     stashes::StashStates
+    turn::Vector{Int32}    # for each segment its place in the order in which they are visited, see `visitorder`
+    segment::Vector{Int32} # the inverse
     variables::Union{Nothing,Variables} # only for interpreters with `showsvariables`, and for readers
 end
 
 """
     Readers(n)
 
-For each of `n` rows, the segments to visit again when its type changes, beyond those that `Source.uses` tells: the row
-is no operand there. The segments of row `i` are a list that starts at `first[i]`, 0 for none.
+For each of `n` rows, the turns of the segments to visit again when its type changes, beyond those that `Source.uses` tells: the row
+is no operand there. The turns for row `i` are a list that starts at `first[i]`, 0 for none.
 """
 struct Readers
     first::Vector{Int32}
     next::Vector{Int32}
-    segment::Vector{Int32}
+    turn::Vector{Int32}
 end
 Readers(n::Int) = Readers(zeros(Int32, n), Int32[], Int32[])
 
 """
-Visit segment `segment` again when row `row` changes. A segment that comes back to a row after others have read it stands in the list
-twice, which does no harm. To look for it there would make the time quadratic for a row that many segments read.
+Visit the segment with turn `turn` again when row `row` changes. A segment that comes back to a row after others have read it stands in the
+list twice, which does no harm. To look for it there would make the time quadratic for a row that many segments read.
 """
-function addreader!(x::Readers, row::Int, segment::Int)
+function addreader!(x::Readers, row::Int, turn::Int32)
     k = Int(x.first[row])
-    k != 0 && Int(x.segment[k]) == segment && return nothing
+    k != 0 && x.turn[k] == turn && return nothing
     push!(x.next, x.first[row])
-    push!(x.segment, segment % Int32)
-    x.first[row] = length(x.segment) % Int32
+    push!(x.turn, turn)
+    x.first[row] = length(x.turn) % Int32
     return nothing
 end
 

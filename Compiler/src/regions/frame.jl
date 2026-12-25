@@ -63,9 +63,14 @@ function get_exception_handler(frame::InferenceState, pc::Int=frame.currpc)
 end
 
 # Inference of a frame can only be resumed at certain points, the starts of its basic blocks.
-# The members of `frame.ip` are such points: to have statement `pc` visited again, push
-# `resume_point(frame, pc)`; `handler_entry` is the point where `handler` starts.
-resume_point(frame::InferenceState, pc::Int) = block_for_inst(frame.cfg, pc)
+# The members of `frame.ip` are such points, in the order in which they are visited: to have statement `pc` visited again,
+# push `resume_point(frame, pc)`; `handler_entry` is the point where `handler` starts. A point is the number of a basic block,
+# or in a frame with `regions` the turn of a segment, see `visitorder`.
+resume_point(frame::InferenceState, pc::Int) = point_of_block(frame, block_for_inst(frame.cfg, pc))
+function point_of_block(frame::InferenceState, block::Int)
+    regions = regionstate(frame)
+    return regions === nothing ? block : Int(regions.source.turn[block])
+end
 function handler_entry(frame::InferenceState, handler::TryCatchFrame)
     enter = frame.src.code[handler.enter_idx]::EnterNode
     return resume_point(frame, enter.catch_dest)

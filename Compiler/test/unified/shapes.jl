@@ -102,15 +102,15 @@ const SLOW = [
         longerneeds(uses::SSAUses, needed::Vector{Int32}) = Int32[k - 1 for k in 1:length(uses.data)]
     end,
     "all segments that read a row are compared" => ["a field is tested n times"] => quote
-        function addreader!(x::Readers, row::Int, segment::Int)
+        function addreader!(x::Readers, row::Int, turn::Int32)
             k = Int(x.first[row])
             while k != 0
-                Int(x.segment[k]) == segment && return nothing
+                x.turn[k] == turn && return nothing
                 k = Int(x.next[k])
             end
             push!(x.next, x.first[row])
-            push!(x.segment, segment % Int32)
-            x.first[row] = length(x.segment) % Int32
+            push!(x.turn, turn)
+            x.first[row] = length(x.turn) % Int32
             return nothing
         end
     end,

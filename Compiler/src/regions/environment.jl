@@ -21,7 +21,11 @@
 
 const MAX_REFINEMENT_STEPS = 8
 
-readrow!(frame::InferenceState, row::Int) = addreader!((frame.regions::RegionState).readers, row, frame.currbb)
+function readrow!(frame::InferenceState, row::Int)
+    regions = frame.regions::RegionState
+    addreader!(regions.readers, row, regions.source.turn[frame.currbb])
+    return nothing
+end
 
 "The row that operand `x` of a statement names, or 0."
 statementrow(@nospecialize(x)) = isa(x, SSAValue) ? x.id : isa(x, SlotNumber) ? slot_id(x) : isa(x, Argument) ? x.n : 0

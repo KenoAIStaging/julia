@@ -8,7 +8,7 @@
 """
     typeinf_regions(interp, frame::InferenceState, next::CurrentState)::CurrentState
 
-`typeinf_local` for a frame with `regions`: visit the segments in `frame.ip`, the first one first, until there is none or a call
+`typeinf_local` for a frame with `regions`: visit the segments whose turns are in `frame.ip`, the first one first, until there is none or a call
 has to wait. Then the result has its future, `frame.currpc` its row, and `env` and `saw_latestworld` of `frame.regions` what is
 known there. A `param` or `out` has its type from `followedge!`, or from `starthandler!`. The last row of a segment and each `stash` go to
 `visit!`. All others are statements, for `abstract_eval_basic_statement` and `finishrow!`; one of type `Union{}` ends the visit.
@@ -19,10 +19,10 @@ function typeinf_regions(interp::AbstractInterpreter, frame::InferenceState, nex
     waiting = isdefined(next, :result) ? next.result : nothing
     while true
         if waiting === nothing
-            segment = _bits_findnext(frame.ip.bits, 1)::Int
-            segment == -1 && return CurrentState()
-            delete!(frame.ip, segment)
-            frame.currbb = segment
+            turn = _bits_findnext(frame.ip.bits, 1)::Int
+            turn == -1 && return CurrentState()
+            delete!(frame.ip, turn)
+            frame.currbb = segment = Int(regions.source.segment[turn])
             regions.env = regions.entry[segment]::Environment
             regions.saw_latestworld = frame.bb_saw_latestworld[segment]
             row = first(frame.cfg.blocks[segment].stmts)
@@ -221,8 +221,8 @@ function visitscope!(interp::AbstractInterpreter, frame::InferenceState, env::En
     if !⊑(𝕃ᵢ, scopet, handler.scopet)
         handler.scopet = tmerge(𝕃ᵢ, scopet, handler.scopet)
         if isdefined(handler, :scope_uses)
-            for segment in handler.scope_uses
-                push!(frame.ip, segment)
+            for turn in handler.scope_uses
+                push!(frame.ip, turn)
             end
         end
     end
@@ -298,9 +298,9 @@ function followedge!(interp::AbstractInterpreter, frame::InferenceState, env::En
         end
     end
     X == 0 || (env = crossing(frame, env, X, to))
-    segment = resume_point(frame, to)
+    segment = block_for_inst(frame.cfg, to)
     changed |= joinentry!(𝕃ᵢ, frame, segment, env, length(frame.cfg.blocks[segment].preds) == 1)
-    changed && push!(frame.ip, segment)
+    changed && push!(frame.ip, Int(regions.source.turn[segment]))
     return nothing
 end
 
@@ -389,7 +389,7 @@ function queuereaders!(frame::InferenceState, row::Int)
     readers = (frame.regions::RegionState).readers
     k = Int(readers.first[row])
     while k != 0
-        push!(frame.ip, Int(readers.segment[k]))
+        push!(frame.ip, Int(readers.turn[k]))
         k = Int(readers.next[k])
     end
     return nothing
@@ -412,10 +412,10 @@ function throwto!(interp::AbstractInterpreter, frame::InferenceState, env::Envir
     body = regions.source.ir.body
     changed = showstashes!(interp, frame, Int(regions.source.stashes.at[frame.currpc]))
     T = handler.enter_idx
-    segment = handler_entry(frame, handler)
     to = first(UnifiedIR.regionrows(body, last(UnifiedIR.regions(body, T))))
+    segment = block_for_inst(frame.cfg, to)
     changed |= joinentry!(𝕃ᵢ, frame, segment, crossing(frame, env, T, to))
-    changed && push!(frame.ip, segment)
+    changed && push!(frame.ip, Int(regions.source.turn[segment]))
     return nothing
 end
 
@@ -484,7 +484,7 @@ function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, k::Int
     typ = Bottom
     if x !== UnifiedIR.UNDEF
         current = frame.currbb
-        frame.currbb = resume_point(frame, row)
+        frame.currbb = block_for_inst(frame.cfg, row)
         env = Environment(regions.stashed[k], regions.env.rows)
         if UnifiedIR.isrow(x)
             typ = rekey(𝕃ᵢ, frame, env, feed.target, nothing, env[UnifiedIR.rowof(x)].typ)
@@ -495,9 +495,9 @@ function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, k::Int
         frame.currbb = current
     end
     widenbinder!(𝕃ᵢ, frame, feed.target, p, typ) || return false
-    segment = resume_point(frame, first(UnifiedIR.regionrows(body, feed.region)))
+    segment = block_for_inst(frame.cfg, first(UnifiedIR.regionrows(body, feed.region)))
     # or it waits until something has been thrown
-    regions.entry[segment] === nothing || push!(frame.ip, segment)
+    regions.entry[segment] === nothing || push!(frame.ip, Int(regions.source.turn[segment]))
     return true
 end
 

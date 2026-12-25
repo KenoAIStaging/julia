@@ -1247,9 +1247,9 @@ function record_ssa_assign!(𝕃ᵢ::AbstractLattice, ssa_id::Int, @nospecialize
         W = frame.ip
         for r in frame.ssavalue_uses[ssa_id]
             if was_reached(frame, r)
-                usebb = resume_point(frame, r)
+                usebb = block_for_inst(frame.cfg, r)
                 if usebb != frame.currbb || r < ssa_id
-                    push!(W, usebb)
+                    push!(W, point_of_block(frame, usebb))
                 end
             end
         end

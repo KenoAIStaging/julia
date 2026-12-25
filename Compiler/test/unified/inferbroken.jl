@@ -40,7 +40,7 @@ const BROKEN = Dict{Symbol,Broken}(
             entry = Compiler.handler_entry(frame, h)
             waits = entry in frame.ip
             old(args...)
-            reached = (frame.regions === nothing ? frame.bb_states : frame.regions.entry)[entry] !== nothing
+            reached = (frame.regions === nothing ? frame.bb_states[entry] : frame.regions.entry[frame.regions.source.segment[entry]]) !== nothing
             reached && !waits && delete!(frame.ip, entry)
             return nothing
         end]),

@@ -27,8 +27,9 @@ function Source(src::CodeInfo, variables::Bool=false)
     stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg, trys, handler_at)
     uses = rowuses(b)
     needed = lastneeds(b, uses, nargs)
+    turn, segment = visitorder(b, cfg)
     return Source(ir, rowcode(ir, src, nargs), cfg, uses, assignedcalls(b, src), needed, longerneeds(uses, needed), trys, handler_at, stashes,
-        trace === nothing ? nothing : Variables(src, trace))
+        turn, segment, trace === nothing ? nothing : Variables(src, trace))
 end
 
 """
@@ -127,6 +128,61 @@ function segments(b::Body)
     end
     return CFG(blocks, index)
 end
+
+"""
+    visitorder(b::UnifiedIR.Body, cfg::CFG)
+
+In which order inference visits the segments that wait: that of their statements in the lowered code, not that of their rows. What follows a
+`block` stands behind all that is nested in it, so in
+
+    f(x) = ((x == 0 || p(x)) && return 1; g(f(x - 1)))
+
+the last row is that of the first `return`. A call of a frame that has not returned anything yet has the type `Union{}`, and some of what
+follows from that stays, as in the type of `f.(xs)`. Programs mostly have the case that ends a recursion first, and inference on
+lowered code goes by that, too. The result: for each segment its turn, and for each turn the segment. The first segment has the first turn.
+"""
+function visitorder(b::Body, cfg::CFG)
+    n = length(cfg.blocks)
+    statements = Vector{Int32}(undef, n)
+    statements[1] = 0 # inference starts there, wherever its statement is
+    ordered = true
+    statement = final = Int32(0)
+    for s in 2:n
+        at = location(b, first(cfg.blocks[s].stmts))[1]
+        if at != 0 # or it was made for no statement, and goes with what is before it
+            ordered &= at >= statement
+            statement = at
+            final = max(final, at)
+        end
+        statements[s] = statement
+    end
+    if ordered
+        for s in 1:n
+            statements[s] = s
+        end
+        return statements, statements
+    end
+    # For each statement, or none, a list of its segments
+    heads = zeros(Int32, final + 1)
+    next = Vector{Int32}(undef, n)
+    for s in n:-1:1
+        k = statements[s] + 1
+        next[s] = heads[k]
+        heads[k] = s
+    end
+    turn, segment = statements, Vector{Int32}(undef, n)
+    t = 0
+    for s in heads
+        while s != 0
+            t += 1
+            segment[t] = s
+            turn[s] = t
+            s = next[s]
+        end
+    end
+    return turn, segment
+end
+
 function segmentedge!(blocks::Vector{BasicBlock}, from::Int, to::Int)
     push!(blocks[from].succs, to)
     push!(blocks[to].preds, from)
