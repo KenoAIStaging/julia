@@ -774,6 +774,47 @@ end
     end
 end
 
+# macros that use `@view` or `@views` with another macro of their own module
+module PrivateMacroInView
+macro twice(i)
+    return :(2 * $(esc(i)))
+end
+macro view_twice(A, i)
+    return :(@view $(esc(A))[@twice($(esc(i)))])
+end
+macro view_from_twice(A)
+    return quote
+        i = 1
+        @view $(esc(A))[@twice(i):@twice(end - 2)]
+    end
+end
+macro views_twice(ex)
+    return :(@views @twice(sum($(esc(ex)))))
+end
+macro nested(A, i)
+    return :(@views sum(@view $(esc(A))[1:@twice($(esc(i)))]))
+end
+macro increment(A)
+    return :(@views $(esc(A))[@twice(1):end] .+= @twice(5))
+end
+end
+
+@testset "private macros in `@view` and `@views` in the result of a macro" begin
+    # They have to be found whether or not the module of the caller has a macro with the same name.
+    for def in (nothing, :(macro twice(i); return esc(i); end))
+        m = Module()
+        Core.eval(m, :(const P = $PrivateMacroInView; A = [1, 2, 3, 4]; $def))
+        @test Core.eval(m, :(P.@view_twice A 1)) == fill(2)
+        @test Core.eval(m, :(P.@view_from_twice A)) == 2:4
+        @test Core.eval(m, :(P.@views_twice A[1:2])) == 6
+        @test Core.eval(m, :(P.@nested A 1)) == 3
+        @test Core.eval(m, :(P.@nested A @view(A[P.@view_twice(A, 1)[]])[])) == 10
+        Core.eval(m, :(@generated generated_nested(A) = :(P.@nested A 1)))
+        @test Core.eval(m, :(generated_nested(A))) == 3
+        @test Core.eval(m, :(P.@increment A; A)) == [1, 12, 13, 14]
+    end
+end
+
 @testset "issue #18034: an isbits, IndexLinear view of an immutable Array" begin
     struct ImmutableTestArray{T, N} <: Base.DenseArray{T, N}
     end

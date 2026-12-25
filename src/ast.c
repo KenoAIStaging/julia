@@ -1001,6 +1001,10 @@ static jl_value_t *jl_invoke_julia_macro(jl_array_t *args, jl_module_t *inmodule
         ct->world_age = world;
     jl_value_t *result;
     JL_TRY {
+        // Expand a macro call in the place of the name here: generated functions can do this, but not
+        // evaluate it.
+        if (jl_is_expr(margs[0]) && ((jl_expr_t*)margs[0])->head == jl_macrocall_sym)
+            margs[0] = jl_expand_macros(margs[0], *ctx, NULL, 0, world, 0);
         margs[0] = jl_toplevel_eval(*ctx, margs[0]);
         jl_method_instance_t *mfunc = jl_apply_lookup(margs, nargs, ct->world_age);
         JL_GC_PROMISE_ROOTED(mfunc);

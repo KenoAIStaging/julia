@@ -73,6 +73,11 @@ function Base.var"@__FUNCTION__"(__context__::MacroContext)
 end
 end
 
+# See `Base.expand_in_macro_scope`
+function Base.var"@macro_scope"(__context__::MacroContext, f::SyntaxTree)
+    @ast __context__ __context__.macrocall f.value(syntax_module(__context__.macrocall))::value
+end
+
 function Base.var"@isdefined"(__context__::MacroContext, ex::SyntaxTree)
     @ast __context__ __context__.macrocall [:isdefined ex]
 end

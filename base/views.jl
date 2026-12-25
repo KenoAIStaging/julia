@@ -157,6 +157,30 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
     return ex, used_withex
 end
 
+# The result of a macro that applies `f` to the expansion of its argument `ex`. The macro names in `ex`
+# belong to the module in which the macro call was written. If the call is the result of another macro,
+# this is not `__module__`, and a macro is not told which one it is. But the name of a macro is
+# evaluated in that module. So return a second macro call, whose name is a call of `@macro_scope`: this
+# macro gets the module, and returns the function that is then called as the macro.
+function expand_in_macro_scope(f, __source__::LineNumberNode, __module__::Module, @nospecialize(ex))
+    contains_macrocall(ex) || return f(ex)
+    function scoped_macro(scope::Module)
+        return function (::LineNumberNode, ::Module)
+            expanded = macroexpand(__module__, Expr(:var"hygienic-scope", ex, scope); legacyscope=false)
+            return f(isexpr(expanded, :var"hygienic-scope") ? expanded.args[1] : expanded)
+        end
+    end
+    name = Expr(:macrocall, GlobalRef(Base, Symbol("@macro_scope")), __source__, scoped_macro)
+    return esc(Expr(:macrocall, name, __source__))
+end
+# `__module__` is the right module here, because a macro call in the name of a macro is expanded like
+# code at the top level of that module. Not so in JuliaLowering, which has another method for this.
+macro macro_scope(f)
+    return f(__module__)
+end
+contains_macrocall(@nospecialize ex) =
+    isa(ex, Expr) && (ex.head === :macrocall || any(contains_macrocall, ex.args))
+
 """
     @view A[inds...]
 
@@ -208,7 +232,11 @@ julia> A
 macro view(ex)
     Meta.isexpr(ex, :ref) || throw(ArgumentError(
         "Invalid use of @view macro: argument must be a reference expression A[...]."))
-    ex = replace_ref_begin_end!(__module__, ex)
+    return expand_in_macro_scope(__source__, __module__, ex) do ex
+        esc(_view(replace_ref_begin_end!(__module__, ex)))
+    end
+end
+function _view(ex::Expr)
     # NOTE We embed `view` as a function object itself directly into the AST.
     #      By doing this, we prevent the creation of function definitions like
     #      `view(A, idx) = xxx` in cases such as `@view(A[idx]) = xxx.`
@@ -222,7 +250,7 @@ macro view(ex)
     else
         error("unsupported replace_ref_begin_end result")
     end
-    return esc(ex)
+    return ex
 end
 
 ############################################################################
@@ -328,5 +356,7 @@ julia> A
 ```
 """
 macro views(x)
-    esc(_views(replace_ref_begin_end!(__module__, x)))
+    return expand_in_macro_scope(__source__, __module__, x) do ex
+        esc(_views(replace_ref_begin_end!(__module__, ex)))
+    end
 end
