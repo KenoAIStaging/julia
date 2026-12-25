@@ -159,7 +159,11 @@ end
             x isa Core.UpsilonNode && !isdefined(x, :val) && (frame.src.ssavaluetypes[k] = Union{})
         end
         @test !isempty(misread(frame.src))
-        @test length(through_ircode(frame, interpreter(s)).stmts) < length(good.stmts)
+        if Compiler.is_asserts() # then `convert_to_ircode!` itself notices it
+            @test_throws AssertionError through_ircode(frame, interpreter(s))
+        else
+            @test length(through_ircode(frame, interpreter(s)).stmts) < length(good.stmts)
+        end
     end
 end
 

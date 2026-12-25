@@ -210,6 +210,8 @@ function Compiler.InferenceState(result::Compiler.InferenceResult, cache_mode::U
     end
     return sv
 end
+# not by the text of a statement: the name of this module, which is in there, can have the same digits
+haschanged(@nospecialize(x)) = x isa QuoteNode ? x.value === 100 : x isa Expr && any(haschanged, x.args)
 global hostvalue::Int = 1
 host(x) = Base.add_int(hostvalue::Int, x)
 
@@ -230,10 +232,10 @@ host(x) = Base.add_int(hostvalue::Int, x)
         end
         @test same
         @test (frame.regions !== nothing) == asks
-        asks || @test any(x -> occursin("100", string(x)), frame.src.code) # it gets what it has asked for
+        asks || @test any(haschanged, frame.src.code) # it gets what it has asked for
         @test string(s.src.code) == code && s.src.ssaflags == flags
         frame = hosts
-        @test any(x -> occursin("hostvalue", string(x)), frame.src.code) && !any(x -> occursin("100", string(x)), frame.src.code)
+        @test any(x -> occursin("hostvalue", string(x)), frame.src.code) && !any(haschanged, frame.src.code)
     end
 end
 @testset "only who asks gets a frame on regions" begin
