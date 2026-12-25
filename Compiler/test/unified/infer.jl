@@ -67,6 +67,17 @@ end
     end
 end
 
+# The call would be deleted if its loop ended.
+@testset "loops that never end, unified=$unified" for unified in ENGINES
+    m = load(ENDLESS)
+    s = Session(; unified)
+    Base.invokelatest() do
+        @testset "f$i" for i in 1:length(ENDLESS)
+            @test !Compiler.is_terminates(infer(s, getglobal(m, Symbol(:f, i)), (Bool,)).result.ipo_effects)
+        end
+    end
+end
+
 @testset "the caught exception is not consistent, unified=$unified" for unified in ENGINES
     m = load(only(c for c in CASES if c.name === :exception_not_consistent).defs)
     s = Session(; unified)

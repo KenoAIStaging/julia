@@ -4656,7 +4656,7 @@ end
 end
 
 function handle_control_backedge!(interp::AbstractInterpreter, frame::InferenceState, from::Int, to::Int)
-    if from > to
+    if from >= to # also a jump to itself
         if is_effect_overridden(frame, :terminates_locally)
             # this backedge is known to terminate
         else

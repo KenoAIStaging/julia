@@ -903,6 +903,18 @@ const TERMINATES = Any[
     :(function f2(n::Int, u, v); i = 0; Base.@assume_effects :terminates_locally while i < n; i += 1; end; return i; end),
     :(function f3(n::Int, u, v); i = 0; while i < n; i += 1; end; return i; end)]
 
+# Loops that never end. In most of them the only jump back is also the first row of its region.
+const ENDLESS = Any[
+    :(function f1(c::Bool); if c; while true; end; end; return 1; end),
+    :(function f2(c::Bool); x = 1; while true; x = 2; end; end),
+    :(function f3(c::Bool); @label a; @goto a; end),
+    :(function f4(c::Bool); @label a; @goto b; @label b; @goto a; end),
+    :(function f5(c::Bool); try; while true; end; catch; end; return 1; end),
+    :(function f6(c::Bool); while true; while true; end; end; end),
+    :(function f7(c::Bool); while true; false && break; end; end),
+    :(function f8(c::Bool); @label a; if c; @goto a; else; @goto a; end; end),
+    :(function f9(c::Bool); while true; c && continue; end; end)]
+
 ##########
 # random #
 ##########
