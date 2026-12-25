@@ -3843,6 +3843,17 @@ let A = Pair{Ref{<:T}, Pair{T, Ref{<:Union{Nothing, T}}}} where T, B = Pair{Ref{
     @test typeintersect(A, B) == Union{}
 end
 
+# a subtype check that is undone leaves no inner var behind
+let F = Ref{Ref{Ref{X} where X<:Y} where Y<:Z} where Z
+    @test typeintersect(Ref{Ref{Union{Ref{T}, S}} where S<:F} where T, Ref{Ref{Union{Int, S}} where S<:Ref{T}} where T) == Union{}
+    @test typeintersect(Tuple{Ref{T}, T} where T, Tuple{Ref{Ref{<:T}}, Any} where T<:F) ==
+        Tuple{Ref{Ref{<:T}}, Ref{<:T}} where T<:F
+end
+let A = Tuple{Pair{T, S}, Vector{Vector{<:X}} where X<:Vector{<:Vector{<:S}}} where {T, S<:T},
+    B = Tuple{Pair{T, S}, Vector{Vector{<:X}} where X<:Vector{<:Vector{<:S}}} where {T<:Number, S}
+    @test typeintersect(A, B) <: A
+end
+
 abstract type A64753{T,N} end
 struct B64753{T,N,R} <: A64753{T,N} end
 @testset "issue #64718" begin

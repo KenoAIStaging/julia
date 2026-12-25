@@ -242,8 +242,9 @@ static void push_innervar(jl_varbinding_t *b, jl_value_t *v) JL_CANSAFEPOINT
     assert(jl_is_typevar(v));
     if (binding_has_innervar(b, (jl_tvar_t*)v))
         return;
-    if (b->innervars == NULL)
-        b->innervars = jl_alloc_array_1d(jl_array_any_type, 0);
+    // A saved environment can have the same array, so add `v` to a copy
+    b->innervars = b->innervars == NULL ? jl_alloc_array_1d(jl_array_any_type, 0) :
+                                          jl_array_copy(b->innervars);
     jl_array_ptr_1d_push(b->innervars, v);
 }
 
@@ -4622,9 +4623,9 @@ static int try_subtype_in_env_nonexistential(jl_value_t *a, jl_value_t *b, jl_st
     if (try_subtype_by_bounds(a, b, e))
         return 1;
     jl_savedenv_t se;
-    save_env(e, &se, 0); // Set root=0 as this is a nonexistential subtype check (no bounds change in env)
+    save_env(e, &se, 1); // the check doesn't change the bounds, but it can add inner variables
     int ret = subtype_in_env_nonexistential(a, b, e);
-    restore_env(e, &se, 0);
+    restore_env(e, &se, 1);
     free_env(&se);
     return ret;
 }
