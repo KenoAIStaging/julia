@@ -49,7 +49,7 @@ twoints(x::Int, y::Int) = x
             x = evaluated(d, mi, copy(argtypes))
             new = ownbody(x.body)
             new.sptypes = nothing
-            wrong = isempty(verify(new)) ? sameruns(ir, new, (args,); native=seed % 5 == 0 && !(writestoobjects(ir) && hastry(ir))) : "not valid: $(first(verify(new)))"
+            wrong = isempty(verify(new)) ? sameruns(ir, new, (args,); native=seed % 5 == 0) : "not valid: $(first(verify(new)))"
             out = interpret(ir, deepcopy(args))
             wrong === nothing && out.kind === :returned && !le(Const(out.value), x.rettype) && (wrong = "$(out.value) is not in $(x.rettype)")
             wrong === nothing && out.kind === :threw && x.nothrow && (wrong = "it throws")

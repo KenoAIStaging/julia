@@ -12,12 +12,6 @@ include("compile.jl")
 using .Compiler: export_codeinfo, export_ircode, import_ircode, import_ssa, verify_ir
 
 shown(ir::IR) = sprint(show, MIME"text/plain"(), ir)
-# Until code generation knows that an object used in a handler escapes, it loses what the body of
-# the `try` wrote into it.
-writes(ir::IR) = any(1:nrows(ir.body)) do i
-    kind(ir.body, i) === K_CALL && operand(ir.body, i, 1) |> x -> isliteral(x) && literal(ir.body, x) === setfield!
-end
-hastry(ir::IR) = any(i -> kind(ir.body, i) === K_TRY, 1:nrows(ir.body))
 
 "The body after a way to goto form and back."
 throughcodeinfo(ir::IR) = (src = UnifiedIR.export_codeinfo(ir, like(ir)); UnifiedIR.import_ssa(src, src.slottypes, nothing))
@@ -28,7 +22,6 @@ function throughircode(ir::IR)
 end
 
 @testset "random programs" begin
-    nnative = 0
     for seed in 1:300
         rng = Xoshiro(seed)
         ir = randomprogram(rng, rand(rng, 5:60); self=true)
@@ -42,12 +35,27 @@ end
             d === nothing || println(shown(shrink(x -> difference(interpret(x, args), interpret(trip(x), args)) !== nothing, ir)), d)
             @test d === nothing
         end
-        writes(ir) && hastry(ir) && continue
-        nnative += 1
         f = compile(ir)
         @test difference(out, outcome(() -> f(args[2], args[3]))) === nothing
     end
-    @test nnative > 100
+    # Code generation has to know that a handler sees what the body wrote into an object: nothing here says so.
+    ir = parse_ir("""
+        func(%f, %x::Int) {
+          %r = new Base.RefValue{Int}(%x)::Base.RefValue{Int}
+          try ^T (undef) {
+            call setfield!(%r, :x, 21)
+            call mayfail(%x)
+            call setfield!(%r, :x, 5)
+            exit ^T
+          } catch {
+            param %e
+            exit ^T
+          }
+          %y = call getfield(%r, :x)::Int
+          return %y
+        }""")
+    f = compile(ir)
+    @test [f(x) for x in 0:4] == [interpret(ir, Any[nothing, x]).value for x in 0:4] == [21, 5, 5, 21, 5]
 end
 
 const CALLS = Any[

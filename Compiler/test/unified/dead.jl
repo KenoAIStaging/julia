@@ -948,7 +948,7 @@ end
         unions += any(i -> isbinder(kind(ir.body, i)) && rowtype(ir, i) isa Union, 4:nrows(ir.body))
         narrowed += any(i -> isbinder(kind(new.body, i)) && rowflag(new, i) & IR_FLAG_REFINED != 0, 1:nrows(new.body))
         if !marks
-            d = sameruns(ir, new, (args,); native = seed % 4 == 0 && !(writestoobjects(ir) && hastry(ir)))
+            d = sameruns(ir, new, (args,); native=seed % 4 == 0)
         else
             out, now = interpret(ir, args), interpret(new, args)
             (out.kind === :returned && !any(e -> any(x -> x isa Exception, e), out.events)) || continue

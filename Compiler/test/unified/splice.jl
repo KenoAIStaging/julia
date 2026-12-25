@@ -463,8 +463,7 @@ function randomcalls(seeds; native::Int=4)
         out = interpret(ir, args)
         d = if out.kind in (:returned, :threw)
             new = runpass(inlineall(items), ir; state=inliningstate())
-            natively = seed % native == 0 && !(writestoobjects(new) && hastry(new))
-            sameruns(ir, new, (args,); native=natively)
+            sameruns(ir, new, (args,); native=seed % native == 0)
         end
         @test d === nothing
         # callees are shared

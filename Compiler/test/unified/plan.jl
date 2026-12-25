@@ -891,7 +891,7 @@ end
 
 @testset "random plans keep the meaning" begin
     total = Dict{Symbol,Int}()
-    nclean = nnative = 0
+    nclean = 0
     for seed in 1:600
         rng = Xoshiro(seed)
         marks = seed % 3 == 0
@@ -907,9 +907,7 @@ end
             d = difference(out, now)
             @test d === nothing
             d === nothing || (println("seed ", seed, ": ", d); break)
-            # Code generation loses writes to an object in a `try` until it knows that a handler sees them.
-            if seed % 4 == 0 && !(setfield! in old.body.literals && any(s -> s.kind === K_TRY, old.body.stmts))
-                nnative += 1
+            if seed % 4 == 0
                 g = compile(new)
                 @test difference(out, outcome(() -> g(args[2], args[3]))) === nothing
             end
@@ -918,7 +916,7 @@ end
             @test now.kind === :returned && samevalue(out.value, now.value) && sorted(out) == sorted(now)
         end
     end
-    @test nclean > 100 && nnative > 80
+    @test nclean > 100
     @test all(k -> get(total, k, 0) > 100, (:column, :region, :stash, :insert, :insertedcallback, :callback, :callee)) && total[:noreturn] > 0
 end
 

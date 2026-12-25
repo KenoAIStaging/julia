@@ -76,9 +76,6 @@ function sameruns(ir::IR, new::IR, arguments; native::Bool=true)
     return nothing
 end
 
-writestoobjects(ir::IR) = any(1:nrows(ir.body)) do i
-    kind(ir.body, i) === K_CALL && (x = operand(ir.body, i, 1); isliteral(x) && literal(ir.body, x) === setfield!)
-end
 hastry(ir::IR) = any(i -> kind(ir.body, i) === K_TRY, 1:nrows(ir.body))
 
 """
@@ -96,8 +93,7 @@ function randomruns(pass!, seeds; marks::Bool=false, native::Int=4, size=5:60)
         rng = Xoshiro(seed)
         ir = randomprogram(rng, rand(rng, size); marks, self=true)
         args = Any[nothing, rand(rng, 0:9), rand(rng, 0:9)]
-        # Code generation loses writes to an object in a `try` until it knows that a handler sees them.
-        natively = !marks && seed % native == 0 && !(writestoobjects(ir) && hastry(ir))
+        natively = !marks && seed % native == 0
         function wrong(ir)
             new = try
                 runpass(pass!, ir)

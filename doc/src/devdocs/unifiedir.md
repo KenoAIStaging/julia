@@ -217,8 +217,9 @@ Import throws an `ImportError` for damaged code, export an `ExportError` for uno
 A round trip keeps all statements that are not control flow, with their types, flags and locations. It does not keep blocks that only
 jump, phi nodes that get one value, and code that is not reached, so the result has other numbers.
 
-An object that the function makes and that the body of a `try` writes to is not part of the state of the `try`. The passes on `IRCode`
-and code generation do not know that a handler sees such an object, so imported code that had variables must not go on through them.
+An object that the function makes and that the body of a `try` writes to is not part of the state of the `try`: nothing in a body, or in the
+code that export makes of it, says that a handler sees the writes. Code generation and SROA on `IRCode` take care of that, and whoever else
+changes exported code has to do so, too.
 
 A handler uses values from before its `try` directly. If one may refer to an object, and neither the body nor what follows uses it, export
 hands it to the handler through a `PhiCNode`: code generation clears the slot of that when the `try` is left, but would keep the object of a
@@ -362,7 +363,5 @@ small = shrink(fails, programs[k])
 
 **Natively** (`compile.jl`). `compile(ir)` exports a body and makes a function of it, without inference or optimizer. `outcome` runs it, and
 `difference` compares the two outcomes. The first parameter of the body stands for the function, as in `randomprogram(rng, size; self=true)`.
-Leave out programs that write to an object in the body of a `try`, as `roundtrip.jl` does: code generation does not know yet that a
-handler sees such an object, and can lose the write although the body is right.
 
 Such a test needs a control like this one: a mistake put into the pass, to see that the test finds it.
