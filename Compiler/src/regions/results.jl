@@ -231,6 +231,10 @@ function droprest!(p::Plan, i::Int, r::Int)
     return terminator(b, r)
 end
 
+"Is this a statement that gets no value, if its type is `Union{}`, and control goes on?"
+hasnovalue(@nospecialize(stmt)) =
+    isa(stmt, UpsilonNode) || isa(stmt, PhiCNode) || isa(stmt, PhiNode) || isexpr(stmt, :the_exception)
+
 """
     finish_regions!(interp, frame::InferenceState)
 
@@ -250,7 +254,9 @@ function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
     types = src.ssavaluetypes::Vector{Any}
     infos = Vector{CallInfo}(undef, n)
     for s in 1:n
-        isterminator(code[s]) && (types[s] = Any) # one of type `Union{}` would count as a call that does not return
+        # Whoever reads such code takes type `Union{}` for a call that does not return. A jump, or a value that is never there, is none.
+        stmt = code[s]
+        (isterminator(stmt) || types[s] === Bottom && hasnovalue(stmt)) && (types[s] = Any)
         row = s <= length(x.row) ? Int(x.row[s]) : 0 # 0 if it is for no row; the layout has rows of its own, too
         info = 1 <= row <= length(ir.info) ? ir.info[row] : nothing
         infos[s] = info === nothing ? NoCallInfo() : info::CallInfo

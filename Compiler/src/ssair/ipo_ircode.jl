@@ -502,11 +502,33 @@ function renumber_ir_elements!(body::Vector{Any}, ssachangemap::Vector{Int}, lab
                     deleteat!(values, i)
                 else
                     edges[i] += ssachangemap[edges[i]]
-                    val = values[i]
-                    if isa(val, SSAValue)
-                        values[i] = SSAValue(val.id + ssachangemap[val.id])
+                    if isassigned(values, i)
+                        val = values[i]
+                        if isa(val, SSAValue)
+                            values[i] = SSAValue(val.id + ssachangemap[val.id])
+                        end
                     end
                     i += 1
+                end
+            end
+        elseif isa(el, PiNode)
+            val = el.val
+            if isa(val, SSAValue)
+                body[i] = PiNode(SSAValue(val.id + ssachangemap[val.id]), el.typ)
+            end
+        elseif isa(el, UpsilonNode)
+            if isdefined(el, :val)
+                val = el.val
+                if isa(val, SSAValue)
+                    body[i] = UpsilonNode(SSAValue(val.id + ssachangemap[val.id]))
+                end
+            end
+        elseif isa(el, PhiCNode)
+            values = el.values
+            for i = 1:length(values)
+                val = values[i]
+                if isa(val, SSAValue)
+                    values[i] = SSAValue(val.id + ssachangemap[val.id])
                 end
             end
         elseif isa(el, EnterNode)

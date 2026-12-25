@@ -178,7 +178,7 @@ function convert_to_ircode!(ci::CodeInfo, sv::OptimizationState)
     ssachangemap = labelchangemap = blockchangemap = nothing
     prevloc = 0
     while idx <= length(code)
-        if sv.insert_coverage && changed_lineinfo(ci.debuginfo, oldidx, prevloc)
+        if sv.insert_coverage && maycover(code[idx]) && changed_lineinfo(ci.debuginfo, oldidx, prevloc)
             # insert a side-effect instruction before the current instruction in the same basic block
             insert!(code, idx, Expr(:code_coverage_effect))
             splice!(codelocs, 3idx-2:3idx-3, (codelocs[3idx-2], codelocs[3idx-1], codelocs[3idx-0]))
@@ -258,6 +258,8 @@ function convert_to_ircode!(ci::CodeInfo, sv::OptimizationState)
                 end
                 oldidx = last(sv.cfg.blocks[block].stmts)
             end
+        elseif isunreachable(code[idx])
+            ssavaluetypes[idx] = Union{} # or it would be removed as something that has no effect
         end
         idx += 1
         oldidx += 1

@@ -42,7 +42,7 @@ function statementmarks(ci::CodeInfo, opt::OptimizationState)
                 continue
             end
             # In the order of the source, whether control gets there or not.
-            if opt.insert_coverage && changed_lineinfo(ci.debuginfo, s, covered)
+            if opt.insert_coverage && maycover(ci.code[s]) && changed_lineinfo(ci.debuginfo, s, covered)
                 marks[s] |= UnifiedIR.MARK_COVERED
                 covered = s
             end

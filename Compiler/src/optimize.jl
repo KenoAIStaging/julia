@@ -814,6 +814,11 @@ function reformulate_write(g::GlobalRef, sv::OptimizationState, world::UInt, edg
     return p
 end
 
+"May a `code_coverage_effect` stand before this statement? Not among phi nodes, and not between a call that throws and the `unreachable` behind it."
+maycover(@nospecialize(stmt)) =
+    !(isa(stmt, PhiNode) || isa(stmt, PhiCNode) || isunreachable(stmt))
+isunreachable(@nospecialize(stmt)) = isa(stmt, ReturnNode) && !isdefined(stmt, :val)
+
 function changed_lineinfo(di::DebugInfo, codeloc::Int, prevloc::Int)
     while true
         next = getdebugidx(di, codeloc)
