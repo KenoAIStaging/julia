@@ -3210,6 +3210,52 @@ end
 let e = only(intersection_env(Tuple{Real}, Tuple{T} where T >: Int)[2])
     @test e isa Core.SimpleVector && e[1] isa TypeVar && !e[2]
 end
+# A member of a union pins a variable for all of the left side only if no concrete
+# subtype of that can match another member, which leaves the variable undefined.
+is_constrained_env(@nospecialize(a), @nospecialize(b)) =
+    (only(intersection_env(a, b)[2])::Core.SimpleVector)[2]::Bool
+@test !is_constrained_env(Tuple{Any}, Tuple{Union{Nothing,T}} where T)
+@test !is_constrained_env(Tuple{Tuple{Any}}, Tuple{Tuple{Union{Nothing,T}}} where T)
+@test !is_constrained_env(Tuple{Real}, Tuple{Union{Int,T}} where T)
+@test !is_constrained_env(Tuple{Tuple{Real}}, Tuple{Union{Tuple{Int},Tuple{T}}} where T)
+@test !is_constrained_env(Tuple{Vector}, Tuple{Union{Vector{Int},Vector{T}}} where T)
+@test !is_constrained_env(Tuple{AbstractVector{Int}}, Tuple{Union{Vector{Int},AbstractVector{T}}} where T)
+@test is_constrained_env(Tuple{Real}, Tuple{Union{Nothing,T}} where T)
+@test is_constrained_env(Tuple{Union{Int,String}}, Tuple{Union{Nothing,T}} where T)
+@test is_constrained_env(Tuple{Any}, Tuple{Union{Vector{T},T}} where T)
+@test is_constrained_env(Tuple{Any,Any}, Tuple{Union{Nothing,T},T} where T)
+let env = intersection_env(Tuple{Tuple}, Tuple{Union{Missing,Tuple{S},S}} where {T,S<:Union{T,Int}})[2]
+    @test !env[1][2] && env[2][2] # `(1,)` pins only `S`
+end
+# Neither does a tuple of any length, unless it has another element that is always there.
+@test !is_constrained_env(Tuple{Tuple}, Tuple{Union{Ref{T},Tuple{Vararg{T}}}} where T)
+@test !is_constrained_env(Tuple{NTuple{N,Any}} where N, Tuple{Union{Ref{T},Tuple{Vararg{T}}}} where T)
+@test !is_constrained_env(Tuple{Tuple{Vararg{Integer}}}, Tuple{Tuple{Vararg{T}}} where T)
+@test !is_constrained_env(Tuple{Tuple{Vararg{Tuple{Integer}}}}, Tuple{Tuple{Vararg{Tuple{T}}}} where T)
+@test !is_constrained_env(Tuple{Vararg{Any}}, Tuple{Vararg{Union{T,Vector{T}}}} where T)
+@test is_constrained_env(Tuple{Tuple{Any,Vararg{Any}}}, Tuple{Union{Ref{T},Tuple{Vararg{T}}}} where T)
+@test is_constrained_env(Tuple{Tuple,Vector}, Tuple{Tuple{Vararg{T}},Vector{T}} where T)
+# In an invariant position the length is a part of the type.
+@test intersection_env(Tuple{Ref{Tuple}}, Tuple{Ref{Tuple{Vararg{T}}}} where T)[2] == Core.svec(Any)
+@test intersection_env(Tuple{Ref{Tuple{Vararg{Int}}}}, Tuple{Ref{<:Tuple{Vararg{T}}}} where T)[2] == Core.svec(Int)
+let f(x::Union{Nothing,T}) where {T} = T,
+    g(x::Union{Vector{Int},Vector{T}}) where {T} = T,
+    h(; x::Union{Nothing,T}=nothing) where {T} = T,
+    l(x::Union{AbstractVector{T},Tuple{Vararg{T}}}) where {T} = T,
+    call_f(r) = f(r[]),
+    call_g(r) = g(r[]::Vector),
+    call_h(r) = h(; x=r[]),
+    call_l(r) = l(r[]::Tuple)
+    @test_throws UndefVarError call_f(Ref{Any}(nothing))
+    @test_throws UndefVarError call_g(Ref{Any}([1]))
+    @test_throws UndefVarError call_h(Ref{Any}(nothing))
+    @test_throws UndefVarError call_l(Ref{Any}(()))
+    @test call_f(Ref{Any}(1)) === Int
+    @test call_g(Ref{Any}([1.0])) === Float64
+    @test call_h(Ref{Any}(1)) === Int
+    @test call_l(Ref{Any}((1, 2))) === Int
+end
+
 # A fixed tuple prefix before a free vararg length guarantees a matching
 # right-side tuple element exists, but range and maybe-empty tuple tails do not.
 let rhs = Tuple{typeof(intersection_env), Type{<:Tuple{Vararg{E}}}} where E

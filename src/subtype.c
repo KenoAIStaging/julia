@@ -74,6 +74,15 @@ typedef enum {
                      // tag): the value is `===`-certain
 } jl_bound_certainty_t;
 
+// Why some calls that match may leave an existential variable undefined, although it got a
+// bound (see `mark_maybe_unpinned`). The strongest reason wins.
+typedef enum {
+    UNPINNED_NO    = 0,
+    UNPINNED_TAIL  = 1, // the bound is from the elements of a tuple of any length, which may be empty
+    UNPINNED_UNION = 2, // the bound is from one member of a `Union` on the right, but a concrete
+                        // subtype of the left side may match another one, that pins nothing
+} jl_maybe_unpinned_t;
+
 // Linked list storing the type variable environment. A new jl_varbinding_t
 // is pushed for each UnionAll type we encounter. `lb` and `ub` are updated
 // during the computation.
@@ -122,6 +131,8 @@ typedef struct jl_varbinding_t {
     int8_t lb_required;  // a lower-bound contribution came from a covariant tuple
                          // element that is present in every concrete member of
                          // the current left-side branch
+    int8_t maybe_unpinned; // some concrete subtypes of the left side may leave this var undefined
+                           // (jl_maybe_unpinned_t)
     int8_t lb_spell;     // spelling authority (`jl_stenv_t.spell_channel`) of the
                          // contribution that supplied the current `lb` OBJECT.
                          // Among `==`-equal spellings the runtime binding takes
@@ -210,7 +221,8 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int intersection;         // true iff subtype is being called from intersection
     int emptiness_only;       // true iff intersection only needs to test for emptiness
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
-    int ignore_lb_required;   // true while checking a variable's declared bound
+    int ignore_lb_required;   // true while checking a variable's declared bound, or a member of a
+                              // union or the tail of a tuple if some calls can do without it
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
                               // UnionAll var can only alias one already in `vars`;
                               // -1 until computed from `inputs` (see `may_capture_free_var`)
@@ -402,8 +414,9 @@ static int current_env_length(jl_stenv_t *e)
 }
 
 // Per-var saved env layout:
-// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned].
-#define JL_SAVEDENV_BYTES_PER_VAR 9
+// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned,
+//  maybe_unpinned].
+#define JL_SAVEDENV_BYTES_PER_VAR 10
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -417,7 +430,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[72]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -476,6 +489,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_required;
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
+        se->buf[j++] = v->maybe_unpinned;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -581,6 +595,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_required = se->buf[j++];
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
+        v->maybe_unpinned = se->buf[j++];
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -1085,7 +1100,7 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
             int8_t saved_max = saved_cov > saved_diag ? saved_cov : saved_diag;
             if (is_leaf_typevar(v->var) && cov_count(v) > 1 && saved_max <= 1 && !vb_body_occurs_inv(v))
                 return 0; // check if a variable became diagonal from non-diagonal
-            if (v->lb_required != se->buf[j+4])
+            if (v->lb_required != se->buf[j+4] || v->maybe_unpinned != se->buf[j+7])
                 return 0; // check if envout constrainedness changed
         }
         i += 3; // lb, ub, innervars
@@ -1737,6 +1752,52 @@ static int constrains_param_static(jl_tvar_t *var, jl_value_t *typ, int covarian
     return 0;
 }
 
+// Can a concrete subtype of `x` match a member of `u` other than `chosen` that does not pin `var`?
+static int may_match_without_var(jl_value_t *x, jl_value_t *u, jl_value_t *chosen, jl_tvar_t *var) JL_CANSAFEPOINT
+{
+    if (u == chosen)
+        return 0;
+    if (jl_is_uniontype(u))
+        return may_match_without_var(x, ((jl_uniontype_t*)u)->a, chosen, var) ||
+               may_match_without_var(x, ((jl_uniontype_t*)u)->b, chosen, var);
+    return !constrains_param_static(var, u, 1) && !obviously_disjoint_(x, u, 0, 1);
+}
+
+// Can matching `t` give `vb` a value, itself or by the bound of a variable that occurs in `t`?
+static int may_pin_var(jl_stenv_t *e, jl_value_t *t, jl_varbinding_t *vb) JL_NOTSAFEPOINT
+{
+    if (jl_has_typevar(t, vb->var))
+        return 1;
+    // only the variables further in can have a bound with this one
+    for (jl_varbinding_t *v = e->vars; v != vb; v = v->prev) {
+        if (v->var != NULL && jl_has_typevar(v->var->ub, vb->var) && may_pin_var(e, t, v))
+            return 1;
+    }
+    return 0;
+}
+
+// The left side matches `y`, but some concrete subtypes of it may not need that. Mark the
+// variables that `y` can pin, and that such a subtype may leave undefined. Return whether there
+// is such a variable.
+//  - If `u` is a union, `x` is matched with its member `y`: `Any` matches the `T` in
+//    `Union{Nothing,T}`, while `Nothing` matches the other member.
+//  - If `u` is NULL, `y` is the element type of a tuple of any length: `Tuple{Vararg{Any}}`
+//    matches `Tuple{Vararg{T}}`, while `Tuple{}` has no element.
+static int mark_maybe_unpinned(jl_stenv_t *e, jl_value_t *x, jl_value_t *y, jl_value_t *u) JL_CANSAFEPOINT
+{
+    int marked = 0;
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
+        if (v->var == NULL || !v->existential || !may_pin_var(e, y, v) ||
+            (u != NULL && !may_match_without_var(x, u, y, v->var)))
+            continue;
+        jl_maybe_unpinned_t why = u != NULL ? UNPINNED_UNION : UNPINNED_TAIL;
+        if (v->maybe_unpinned < why)
+            v->maybe_unpinned = why;
+        marked = 1;
+    }
+    return marked;
+}
+
 static void mark_required_tuple_element(jl_stenv_t *e, jl_value_t *rhs) JL_NOTSAFEPOINT
 {
     if (e->ignore_lb_required)
@@ -2139,11 +2200,19 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         // however, is present in every concrete member even when the tuple tail
         // length is free, so a statically constraining right-side element at that
         // position records `lb_required` while matching that tuple element.
+        // Such an element is also needed if some concrete members can match without
+        // the one that pinned the variable (see `mark_maybe_unpinned`).
         int eff_constrained = (vb.occurs_inv ||
             (cov_count(&vb) && u->var->lb == jl_bottom_type &&
-             (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
+             (vb.lb_certainty > BOUND_PROXY || vb.lb_required))) &&
+            (!vb.maybe_unpinned || vb.lb_required);
         jl_value_t *val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar,
                                                         eff_constrained);
+        // A tail keeps a value that it determines, although an empty one does not bind it.
+        if (vb.maybe_unpinned == UNPINNED_UNION && !eff_constrained && !jl_is_svec(val)) {
+            new_tvar = jl_is_type(val) ? (jl_value_t*)jl_new_typevar(u->var->name, val, val) : (jl_value_t*)u->var;
+            val = wrap_tvar_env(new_tvar, 0);
+        }
         jl_value_t *oldval = e->envout[e->envidx];
         // if we try to assign different variable values (due to checking
         // multiple union members), consider the value unknown. Use AND
@@ -2274,8 +2343,18 @@ static int subtype_tuple_varargs(
             // in Vararg{T1} <: Vararg{T2}, need to check subtype twice to
             // simulate the possibility of multiple arguments, which is needed
             // to implement the diagonal rule correctly.
-            if (!subtype(xp0, yp0, e, param)) return 0;
-            if (x_reps < 2 && !subtype(xp0, yp0, e, PARAM_COVARIANT)) return 0;
+            // If the left side can be empty here, nothing inside of it is present in every
+            // call. In an invariant position that needs a variable for the length.
+            int saved_ignore = e->ignore_lb_required;
+            if (vx == 1 && e->envsz > 0 &&
+                (xp1 ? xlv != NULL && !xlv->existential && !jl_is_long(xl) : e->invdepth == 0) &&
+                mark_maybe_unpinned(e, xp0, yp0, NULL))
+                e->ignore_lb_required = 1;
+            int sub = subtype(xp0, yp0, e, param) &&
+                      (x_reps >= 2 || subtype(xp0, yp0, e, PARAM_COVARIANT));
+            e->ignore_lb_required = saved_ignore;
+            if (!sub)
+                return 0;
         }
     }
 constrain_length:
@@ -3044,8 +3123,21 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
             jl_varbinding_t *xx = lookup(e, (jl_tvar_t *)x);
             ui = ((xx && xx->existential) || jl_has_free_typevars(y)) && pick_union_decision(e, 1);
         }
-        if (ui == 1)
+        if (ui == 1) {
+            jl_value_t *u = y;
             y = pick_union_element(y, e, 1);
+            // a call cannot narrow a concrete type, a `Type{X}`, or an invariant parameter any further
+            if (e->envsz > 0 && !jl_is_concrete_type(x) &&
+                ((e->invdepth == 0 && !jl_is_some_Type(x)) || jl_has_free_typevars(x)) &&
+                mark_maybe_unpinned(e, x, y, u)) {
+                // nothing inside of this member is present in every call
+                int saved_ignore = e->ignore_lb_required;
+                e->ignore_lb_required = 1;
+                int sub = subtype(x, y, e, param);
+                e->ignore_lb_required = saved_ignore;
+                return sub;
+            }
+        }
     }
     // An internal `Intersect` meet node is only ever produced as an existential
     // upper bound, so it can appear on the right (`x <: a ∩ b`) but never on the
@@ -6552,6 +6644,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
             me->buf[m+7] = v->lb_spell;
         if (!v->pinned)
             me->buf[m+8] = 0;
+        if (v->maybe_unpinned > me->buf[m+9])
+            me->buf[m+9] = v->maybe_unpinned;
         m = m + JL_SAVEDENV_BYTES_PER_VAR;
         n = n + 3;
         v = v->prev;
