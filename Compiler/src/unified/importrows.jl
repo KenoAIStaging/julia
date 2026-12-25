@@ -859,13 +859,17 @@ end
 "The statements of node `v` and all that follows from its terminator."
 function visitnode!(c::Import, v::Int)
     setnode!(c, v)
-    c.trace === nothing || traceentry!(c, c.trace, v)
+    c.trace === nothing || tracevariables!(c, c.trace, c.first, v)
     lo, hi = c.first, c.last
     k = c.nodes.ending[v]
     if k === END_BRANCH || k === END_ENTER
         statements!(c, lo, hi - 1)
         iscovered(c, hi) && coverage!(c, hi)
-        c.trace === nothing || k === END_BRANCH || lo == hi || traceenter!(c, c.trace, v)
+        if c.trace !== nothing && k === END_ENTER && lo != hi
+            # In the lowered code a block starts here. Its body or the handler may read a variable that `v` assigns.
+            body, handler = Int(c.g.succ1[v]), Int(c.g.succ2[v])
+            tracevariables!(c, c.trace, hi, body, handler == 0 ? body : handler)
+        end
         return nest!(c, v)
     elseif k === END_JUMP
         statements!(c, lo, hi)
@@ -875,19 +879,17 @@ function visitnode!(c::Import, v::Int)
     end
     return nothing
 end
-"The variables where node `v` starts, for `trace`."
-function traceentry!(c::Import, trace::Trace, v::Int)
-    for i in 1:c.src.nslots
-        islive(c, v, i) && push!(trace.entries, Entry(c.first % Int32, i % Int32, state(c, i)))
-    end
-    return nothing
-end
-"The same where node `v` enters a `try`: in the lowered code a block starts there. Its body or the handler may read a variable that `v` assigns."
-function traceenter!(c::Import, trace::Trace, v::Int)
-    body, handler = Int(c.g.succ1[v]), Int(c.g.succ2[v])
-    for i in 1:c.src.nslots
-        islive(c, body, i) || handler != 0 && islive(c, handler, i) || continue
-        push!(trace.entries, Entry(c.last % Int32, i % Int32, state(c, i)))
+"What the variables that are live at node `u` or `v` are at statement `s`, for `trace`."
+function tracevariables!(c::Import, trace::Trace, s::Int, u::Int, v::Int=u)
+    c.nlive == 0 && return nothing
+    live, words = c.vars.live, c.words
+    for k in 1:words
+        x = live[(u-1)*words+k] | live[(v-1)*words+k]
+        while x != 0
+            i = Int(c.vars.list[64k-63+trailing_zeros(x)])
+            x &= x - 1
+            i <= c.src.nslots && push!(trace.entries, Entry(s % Int32, i % Int32, state(c, i)))
+        end
     end
     return nothing
 end

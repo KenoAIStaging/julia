@@ -837,6 +837,16 @@ end
     @test isequal(throwing(() -> run(ir, nothing), 0), throwing(() -> rungoto(code, n), 0))
 end
 
+@testset "what a trace says of the variables" begin
+    # A block starts at the `EnterNode`. The body needs `x` and `z`, and the handler `y`.
+    f(x) = (y = t(x); z = t(y); try; t(z); catch; return y; end; x)
+    src = lowered(only(methods(f)))
+    trace = UnifiedIR.Trace(length(src.code))
+    verified(import_slots(src, anyargs(2), Core.svec(), trace))
+    enter = findfirst(x -> x isa EnterNode, src.code)
+    @test sort!([src.slotnames[e.slot] for e in trace.entries if e.stmt == enter]) == [:x, :y, :z]
+end
+
 @testset "nothing is left from the import before" begin
     x, v = SSAValue, SlotNumber(2)
     # a variable without a value, after many literals
