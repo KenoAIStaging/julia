@@ -195,6 +195,47 @@ end
     @test open(fd, tempname(), "w") isa RawFD
 end
 
+@testset "reads from an IOStream that isn't readable (#50584)" begin
+    mktempdir() do dir
+        path = joinpath(dir, "file")
+        write(path, "some text")
+        closed = open(path)
+        read(closed, UInt8) # puts the rest into the buffer
+        close(closed)
+        writeonly = open(path, "a")
+        write(writeonly, ", and more")
+        output = open(joinpath(dir, "output"), "w")
+        for io in (writeonly, closed)
+            @test !isreadable(io)
+            @test eof(io)
+            for f in (read, readavailable, readline, peek,
+                      io -> read(io, String),
+                      io -> read(io, 3),
+                      io -> read(io, 3, all=false),
+                      io -> read(io, UInt8),
+                      io -> read(io, Int32),
+                      io -> read(io, Char),
+                      io -> read!(io, zeros(UInt8, 3)),
+                      io -> readbytes!(io, zeros(UInt8, 3)),
+                      io -> readbytes!(io, zeros(UInt8, 3), all=false),
+                      io -> readuntil(io, 0x0a),
+                      io -> readuntil(io, 'x'),
+                      io -> readuntil(io, 'é'),
+                      io -> copyuntil(IOBuffer(), io, 'x'),
+                      io -> copyuntil(output, io, 'x'),
+                      io -> copyline(IOBuffer(), io))
+                @test_throws ArgumentError("read failed, IOStream is not readable") f(io)
+                @test !islocked(io.lock)
+            end
+        end
+        close(output)
+        # the failed reads leave the stream writable
+        write(writeonly, "!")
+        close(writeonly)
+        @test read(path, String) == "some text, and more!"
+    end
+end
+
 @testset "closed IOStream (#64218)" begin
     mktemp() do _, file
         close(file)

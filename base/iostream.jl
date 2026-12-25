@@ -80,8 +80,8 @@ stat(s::IOStream) = stat(fd(s))
 
 Check if the stream is not yet closed.
 
-A closed `IOStream` may still have data to read in its buffer,
-use [`eof`](@ref) to check for the ability to read data.
+Closing an `IOStream` discards the data in its buffer, so a closed one can't be read.
+Use [`eof`](@ref) to check for the ability to read data.
 
 Use the `FileWatching` package to be notified when a file might be writable or readable.
 """
@@ -104,6 +104,16 @@ end
 iswritable(s::IOStream) = isopen(s) && ccall(:ios_get_writable, Cint, (Ptr{Cvoid},), s.ios)!=0
 
 isreadable(s::IOStream) = isopen(s) && ccall(:ios_get_readable, Cint, (Ptr{Cvoid},), s.ios)!=0
+
+@noinline _throw_not_readable(::IOStream) =
+    throw(ArgumentError("read failed, IOStream is not readable"))
+
+# For reads that throw if they don't get all the bytes they need. Checking `isreadable` only
+# then keeps it out of loops that read single bytes.
+@noinline function _throw_short_read(s::IOStream)
+    isreadable(s) || _throw_not_readable(s)
+    throw(EOFError())
+end
 
 """
     truncate(file, n)
@@ -430,6 +440,7 @@ bytesavailable(s::IOStream) = @_lock_ios s ccall(:jl_nb_available, Int32, (Ptr{C
 
 function readavailable(s::IOStream; cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     lock(s.lock)
     nb = ccall(:jl_nb_available, Int32, (Ptr{Cvoid},), s.ios)
     if nb == 0
@@ -448,9 +459,7 @@ end
 
 function read(s::IOStream, ::Type{UInt8})
     b = @_lock_ios s ccall(:ios_getc, Cint, (Ptr{Cvoid},), s.ios)
-    if b == -1
-        throw(EOFError())
-    end
+    b == -1 && _throw_short_read(s)
     return b % UInt8
 end
 
@@ -462,7 +471,7 @@ function read(s::IOStream, T::Union{Type{Int16},Type{UInt16},Type{Int32},Type{UI
     l && lock(_lock)
     if ccall(:jl_ios_buffer_n, Cint, (Ptr{Cvoid}, Csize_t), s.ios, n) != 0
         l && unlock(_lock)
-        throw(EOFError())
+        _throw_short_read(s)
     end
     x = ccall(:jl_ios_get_nbyte_int, UInt64, (Ptr{Cvoid}, Csize_t), s.ios, n) % T
     l && unlock(_lock)
@@ -476,9 +485,7 @@ end
 
 function unsafe_read(s::IOStream, p::Ptr{UInt8}, nb::UInt)
     nr = @_lock_ios s ccall(:ios_readall, Csize_t, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t), s, p, nb)
-    if nr != nb
-        throw(EOFError())
-    end
+    nr == nb || _throw_short_read(s)
     nothing
 end
 
@@ -489,6 +496,7 @@ take!(s::IOStream) =
 
 function readuntil(s::IOStream, delim::UInt8; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     @_lock_ios s ccall(:jl_readuntil, Vector{UInt8}, (Ptr{Cvoid}, UInt8, UInt8, UInt8), s.ios, delim, 0, !keep)
 end
 
@@ -498,17 +506,20 @@ function readuntil_string(s::IOStream, delim::UInt8, keep::Bool)
 end
 function readuntil(s::IOStream, delim::AbstractChar; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     tok = check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     return isascii(delim) ? readuntil_string(s, delim % UInt8, keep) :
         takestring!(copyuntil(IOBuffer(sizehint=70), s, delim; keep, cancel=tok))
 end
 
 function readline(s::IOStream; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     @_lock_ios s ccall(:jl_readuntil, Ref{String}, (Ptr{Cvoid}, UInt8, UInt8, UInt8), s.ios, '\n', 1, keep ? 0 : 2)
 end
 
 function copyuntil(out::IOBuffer, s::IOStream, delim::UInt8; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     ensureroom(out, 1) # make sure we can read at least 1 byte, for iszero(n) check below
     while true
         d = out.data
@@ -534,6 +545,7 @@ end
 
 function copyuntil(out::IOStream, s::IOStream, delim::UInt8; keep::Bool=false, cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     @_lock_ios out @_lock_ios s ccall(:ios_copyuntil, Csize_t,
         (Ptr{Cvoid}, Ptr{Cvoid}, UInt8, Cint), out.ios, s.ios, delim, keep)
     return out
@@ -599,10 +611,12 @@ all stream types support the `all` option.
 function readbytes!(s::IOStream, b::MutableDenseArrayType{UInt8}, nb=length(b); all::Bool=true,
                     cancel::CancelTokenArg=DEFAULT_CANCEL)
     check_cancel_arg(cancel)
+    isreadable(s) || _throw_not_readable(s)
     return all ? readbytes_all!(s, b, nb) : readbytes_some!(s, b, nb)
 end
 
 function read(s::IOStream)
+    isreadable(s) || _throw_not_readable(s)
     # First we try to fill the buffer. If that gives us the whole file,
     # copy it out and return. Otherwise look at the file size and use it
     # to prealloate space. Determining the size requires extra syscalls,
@@ -657,8 +671,6 @@ end
 
 function peek(s::IOStream, ::Type{UInt8})
     b = @_lock_ios s ccall(:ios_peekc, Cint, (Ptr{Cvoid},), s.ios)
-    if b == -1
-        throw(EOFError())
-    end
+    b == -1 && _throw_short_read(s)
     return b % UInt8
 end

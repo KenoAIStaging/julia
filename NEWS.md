@@ -125,6 +125,9 @@ New library features
 Standard library changes
 ------------------------
 
+* Reading from an `IOStream` that is closed or was not opened for reading now throws an
+  `ArgumentError`, like reading from such an `IOBuffer`, instead of returning no data or throwing
+  an `EOFError` ([#50584]).
 
 #### Dates
 
