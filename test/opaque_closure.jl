@@ -246,6 +246,74 @@ end
 
 @test_throws MethodError (@opaque x->x+1)(1, 2)
 
+# A call checks its arguments and its result against the type of the closure, also if it is inlined
+oc_check_arg(r) = (@opaque (x::Int)->(x, 1))(r[])
+oc_check_vararg(r) = (@opaque (x::Int...)->x)(1, r[])
+oc_check_unused(r) = ((@opaque (x::Int)->x)(r[]); 1)
+oc_check_semiconcrete(r) = (@opaque (x::Int, n)->(s = 1; for i = 1:n; s *= i; end; (x, s)))(r[], 4)
+oc_check_result(r) = (@opaque Tuple{Any}->Int x->x)(r[]) + 1
+oc_check_result_unused(r) = ((@opaque Tuple{Any}->Int x->x)(r[]); 1)
+oc_check_result_loop(r) = (@opaque Tuple{Any,Int}->Int (x, n)->(for i = 1:n; x === i && return i; end; x))(r[], 3)
+oc_check_result_noinline(r) = @noinline((@opaque Tuple{Any}->Int x->x)(r[])) + 1
+oc_check_both(r) = (@opaque Tuple{Union{Int,Float64}}->Int x->x)(r[])
+oc_check_constprop(b) = (b ? (@opaque Tuple{Int}->Int x->x > 0 ? x : 0.5)(1) : (@opaque Tuple{Int}->Int x->x > 0 ? x : 0.5)(-1))
+for f in (oc_check_arg, oc_check_vararg, oc_check_unused, oc_check_semiconcrete, oc_check_result,
+          oc_check_result_unused, oc_check_result_loop, oc_check_result_noinline, oc_check_both)
+    for r in (Ref{Any}(2.5), Ref{Union{Int,Float64}}(2.5))
+        err = try f(r) catch e; e end
+        @test err === TypeError(:typeassert, "", Int, 2.5)
+    end
+end
+@test oc_check_arg(Ref{Any}(2)) === (2, 1)
+@test oc_check_vararg(Ref{Any}(2)) === (1, 2)
+@test oc_check_unused(Ref{Any}(2)) === 1
+@test oc_check_semiconcrete(Ref{Any}(2)) === (2, 24)
+@test oc_check_result(Ref{Any}(2)) === 3
+@test oc_check_result_unused(Ref{Any}(2)) === 1
+@test oc_check_result_loop(Ref{Any}(5)) === 5
+@test oc_check_result_noinline(Ref{Any}(2)) === 3
+@test oc_check_both(Ref{Any}(2)) === 2
+@test_throws TypeError oc_check_both(Ref{Any}("a"))
+@test oc_check_constprop(true) === 1
+@test_throws TypeError oc_check_constprop(false)
+# the arguments are checked in their order and before the body runs, the result after it
+oc_check_order(log, r, s) = (@opaque Tuple{Int,Int}->Int (x, y)->(push!(log, x); y > 0 ? log[1] : y))(r[], s[])
+let log = Any[]
+    @test (try oc_check_order(log, Ref{Any}('a'), Ref{Any}('b')) catch e; e.got end) === 'a'
+    @test (try oc_check_order(log, Ref{Any}(1), Ref{Any}('b')) catch e; e.got end) === 'b'
+    @test isempty(log)
+    @test oc_check_order(log, Ref{Any}(1), Ref{Any}(2)) === 1
+    log[1] = "a"
+    @test (try oc_check_order(log, Ref{Any}(3), Ref{Any}(2)) catch e; e.got end) === "a"
+    @test log == Any["a", 3]
+end
+# also if inference knows only a bound of the declared types
+oc_check_result_bound(t, x) = (@opaque Tuple{Float64}->(t[]) y->y)(x)
+oc_check_result_bound_unused(t, x) = ((@opaque Tuple{Float64}->(t[]) y->y)(x); 1)
+oc_check_arg_bound(t, x) = (T = t[]; (@opaque (y::T)->y)(x))
+for f in (oc_check_result_bound, oc_check_result_bound_unused, oc_check_arg_bound)
+    for t in (Ref{Type{<:Real}}, Ref{Any})
+        @test_throws TypeError f(t(Int), 2.5)
+        @test f(t(Float64), 2.5) === (f === oc_check_result_bound_unused ? 1 : 2.5)
+    end
+end
+# or if the declared result is a range of types
+@eval oc_check_result_range(r) = $(Expr(:opaque_closure, :(Tuple{Any}), :(Union{}), :Int, true, :(x->x)))(r[])
+@test oc_check_result_range(Ref{Any}(2)) === 2
+@test_throws TypeError oc_check_result_range(Ref{Any}(2.5))
+# such calls are still inlined, with only the checks that are needed
+for (f, argt, n) in ((x->(@opaque Tuple{Int}->Int y->(y > 0 ? y + x : 0.5))(1), (Int,), 0),
+                     (x->(@opaque (y::Int, z)->(y, z))(x, x), (Any,), 1),
+                     (x->(@opaque (y::Int...)->y)(1, x), (Any,), 1),
+                     (x->((@opaque (y::Int)->y)(x); 1), (Any,), 1),
+                     (x->(@opaque Tuple{Any}->Int y->y)(x), (Any,), 1),
+                     (x->(@opaque Tuple{Any}->Int y->(for i = 1:3; y === i && return i; end; y))(x), (Any,), 1),
+                     (x->(@opaque Tuple{Union{Int,Float64}}->Int y->y)(x), (Any,), 2))
+    code = only(code_typed(f, argt))[1].code
+    @test !any(stmt -> Meta.isexpr(stmt, (:new_opaque_closure, :invoke)), code)
+    @test count(stmt -> Meta.isexpr(stmt, :call) && stmt.args[1] === GlobalRef(Core, :typeassert), code) == n
+end
+
 # https://github.com/JuliaLang/julia/issues/40409
 const GLOBAL_OPAQUE_CLOSURE = @opaque () -> 123
 call_global_opaque_closure() = GLOBAL_OPAQUE_CLOSURE()

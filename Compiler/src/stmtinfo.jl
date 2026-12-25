@@ -704,10 +704,14 @@ struct OpaqueClosureCallInfo <: CallInfo
     match::MethodMatch
     result::Union{Nothing,InferredCallResult}
     needs_mi_edge::Bool # targetless body-derived facts require an invalidation target
+    # the type of the closure, if the call has to check its arguments or its result against it,
+    # which the body of the closure does not do; otherwise `nothing`
+    typecheck::Any
+    OpaqueClosureCallInfo(edge::Union{Nothing,CodeInstance}, match::MethodMatch,
+                          result::Union{Nothing,InferredCallResult}, needs_mi_edge::Bool=false,
+                          @nospecialize(typecheck=Core.OpaqueClosure)) =
+        new(edge, match, result, needs_mi_edge, typecheck)
 end
-OpaqueClosureCallInfo(edge::Union{Nothing,CodeInstance}, match::MethodMatch,
-                      result::Union{Nothing,InferredCallResult}) =
-    OpaqueClosureCallInfo(edge, match, result, false)
 function add_edges_impl(edges::Vector{Any}, info::OpaqueClosureCallInfo)
     edge = info.edge
     if edge === nothing && (info.needs_mi_edge || info.result !== nothing)

@@ -1502,8 +1502,52 @@ end
 function handle_opaque_closure_call!(todo::Vector{Pair{Int,Any}},
     ir::IRCode, idx::Int, stmt::Expr, info::OpaqueClosureCallInfo,
     flag::UInt32, sig::Signature, state::InliningState)
-    handle_single_case!(todo, ir, idx, stmt, opaque_closure_call_item(info, flag, sig, state))
+    item = opaque_closure_call_item(info, flag, sig, state)
+    if info.typecheck !== nothing && item !== nothing
+        idx = insert_opaque_closure_typechecks!(ir, idx, stmt, info.typecheck, state)
+        idx === nothing && return nothing
+    end
+    handle_single_case!(todo, ir, idx, stmt, item)
     return nothing
+end
+
+# A call of an opaque closure checks its arguments and its result against the type of the closure.
+# Neither the body of the closure nor an `:invoke` of it does that, so insert the checks before and
+# after the call. Return the new index of the call, or `nothing` if the call has to stay as it is:
+# if the type to check against is only known at run time, or if a check always fails.
+function insert_opaque_closure_typechecks!(ir::IRCode, idx::Int, stmt::Expr, @nospecialize(octype),
+    state::InliningState)
+    𝕃ₒ = optimizer_lattice(state.interp)
+    argt, declared = (unwrap_unionall(octype)::DataType).parameters
+    (isa(argt, DataType) && !has_free_typevars(argt)) || return nothing
+    argchecks = Pair{Int,Any}[]
+    for i = 2:length(stmt.args)
+        argtype, checktype = argextype(stmt.args[i], ir), fieldtype(argt, i-1)
+        ⊑(𝕃ₒ, argtype, checktype) && continue
+        tmeet(𝕃ₒ, argtype, checktype) === Bottom && return nothing
+        push!(argchecks, i => checktype)
+    end
+    inst = ir[SSAValue(idx)]
+    rt = inst[:type]
+    check_result = !⊑(𝕃ₒ, rt, isa(declared, TypeVar) ? declared.ub : declared)
+    if check_result
+        # `new_opaque_closure` chooses the value of a variable, depending on the inferred result
+        (isa(declared, TypeVar) || has_free_typevars(declared)) && return nothing
+        tmeet(𝕃ₒ, rt, declared) === Bottom && return nothing
+    end
+    for (i, checktype) in argchecks
+        checked = tmeet(𝕃ₒ, argextype(stmt.args[i], ir), checktype)
+        stmt.args[i] = insert_node!(ir, idx,
+            NewInstruction(Expr(:call, GlobalRef(Core, :typeassert), stmt.args[i], checktype), checked))
+    end
+    check_result || return idx
+    call = insert_node!(ir, idx, NewInstruction(inst))
+    inst[:stmt] = Expr(:call, GlobalRef(Core, :typeassert), call, declared)
+    inst[:type] = tmeet(𝕃ₒ, rt, declared)
+    inst[:info] = NoCallInfo()
+    inst[:flag] = IR_FLAG_NULL
+    add_inst_flag!(inst, ir, state)
+    return call.id
 end
 
 function handle_modifyop!_call!(ir::IRCode, idx::Int, stmt::Expr, info::ModifyOpInfo, state::InliningState)

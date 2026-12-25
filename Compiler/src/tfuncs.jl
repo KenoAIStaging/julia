@@ -2588,8 +2588,10 @@ end
     t = (argt_exact ? Core.OpaqueClosure{argt, T} : Core.OpaqueClosure{<:argt, T}) where T
     t = lbt == ubt ? t{ubt} : (t{T} where lbt <: T <: ubt)
 
-    (isa(source, Const) && isa(source.val, Method)) || return t
-    if argt_exact && isa(argt, DataType) && argt.name === Tuple.name &&
+    # Calls check their arguments and their result against the type of the closure at run time.
+    # If only a bound of it is known, inference can't tell whether these checks succeed.
+    (argt_exact && ub_exact && isa(source, Const) && isa(source.val, Method)) || return t
+    if isa(argt, DataType) && argt.name === Tuple.name &&
        !is_valid_oc_argtype(argt, source.val)
         return Bottom
     end

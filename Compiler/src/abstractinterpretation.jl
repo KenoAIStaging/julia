@@ -3225,6 +3225,7 @@ end
                 end
             end
         end
+        typecheck = nothing
         if check # analyze implicit type asserts on argument and return type
             ftt = closure.typ
             rty = (unwrap_unionall(ftt)::DataType).parameters[2]
@@ -3232,10 +3233,11 @@ end
             if !(rt ⊑ rty && match.spec_types ⊑ ocsig_box.contents)
                 effects = Effects(effects; nothrow=false)
                 exct = exct ⊔ TypeError
+                typecheck = ftt
             end
         end
         rt = from_interprocedural!(interp, rt, sv, arginfo, match.spec_types, sstate.vtypes)
-        info = OpaqueClosureCallInfo(edge, match, call_result, result.needs_mi_edge)
+        info = OpaqueClosureCallInfo(edge, match, call_result, result.needs_mi_edge, typecheck)
         return CallMeta(rt, exct, effects, info)
     end
 end
