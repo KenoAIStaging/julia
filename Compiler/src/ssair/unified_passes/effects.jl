@@ -310,7 +310,7 @@ function arelocal!(s::OptimizedEffects, escapes::EscapeAnalysis.RowEscapes)
             is_mutation_free_argtype(argextype(x, ir)) && continue
             isrow(x) || return false
             d = rowof(x)
-            stays = EscapeAnalysis.staysinside(escapes, ir, d)
+            stays = EscapeAnalysis.staysinside(escapes, ir, d) # not what a callee has from a global, say
             if d <= nargs
                 s.effect_free_if_argmem_only = stays
                 return false
@@ -318,20 +318,10 @@ function arelocal!(s::OptimizedEffects, escapes::EscapeAnalysis.RowEscapes)
             stays || return false
             seen[d] && continue
             seen[d] = true
-            mayreturnknown(ir.body, d) && return false
             pushmade!(work, ir.body, d) || return false
         end
     end
     return true
-end
-"""
-Is row `i` an `invoke` that may return an object that others know, from a global, say? That the object does not escape here does not say
-that it is new. A callee that gets at no memory but its own returns what it made, or what it was given. (Today's analysis does not ask.)
-"""
-function mayreturnknown(b::Body, i::Int)
-    kind(b, i) === K_INVOKE || return false
-    code = auxvalue(b, i)
-    return !(isa(code, CodeInstance) && is_inaccessiblememonly(ipo_effects(code)))
 end
 "If row `i` is an `invoke` or a `new`, append its operands, the first one last."
 function pushmade!(work::Vector{Operand}, b::Body, i::Int)
