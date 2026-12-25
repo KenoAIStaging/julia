@@ -82,7 +82,8 @@ function Compiler.InferenceState(result::InferenceResult, cache_mode::UInt8, x::
     return Compiler.with_lowered_code(x, sv, src)
 end
 
-specialization(@nospecialize(f), types...) = Base.method_instance(f, types)
+# (`Base.method_instance` is for types that a call can have: with `Any` or a union it breaks an assertion of the method cache.)
+specialization(@nospecialize(f), types...) = only(Base.method_instances(f, types, Base.get_world_counter()))
 "Infers `f` and gives the listener, and all that it has about the frame of `f` itself."
 function listen(unified::Bool, @nospecialize(f), types...; kws...)
     x = Listener(unified; kws...)
