@@ -4,6 +4,7 @@
 # expectation is what the function does, what its source says, and what inference on lowered code answers.
 
 include("setup.jl")
+include("../irutils.jl")
 
 using InteractiveUtils: @code_typed, @code_warntype, code_warntype
 using Core.IR
@@ -73,10 +74,11 @@ end
 
 @testset "code_typed of $f$(types(xs))" for (f, xs...) in CALLS
     slots, regions = engine(false), engine(true)
-    unopt, rt = only(onregions(() -> code_typed(f, types(xs); optimize=false, interp=regions, debuginfo=:source)))
+    unopt = onregions(() -> unoptimized(regions, f, types(xs)))
+    rt = unopt.rettype
     old, oldrt = only(code_typed(f, types(xs); optimize=false, interp=slots))
     m = only(methods(f, types(xs)))
-    @test rt == oldrt && unopt.rettype == rt
+    @test rt == oldrt
     @test isempty(Compiler.validate_code(Compiler.specialize_method(Base._which(Base.signature_type(f, types(xs)))), unopt))
     # the arguments under their names, and no other variable
     @test unopt.slotnames == old.slotnames[1:m.nargs] && unopt.nargs == old.nargs && unopt.isva == old.isva
@@ -94,10 +96,14 @@ end
         @test Meta.isexpr(unopt.code[i], (:call, :invoke, :static_parameter, :throw_undef_if_not, :foreigncall, :new)) || unopt.code[i] isa GlobalRef
         @test unopt.code[i+1] === ReturnNode()
     end
+    # who asks for code that is not optimized gets it with all variables, whatever infers
+    read, readrt = only(code_typed(f, types(xs); optimize=false, interp=engine(true)))
+    @test read.slotnames == old.slotnames && read.slottypes == old.slottypes && read.ssavaluetypes == old.ssavaluetypes && readrt == rt
+    @test sprint(show, read) == sprint(show, old)
     opt, optrt = only(code_typed(f, types(xs); interp=regions))
     @test optrt == rt
     # each stop on the way gives code that is valid
-    for stop in Compiler.ALL_PASS_NAMES
+    for stop in Compiler.pass_names(regions)
         ir, _ = only(Base.code_ircode(f, types(xs); interp=regions, optimize_until=stop))
         @test (Compiler.verify_ir(Compiler.compact!(Compiler.copy(ir))); true)
     end
@@ -152,7 +158,7 @@ end
 @testset "locations" begin
     sum, product, str = map(lineof, ("# here: the sum", "# here: the product", "# here: the string"))
     for interp in (engine(false), engine(true))
-        src = only(code_typed(located, (Int, Any); optimize=false, interp, debuginfo=:source))[1]
+        src = unoptimized(interp, located, (Int, Any))
         @test linesof(src, +) == [sum] && linesof(src, *) == [product] && linesof(src, string) == [str]
         shown = sprint(show, src)
         @test all(line -> occursin("reflection.jl:$line", shown), (sum, product, str))
@@ -163,11 +169,10 @@ end
 # `code_warntype` takes no interpreter of the package Compiler
 Compiler === Base.Compiler && @testset "code_warntype" begin
     text(f, t; color=false, kws...) = sprint((io) -> code_warntype(io, f, t; interp=engine(true), kws...); context=:color => color)
-    s = onregions(() -> text(branches, (Union{Int,Nothing}, Any)))
+    s = text(branches, (Union{Int,Nothing}, Any))
     # without color what is not concrete stands in capitals
     @test occursin("Arguments", s) && occursin("branches)\n  x::UNION{NOTHING, INT", s) && occursin("  y::ANY\n", s) && occursin("Body::ANY", s)
-    @test count("::ANY", s) == 3 # `y`, the result, and the `phi` that takes the place of `z`
-    @test !occursin("Locals", s) # there are none any more
+    @test occursin("Locals\n  z::ANY\n", s) && !occursin("φ", s)
     red = Base.text_colors[Base.error_color()]
     @test occursin(red, text(branches, (Union{Int,Nothing}, Any); color=true)) # `Any`
     @test !occursin(red, text(static, (Vector{Int},); color=true))

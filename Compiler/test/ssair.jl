@@ -666,7 +666,7 @@ for form in (:slots, :regions)
     interp = inference_on(form)
     # #self#, a, b, and with inference on lowered code also c, d
     nslots = form === :slots ? 5 : 3
-    unopt = code_typed1(f_with_slots, (Int,Int); optimize=false, interp)
+    unopt = unoptimized(form, f_with_slots, (Int,Int))
     @test length(unopt.slotnames) == length(unopt.slotflags) == length(unopt.slottypes) == nslots
     ir_withslots = first(only(Base.code_ircode(f_with_slots, (Int,Int); optimize_until="CC: CONVERT", interp=ircode_interp(form))))
     @test length(ir_withslots.argtypes) == nslots
@@ -950,8 +950,7 @@ end
     end
     let
         # At least some statements should have been found to be statically unreachable and wrapped in Const(...)::Union{}
-        interp = inference_on(:slots)
-        unopt = code_typed1(f_with_maybe_nonbool_cond, (Int, Bool); optimize=false, interp)
+        unopt = code_typed1(f_with_maybe_nonbool_cond, (Int, Bool); optimize=false)
         @test any(j -> isa(unopt.code[j], Core.Const) && unopt.ssavaluetypes[j] == Union{}, 1:length(unopt.code))
 
         # Any GotoIfNot destinations after IRCode conversion should not be statically unreachable
@@ -967,8 +966,7 @@ end
     end
     let
         # Inference on regions writes only what control gets to: the sides of `r ? true : a` and what follows `if a`
-        interp = inference_on(:regions)
-        unopt = code_typed1(f_with_maybe_nonbool_cond, (Int, Bool); optimize=false, interp)
+        unopt = unoptimized(:regions, f_with_maybe_nonbool_cond, (Int, Bool))
         ircode = first(only(Base.code_ircode(f_with_maybe_nonbool_cond, (Int, Bool); optimize_until="CC: CONVERT", interp=ircode_interp(:regions))))
         for code in (unopt.code, ircode.stmts.stmt)
             @test !any(j -> isa(code[j], Core.Const), 1:length(code))

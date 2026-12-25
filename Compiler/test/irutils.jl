@@ -23,12 +23,24 @@ end
     inference_on(form::Symbol; kwargs...) -> interp::NativeInterpreter
 
 An interpreter that infers either on lowered code (`:slots`) or on `UnifiedIR` (`:regions`), whatever the default is. Code that is inferred and
-not optimized looks different: the first has all variables, all branches and `Core.Const(x)` for what is dead, the second is in SSA form
+not optimized (see `unoptimized`) looks different: the first has all variables, all branches and `Core.Const(x)` for what is dead, the second is in SSA form
 and has only what control can get to. So a test that needs such code as an input should say which. `kwargs` are other `InferenceParams`.
 """
 function inference_on(form::Symbol; opt_params=Compiler.OptimizationParams(), kwargs...)
     @assert form in (:slots, :regions)
     return Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified = form === :regions, kwargs...), opt_params)
+end
+
+"""
+    unoptimized(form::Symbol, f, types) -> src::CodeInfo
+
+What the inference of `inference_on(form)` leaves for the optimizer. `code_typed` with `optimize=false` always gives the form `:slots`, since a
+reader wants to see the variables.
+"""
+unoptimized(form::Symbol, @nospecialize(f), @nospecialize(types)) = unoptimized(inference_on(form), f, types)
+function unoptimized(interp::Compiler.NativeInterpreter, @nospecialize(f), @nospecialize(types))
+    match = only(Base._methods_by_ftype(Base.signature_type(f, types), -1, Compiler.get_inference_world(interp)))
+    return Compiler.typeinf_frame(interp, match, #=run_optimizer=#false).src
 end
 
 # check if `x` is a statement with a given `head`

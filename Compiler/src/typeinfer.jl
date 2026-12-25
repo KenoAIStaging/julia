@@ -1717,7 +1717,8 @@ typeinf_code(interp::AbstractInterpreter, method::Method, @nospecialize(atype), 
              run_optimizer::Bool) =
     typeinf_code(interp, specialize_method(method, atype, sparams), run_optimizer)
 function typeinf_code(interp::AbstractInterpreter, mi::MethodInstance, run_optimizer::Bool)
-    frame = typeinf_frame(interp, mi, run_optimizer)
+    # Inferred code that is not optimized is for a reader. He wants to see the variables, and a frame with `regions` has none.
+    frame = typeinf_frame(interp, mi, run_optimizer, #=variables=#!run_optimizer)
     frame === nothing && return nothing
     return frame.src
 end
@@ -1752,15 +1753,19 @@ function typeinf_ircode(interp::AbstractInterpreter, mi::MethodInstance,
     return ir, rt
 end
 
-# compute an inferred frame
+# compute an inferred frame, with `variables` one that has all variables of the lowered code
 typeinf_frame(interp::AbstractInterpreter, match::MethodMatch, run_optimizer::Bool) =
     typeinf_frame(interp, specialize_method(match), run_optimizer)
 typeinf_frame(interp::AbstractInterpreter, method::Method, @nospecialize(atype), sparams::SimpleVector,
               run_optimizer::Bool) =
     typeinf_frame(interp, specialize_method(method, atype, sparams), run_optimizer)
-function typeinf_frame(interp::AbstractInterpreter, mi::MethodInstance, run_optimizer::Bool)
+function typeinf_frame(interp::AbstractInterpreter, mi::MethodInstance, run_optimizer::Bool, variables::Bool=false)
     result = InferenceResult(mi, typeinf_lattice(interp))
-    frame = InferenceState(result, #=cache_mode=#:no, interp)
+    if variables && infers_on_regions(interp)
+        frame = lowered_frame(result, CACHE_MODE_NULL, interp)
+    else
+        frame = InferenceState(result, #=cache_mode=#:no, interp)
+    end
     frame === nothing && return nothing
     typeinf(interp, frame)
     is_inferred(frame) || return nothing

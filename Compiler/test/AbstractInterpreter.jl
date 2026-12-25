@@ -861,7 +861,7 @@ let f = Compiler.find_union_split_method_matches
     for (f, types) in (
             (Compiler.find_simple_method_matches, (ViewInterp, Type, Int)),
             (body, (Nothing, typeof(f), ViewInterp, Vector{Any}, Int))), form in (:slots, :regions)
-        src = only(code_typed(f, types; optimize=false, interp=inference_on(form)))[1]
+        src = unoptimized(form, f, types)
         # the types of all values that may be the matches and are compared with `nothing`
         matches = Any[]
         for stmt in src.code

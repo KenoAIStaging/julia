@@ -1223,7 +1223,7 @@ let ir = make_ircode(Any[ReturnNode(nothing)])
 end
 
 # allow branch folding to look at type information
-let ci = code_typed1(; optimize=false, interp=inference_on(:slots)) do # inference on regions would fold it itself
+let ci = code_typed1(; optimize=false) do
         cond = 1 + 1 == 2
         if !cond
             gcd(24, 36)
