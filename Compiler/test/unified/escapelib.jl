@@ -35,24 +35,3 @@ function onstatements(estate::EA.EscapeState, row::Vector{Int32})
     end
     return new
 end
-
-"The other way: the result of the analysis of the exported code in terms of the `n` rows."
-function onrows(estate::EA.EscapeState, row::Vector{Int32}, n::Int)
-    nargs = estate.nargs
-    new = EA.EscapeState(nargs, n - nargs)
-    # 0 for a statement that stands for none of them
-    number(i) = i <= nargs ? i : row[i-nargs] > n ? 0 : Int(row[i-nargs])
-    places(x::BitSet) = (y = BitSet(); foreach(s -> s <= 0 ? push!(y, s) : number(nargs + s) == 0 || push!(y, number(nargs + s)), x); y)
-    for i in 1:length(estate.escapes)
-        j = number(i)
-        j == 0 && continue
-        x = EA.escapeinfo(i, estate)
-        info = x.AliasInfo isa Bool ? x.AliasInfo : EA.Unindexable()
-        y = x === EA.⊤ ? x : EA.EscapeInfo(x.Analyzed, x.ReturnEscape, x.ThrownEscape === EA.TOP_THROWN_ESCAPE ? x.ThrownEscape :
-            places(x.ThrownEscape), info, x.Liveness === EA.TOP_LIVENESS ? x.Liveness : places(x.Liveness))
-        first_ = findfirst(k -> number(k) != 0 && EA.isaliased(k, i, estate), 1:i)
-        EA.propagate_alias_change!(new, EA.AliasChange(number(first_), j))
-        new.escapes[EA.find_root!(new.aliasset, j)] = y
-    end
-    return new
-end

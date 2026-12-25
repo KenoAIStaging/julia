@@ -9,7 +9,6 @@
 const TYPES = Any[Int, Nothing, Tuple{Int}, Tuple{Any,Int}, Two]
 const COLUMNS = Any[Int, Two, Any, Tuple{Any,Int}, Union{Nothing,Tuple{Any,Int}}, Union{Nothing,Two}, Union{Tuple{Int},Two}, Union{Int,Nothing,Tuple{Int}}]
 several(xs...) = (event(:several, xs...); length(xs))
-isstring(@nospecialize(x)) = x isa String
 
 mutable struct ObjectProgrammer
     const rng::Xoshiro

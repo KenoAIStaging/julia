@@ -42,17 +42,6 @@ function freed(n::Int)
     return nothing
 end
 
-"The tuple is made on one way only, and after inlining nobody needs it."
-function unusedtuple(b::Bool)
-    a = afloat()
-    a = b ? (a, 2.0) : a
-    dispatched(a)
-end
-@noinline afloat() = rand(Float64)
-@noinline needed(a::Float64) = ccall(:jl_, Cvoid, (Any,), a)
-dispatched(a::Float64) = needed(a)
-dispatched(a::Tuple) = nothing
-
 @testset "finalizers" begin
     # How often is there a call of the finalizer, and one that registers it?
     function calls(ir)
