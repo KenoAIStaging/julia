@@ -446,7 +446,6 @@ end
     end
 end
 
-if !Sys.isapple()
 @testset "fault while handling a fault in `jl_`" begin
     mktemp() do path, io
         # as the stream, this memory causes a fault on every write (all bits set, or it could be a libuv stream)
@@ -457,5 +456,4 @@ if !Sys.isapple()
         @test_throws ErrorException error()
         finalize(stream)
     end
-end
 end
