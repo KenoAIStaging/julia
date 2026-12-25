@@ -257,7 +257,7 @@ function leave!(s::DeadCode, state::PassState, r::Int)
         more = !islastregion(b, r)
         throws = s.region[r] & REGION_THROWS !== 0x00
         if k === K_TRY && r == r1 && more && a === COPY
-            if !throws && !(isunordered(b, r) && isunordered(b, around))
+            if !throws && !(isunordered(b, r) && isunordered(b, around)) && !waitsforstart(p, X)
                 # Nothing gets to the handler. As for inference, `nothrow` says nothing of stack overflow and the like.
                 # Beside unordered rows, a `try` is what makes one step of an unordered body (`DESIGN.md` 8.5).
                 drophandler!(p, X)
@@ -268,7 +268,8 @@ function leave!(s::DeadCode, state::PassState, r::Int)
         elseif throws && !isactivation(k)
             throws!(s, around)
         end
-        if more && k === K_ANYLOOP && r == r1 && a === COPY && s.region[r1] & OP_CONTINUED === 0x00
+        if more && k === K_ANYLOOP && r == r1 && a === COPY && s.region[r1] & OP_CONTINUED === 0x00 &&
+                !waitsforstart(p, X)
             putregion!(p, X, 1) # no `continue` goes to the other regions
             a = PUT1
         end
@@ -308,12 +309,34 @@ function foldbinders!(s::DeadCode, state::PassState, ds::UnitRange{Int}, X::Int)
         x = s.same[d]
         (x === NOVALUE || x === UNDEF || isforwarded(p, d) || isdropped(p, d)) && continue
         x = resolve(p, x)
+        mayorder(p, x) && continue # the parameter will stay, and `simplify` would do this again and again
         (x === rowval(d) || !isvisible(p, x, X)) && continue
         # The join may say more than the value does. That may be true only where the join is used (see `Plan`), so it is no
         # `refine`. Then the join stays, as a phi node does today.
         ⊑(state.lattice, argextype(x, p), rowtype(p, d)) || continue
         forward!(p, d, x)
     end
+end
+
+"""
+May someone wait for the value `x` that a `loop` starts with, or a `try` hands to its handler? In an unordered body such
+an operation waits for its operands (rule 5 of `DESIGN.md` 8.5), so `x` stays one, although nobody may read the parameter.
+The arguments of the body are there from the start.
+"""
+function mayorder(p::Plan, x::Operand)
+    mayfold(p, x) && return false
+    d = rowof(resolve(p, x))
+    return isadded(p, d) || kind(p, d) !== K_PARAM || regionof(p.ir.body, d) != 1
+end
+"Is there such a value for operation `X`, a `loop` or a `try`?"
+function waitsforstart(p::Plan, X::Int)
+    hasunordered(p.ir.body) || return false
+    f = feed(p.ir.body, X)
+    f === nothing && return false
+    for q in 1:f.count
+        mayorder(p, value(p.ir.body, f, q)) && return true
+    end
+    return false
 end
 
 "What follows from the types about row `d`, which is no binder, operation or terminator. It may be one that the plan adds."
@@ -547,12 +570,14 @@ function count!(s::DeadCode, d::Int)
             useall!(s, d)
         end
     elseif k === K_EXIT || k === K_CONTINUE || k === K_ANYLOOP
+        k === K_ANYLOOP && usestart!(s, d)
         countfeed!(s, feed(p.ir.body, d)::Feed)
     elseif k === K_STASH
         action(p, aux(p, d)) === COPY && countfeed!(s, feed(p.ir.body, d)::Feed)
     elseif k === K_TRY
         f = feed(p.ir.body, d)
         if action(p, d) === COPY && f !== nothing
+            usestart!(s, d)
             countfeed!(s, f)
         elseif action(p, d) !== PUT1
             use!(s, operands(p, d)[1]) # the scope
@@ -566,6 +591,19 @@ function useall!(s::DeadCode, d::Int)
     for x in operands(s.p, d)
         use!(s, x)
     end
+end
+"Operation `X` stays, a `loop` or a `try`, and so do the parameters for whose first value it waits."
+function usestart!(s::DeadCode, X::Int)
+    p = s.p
+    waitsforstart(p, X) || return nothing
+    f = feed(p.ir.body, X)::Feed
+    for q in 1:f.count
+        d = binder(f, q)
+        (isused(s, d) || isdropped(p, d) || !mayorder(p, value(p.ir.body, f, q))) && continue
+        s.row[d] |= ROW_USED
+        push!(s.work, d % Int32)
+    end
+    return nothing
 end
 "A feeder: of the values it gives, only those count that are needed. What is needed later counts it itself, see `countbinder!`."
 function countfeed!(s::DeadCode, f::Feed)
@@ -675,7 +713,7 @@ function dissolves(s::DeadCode, X::Int)
     atend = e != 0 && e == terminator(b, r)
     if k === K_ANYLOOP
         i = first(params(b, r)) - 1
-        return s.region[r] & OP_CONTINUED === 0x00 && !givesundef(s, X, i)
+        return s.region[r] & OP_CONTINUED === 0x00 && !givesundef(s, X, i) && !waitsforstart(p, X)
     end
     isunordered(b, r) === isunordered(b, regionof(b, X)) || return false
     e == 0 || atend && !givesundef(s, e, lastrow(b, X)) || return false

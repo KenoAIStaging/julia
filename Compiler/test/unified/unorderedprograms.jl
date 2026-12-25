@@ -538,6 +538,61 @@ example("a loop is one step", HEADER * """
     call tick(:out, %n)
     return %n
   }""", tick => 3, :loop => 1)
+example("a loop waits for what it starts with, though nobody reads it", HEADER * """
+    %a = call tick(:a, %n)
+    %b = call emit(:b, %n)
+    %p = call tuple(%b, 1)
+    loop ^L (0, %a, %p) {
+      param %i::Int, %t, %q::Tuple{Int,Int}
+      call tick(:in, %i)
+      %j = call Core.Intrinsics.add_int(%i, 1)
+      %w = call Core.Intrinsics.slt_int(%i, 2)
+      if %w {
+        continue (%j, %t, (0, 0))
+      } else {
+        exit ^L
+      }
+      unreachable
+    }
+    return %n
+  }""", tick => 2, emit => 1, :loop => 1)
+example("also if it never repeats", HEADER * """
+    %a = call tick(:a, %n)
+    loop ^L (0, %a, %n) {
+      param %i::Int, %t, %k2::Int
+      call tick(:in, %i)
+      exit ^L
+    }
+    return %n
+  }""", tick => 2, :loop => 1)
+example("a loop that never repeats and starts with what is there goes", HEADER * """
+    loop ^L (0, %n) {
+      param %i::Int, %x::Int
+      call tick(:in, %i, %x)
+      exit ^L
+    }
+    return %n
+  }""", tick => 1, :loop => 0)
+example("a `try` waits for what its handler gets, though nobody reads it", HEADER * """
+    %a = call tick(:a, %n)
+    %b = call emit(:b, %n)
+    try (undef, %a) {
+      call risky(:r, %k)
+      exit
+    } catch {
+      param %e, %s
+      call tick(:h, 1)
+      exit
+    }
+    try (undef, %b) {
+      call tick(:in, 1) [flag=0x460]
+      exit
+    } catch {
+      param %f, %u::Int
+      exit
+    }
+    return %n
+  }""", tick => 3, emit => 1, :try => 2)
 example("what comes out of a loop waits for all that is in it", HEADER * """
     loop ^L (0, %k) {
       param %i::Int, %u

@@ -147,6 +147,8 @@ const NOTTAKEN = inputs([(false, true, 1, 2), (false, true, 4, 5)])
                 a * step(safepoint("%n") * b(1) * "exit (1)\n") * r),
             (true, "the side of an `ifelse` that is never taken throws", "%s = call strict(%n)\n" * attempt("undef", "%x = call Core.ifelse(false, %s, 0)\n" * b("%x"), "%e") * r,
                 "%s = call strict(%n)\n" * attempt("undef", b(0), "%e") * r, inputs([(true, true, 3, 2)])),
+            (false, "what a loop starts with", a * "loop ^L (0, %a) {\nparam %i::Int, %t\n$(b(1))exit ^L\n}\n" * r, a * "loop ^L (0) {\nparam %i::Int\n$(b(1))exit ^L\n}\n" * r),
+            (false, "what a handler gets", a * attempt("undef, %a", b(1), "%e, %t") * r, a * attempt("undef", b(1), "%e") * r),
             (false, "a check is gone", "%s = call strict(%n)\n" * b(1) * r, b(1) * r, inputs([(true, true, 3, 2)]))]
         e = judged(right, HEADER * before * "}", HEADER * after * "}", isempty(ticks) ? EVEN : ticks[1])
         (e === nothing) == right || println(name, ": ", something(e, "nothing found"))
@@ -213,6 +215,11 @@ end
         w = broken(pass, program(e.text; e.columns), TICKS; seeds=1:e.seeds, want=full ? e.want : ())
         w === nothing || println(e.name, ": ", w)
         @test w === nothing
+    end
+    if full # and then nothing changes any more: it is not the limit in `simplify` that has ended it
+        settles(ir) = (new = pass(ir); pass(new) === new)
+        @test all(e -> settles(program(e.text; e.columns)), EXAMPLES)
+        @test all(seed -> settles(randomunordered(seed)[1]), 1:300)
     end
     failed, nopen = testrandom(pass, 1:1000)
     foreach(println, Iterators.take(failed, 10))

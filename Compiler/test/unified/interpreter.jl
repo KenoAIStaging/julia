@@ -314,7 +314,8 @@ function runoperation!(m::Machine, i::Int)
     rec = m.options.record
     step = m.context.before === nothing
     from = naccesses(m) + 1
-    c = kind(m.ir.body, i) === K_IF ? flat(only(depsof(m, i))) : BitSet()
+    # A condition, what a loop starts with, what a handler gets: the operation waits for all its operands (rule 5).
+    c = kind(m.ir.body, i) in (K_IF, K_ANYLOOP, K_TRY) ? union(BitSet(), map(flat, depsof(m, i))...) : BitSet()
     inner = m.context
     j = within(m, c) do
         inner = m.context
@@ -960,7 +961,7 @@ function needed(m::Machine, is::UnitRange{Int})
     seen = Set{Tuple{Int,Int}}()
     todo = Tuple{Int,Int}[]
     for i in is
-        if certain(i) && (kind(b, i) === K_IF ? any(orders, extent(b, i)) : orders(i))
+        if certain(i) && (kind(b, i) in (K_IF, K_ANYLOOP, K_TRY) ? any(orders, extent(b, i)) : orders(i))
             append!(todo, ((d, 0) for d in usesof(m, i)))
         end
     end
