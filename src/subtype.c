@@ -3725,41 +3725,20 @@ static int concrete_min(jl_value_t *t)
     return 1; // a non-Type is also considered concrete
 }
 
-static jl_value_t *find_var_body(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+static int binder_occurs_inv_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
 {
-    if (jl_is_unionall(t)) {
-        if (((jl_unionall_t*)t)->var == v)
-            return ((jl_unionall_t*)t)->body;
-        jl_value_t *b = find_var_body(((jl_unionall_t*)t)->var->lb, v);
-        if (b) return b;
-        b = find_var_body(((jl_unionall_t*)t)->var->ub, v);
-        if (b) return b;
-        return find_var_body(((jl_unionall_t*)t)->body, v);
-    }
-    else if (jl_is_uniontype(t)) {
-        jl_value_t *b = find_var_body(((jl_uniontype_t*)t)->a, v);
-        if (b) return b;
-        return find_var_body(((jl_uniontype_t*)t)->b, v);
-    }
-    else if (jl_is_vararg(t)) {
-        jl_vararg_t *vm = (jl_vararg_t *)t;
-        if (vm->T) {
-            jl_value_t *b = find_var_body(vm->T, v);
-            if (b) return b;
-            if (vm->N) {
-                return find_var_body(vm->N, v);
-            }
-        }
-    }
-    else if (jl_is_datatype(t)) {
-        size_t i;
-        for (i=0; i < jl_nparams(t); i++) {
-            jl_value_t *b = find_var_body(jl_tparam(t, i), v);
-            if (b)
-                return b;
-        }
-    }
-    return NULL;
+    return jl_is_unionall(t) && ((jl_unionall_t*)t)->var == (jl_tvar_t*)var &&
+        unionall_body_occurs_inv((jl_unionall_t*)t);
+}
+
+JL_TYPE_WALKER(binder_occurs_inv, binder_occurs_inv_visit)
+
+// test whether `var` is in an invariant position of `t`, or of the body of any `UnionAll` in
+// `t` that binds it. A variable can be shadowed, or shared by unrelated types, so there can
+// be several of those, and all of `t` has to be visited.
+static int may_occur_invariant(jl_value_t *t, jl_tvar_t *var) JL_NOTSAFEPOINT
+{
+    return var_occurs_invariant(t, var) || binder_occurs_inv(t, 0, NULL, var);
 }
 
 // quickly compute if x seems like a possible subtype of y
@@ -3773,7 +3752,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         *subtype = 1;
         return 1;
     }
-    while (jl_is_unionall(x)) {
+    if (jl_is_unionall(x)) {
         if (!jl_is_unionall(y)) {
             if (obvious_subtype(jl_unwrap_unionall(x), y, y0, subtype) && !*subtype)
                 return 1;
@@ -3781,6 +3760,11 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
         }
         x = ((jl_unionall_t*)x)->body;
         y = ((jl_unionall_t*)y)->body;
+        if (!obvious_subtype(x, y, y0, subtype))
+            return 0;
+        // the same variable can be bound by different `UnionAll`s in `x` and `y`,
+        // so finding it in both does not make the answer certain
+        return !*subtype || !jl_has_free_typevars(x);
     }
     if (jl_is_unionall(y))
         y = jl_unwrap_unionall(y);
@@ -4053,17 +4037,10 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                 assert(vy != JL_VARARG_NONE && istuple && iscov);
                 jl_value_t *a1 = (vx != JL_VARARG_NONE && i >= npx - 1) ? vxt : jl_tparam(x, i);
                 jl_value_t *b = jl_unwrap_vararg(jl_tparam(y, i));
-                if (jl_is_typevar(b)) {
-                    jl_value_t *body = find_var_body(y0, (jl_tvar_t*)b);
-                    if (body == NULL)
-                        body = y0;
-                    if (var_occurs_invariant(body, (jl_tvar_t*)b))
-                        return 0;
-                }
                 if (nparams_expanded_x > npy && jl_is_typevar(b) && is_leaf_typevar((jl_tvar_t *)b) && concrete_min(a1) > 1) {
                     // diagonal rule for 2 or more elements: they must all be concrete on the LHS
                     *subtype = 0;
-                    return 1;
+                    return !may_occur_invariant(y0, (jl_tvar_t*)b);
                 }
                 jl_value_t *a1u = jl_unwrap_unionall(a1);
                 // `typeof(T)` is the one concrete supertype of a `TypeEgal{T}` (a
@@ -4087,7 +4064,7 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
                         if (!obviously_egal(a1, a2)) {
                             if ((jl_is_concrete_type(a1) && obvious_subtype(a2, a1, y0, subtype) && !*subtype) ||
                                 (jl_is_concrete_type(a2) && obvious_subtype(a1, a2, y0, subtype) && !*subtype))
-                                return 1;
+                                return !may_occur_invariant(y0, (jl_tvar_t*)b);
                             uncertain = 1;
                         }
                     }

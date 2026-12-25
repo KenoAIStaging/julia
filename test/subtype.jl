@@ -2325,6 +2325,36 @@ let A = Tuple{typeof(identity), Type{Union{}}},
     @test A == B && (Base.isdispatchtuple(A) == Base.isdispatchtuple(B))
 end
 
+# a variable that is bound twice, so that it does not have the same meaning everywhere
+let A = TypeVar(:A), C = TypeVar(:C, A), D = TypeVar(:D, Ref{A}),
+    body() = Tuple{Val{A}, Val{C}, Val{D}},
+    # the bound of only `D`, or of only `C`, depends on the first element
+    bindx(t) = UnionAll(A, UnionAll(C, UnionAll(A, UnionAll(D, t)))),
+    bindy(t) = UnionAll(A, UnionAll(D, UnionAll(A, UnionAll(C, t)))),
+    S = Tuple{Val{Int}, Val{String}, Val{Ref{Int}}}
+
+    t = body()
+    x, y = bindx(t), bindy(t)
+    @test S <: x
+    @test !(S <: y)
+    @test !(x <: y)
+    @test !(y <: x)
+    @test x != y
+    @test S <: Union{x, y}
+    @test S <: Union{y, x}
+    @test !(x <: bindy(Union{t, Int}))
+    @test !(bindx(Ref{body()}) <: bindy(Ref{body()}))
+end
+let T = TypeVar(:T), S = TypeVar(:S, T)
+    # not diagonal, because of the `Ref{T}`
+    @test Tuple{Int, Ref{Any}, Integer, Integer} <: UnionAll(T, UnionAll(S, UnionAll(T, Tuple{S, Ref{T}, Vararg{T}})))
+    @test Tuple{Tuple{Int, Int}, Tuple{Ref{Any}, Integer, Integer}} <:
+        Tuple{UnionAll(T, Tuple{Vararg{T}}), UnionAll(T, Tuple{Ref{T}, Vararg{T}})}
+    # diagonal
+    @test !(Tuple{Tuple{Ref{Any}, Int, Int}, Tuple{Integer, Integer}} <:
+        Tuple{UnionAll(T, Tuple{Ref{T}, Vararg{T}}), UnionAll(T, Tuple{Vararg{T}})})
+end
+
 # issue #45703
 # requires assertions enabled (to catch discrepancy in obvious_subtype)
 let T = TypeVar(:T, Real),
