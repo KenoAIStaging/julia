@@ -884,6 +884,28 @@ static size_t jl_static_show_symbol(JL_STREAM *out, jl_sym_t *name) JL_NOTSAFEPO
     return n;
 }
 
+// Show the name of a type variable. Julia code cannot use a name of only underscores as a
+// value, so a number is appended to such a name, as in `Base.show`. The number is the position
+// among the variables of this name, counted from the outermost UnionAll, so that nested ones
+// stay distinct, and a variable looks the same in its `where` clause as inside of it.
+static size_t jl_static_show_tvar_name(JL_STREAM *out, jl_tvar_t *var, struct recur_list *depth) JL_NOTSAFEPOINT
+{
+    const char *name = jl_symbol_name(var->name);
+    if (name[0] != '_' || name[strspn(name, "_")] != '\0')
+        return jl_static_show_symbol(out, var->name);
+    unsigned num = 1;
+    for (; depth != NULL; depth = depth->prev) {
+        if (!jl_is_unionall(depth->v))
+            continue;
+        jl_tvar_t *bound = ((jl_unionall_t*)depth->v)->var;
+        if (bound == var)
+            num = 1; // only count the variables outside of this one
+        else if (bound->name == var->name)
+            num++;
+    }
+    return jl_printf(out, "%s%u", name, num);
+}
+
 // `jl_static_show()` cannot call `jl_subtype()`, for the GC reasons
 // explained in the comment on `jl_static_show_x_()`, below.
 // This function checks if `vt <: Function` without triggering GC.
@@ -1285,7 +1307,7 @@ static size_t jl_static_show_x_(JL_STREAM *out, jl_value_t *v, jl_datatype_t *vt
                 n += jl_printf(out, ")");
             n += jl_printf(out, "<:");
         }
-        n += jl_static_show_symbol(out, var->name);
+        n += jl_static_show_tvar_name(out, var, depth);
         if (showbounds && (ub != (jl_value_t*)jl_any_type || lb != jl_bottom_type)) {
             // show type-var upper bound if it is defined, or if we showed the lower bound
             int ua = jl_is_unionall(ub);
