@@ -761,7 +761,7 @@ let code = Any[
         #               ^-- N.B. This PhiNode also needs to have a Union{ ... } type in order
         #                   for lifting to be performed (it is skipped for e.g. `Bool`)
         #
-        #=  %9: =# Expr(:call, isa, SSAValue(8), Missing),
+        #=  %9: =# Expr(:call, isa, SSAValue(8), Nothing),
         #= %10: =# ReturnNode(SSAValue(9)),
         # block 5
         #= %11: =# ReturnNode(false),
@@ -772,7 +772,7 @@ let code = Any[
         Any,
         Bool,
         Any,
-        Missing,
+        Nothing,
         Any,
         Union{Nothing, Bool},
         Bool,
@@ -2201,10 +2201,13 @@ end
 
 # https://github.com/JuliaLang/julia/issues/54596
 # finalized object's uses have no postdominator
-let f = (x)->nothing, mi = Base.method_instance(f, (Base.RefValue{Nothing},)), code = Any[
+let f = (x)->nothing, interp = Compiler.NativeInterpreter()
+   mi = Base.method_instance(f, (Base.RefValue{Nothing},))
+   ci = Compiler.typeinf_ext(interp, mi, Compiler.SOURCE_MODE_GET_SOURCE)
+   code = Any[
    # Basic Block 1
    Expr(:new, Base.RefValue{Nothing}, nothing)
-   Expr(:call, Core.finalizer, f, SSAValue(1), true, mi)
+   Expr(:call, Core.finalizer, f, SSAValue(1), true, ci)
    GotoIfNot(false, 6)
    # Basic Block 2
    Expr(:call, Base.getfield, SSAValue(1), QuoteNode(:x))
@@ -2215,7 +2218,10 @@ let f = (x)->nothing, mi = Base.method_instance(f, (Base.RefValue{Nothing},)), c
 ]
    ir = make_ircode(code; ssavaluetypes=Any[Base.RefValue{Nothing}, Nothing, Any, Nothing, Any, Nothing, Any],
                     slottypes=Any[Any], verify=true)
-   ir = run_pass(:sroa, ir, Compiler.NativeInterpreter())
+   for i in 1:length(ir.stmts) # so that nothing else speaks against it
+       ir[SSAValue(i)][:flag] |= Compiler.IR_FLAG_NOTHROW
+   end
+   ir = run_pass(:sroa, ir, interp)
    # Nobody can tell where the object dies, so the finalizer stays, and with it the object
    @test count(iscall((ir, Core.finalizer)), ir.stmts.stmt) == 1
    @test count(isnew, ir.stmts.stmt) == 1
