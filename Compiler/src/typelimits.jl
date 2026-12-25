@@ -969,14 +969,7 @@ end
         issimpleenoughtype(ti) && continue
         if typenames[i] === Tuple.name
             # otherwise we need to do a simple version of tuplemerge for one element now
-            tip = (unwrap_unionall(ti)::DataType).parameters
-            lt = length(tip)
-            p = Vector{Any}(undef, lt)
-            for j = 1:lt
-                ui = tip[j]
-                p[j] = issimpleenoughtupleelem(unwrapva(ui)) ? ui : isvarargtype(ui) ? Vararg : Any
-            end
-            types[i] = rewrap_unionall(Tuple{p...}, ti)
+            types[i] = simplifytuple(ti)
         else
             # this element is not simple enough yet, make it so now
             types[i] = typenames[i].wrapper
@@ -984,6 +977,20 @@ end
     end
     u = Union{types...}
     return u
+end
+
+# if `t` is a Tuple, widen its elements that are not simple enough
+function simplifytuple(@nospecialize(t))
+    tu = unwrap_unionall(t)
+    isa(tu, DataType) && tu.name === Tuple.name || return t
+    tp = tu.parameters
+    lt = length(tp)
+    p = Vector{Any}(undef, lt)
+    for i = 1:lt
+        ui = tp[i]
+        p[i] = issimpleenoughtupleelem(unwrapva(ui)) ? ui : isvarargtype(ui) ? Vararg : Any
+    end
+    return rewrap_unionall(Tuple{p...}, t)
 end
 
 # the inverse of switchtupleunion, with limits on max element union size
@@ -1005,6 +1012,10 @@ function tuplemerge(a::DataType, b::DataType)
     p = Vector{Any}(undef, lt + vt)
     for i = 1:lt
         ui = Union{ap[i], bp[i]}
+        if !issimpleenoughtupleelem(ui)
+            # a Tuple in there may be what is not simple enough
+            ui = Union{Any[simplifytuple(t) for t in uniontypes(ui)]...}
+        end
         p[i] = issimpleenoughtupleelem(ui) ? ui : Any
     end
     # merge the remaining tail into a single, simple Tuple{Vararg{T}} (#22120)

@@ -853,6 +853,13 @@ function tuplemerge_test(a, b, r, commutative=true)
 end
 tuplemerge_test(Tuple{Int}, Tuple{String}, Tuple{Union{Int, String}})
 tuplemerge_test(Tuple{Int}, Tuple{String, String}, Tuple)
+let U = Union{Int8, Int16, Int32, Int64} # not simple enough
+    tuplemerge_test(Tuple{U}, Tuple{String}, Tuple{Any})
+    tuplemerge_test(Tuple{Tuple{U, Int}}, Tuple{Tuple{Int, Any, Int}}, Tuple{Union{Tuple{Any, Int}, Tuple{Int, Any, Int}}})
+    tuplemerge_test(Tuple{Tuple{Int, Vararg{U}}}, Tuple{Tuple{Int, U}}, Tuple{Union{Tuple{Int, Vararg}, Tuple{Int, Any}}})
+    tuplemerge_test(Tuple{Nothing}, Tuple{Tuple{U, Int}}, Tuple{Union{Nothing, Tuple{Any, Int}}})
+    tuplemerge_test(Tuple{Union{Tuple{Int}, Tuple{Int, Int}, Tuple{Int, Int, Int}}}, Tuple{Tuple{}}, Tuple{Any})
+end
 tuplemerge_test(Tuple{Vararg{Int}}, Tuple{String}, Tuple)
 tuplemerge_test(Tuple{Int}, Tuple{Int, Int},
     Tuple{Vararg{Int}})
