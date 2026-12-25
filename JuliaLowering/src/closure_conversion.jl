@@ -34,6 +34,8 @@ mutable struct ClosureConversionCtx <: AbstractLoweringContext
     # Populated with function_decl, then unpopulated with the first
     # corresponding method_defs
     const closure_structs::Dict{ClosureKey,SyntaxTree}
+    # Variables whose declared type we're currently converting
+    const types_in_conversion::Set{IdTag}
 end
 
 function current_lambda_bindings(ctx::ClosureConversionCtx)
@@ -60,18 +62,34 @@ function captured_var_access(ctx, ex)
     end
 end
 
+# Convert the declared type of the local variable `b`, or return `nothing` if it
+# has none.
+#
+# The type may mention `b` itself, as in `x::typeof(x) = x`, or a variable whose
+# declared type does.  Within its own type, `b` is treated as undeclared, since
+# reading or assigning it would otherwise convert the same type again, forever.
+function convert_declared_type(ctx, b)
+    if isnothing(b.type) || b.id in ctx.types_in_conversion
+        return nothing
+    end
+    push!(ctx.types_in_conversion, b.id)
+    type = _convert_closures(ctx, binding_type_ex(ctx, b))
+    delete!(ctx.types_in_conversion, b.id)
+    return type
+end
+
 function get_box_contents(ctx::ClosureConversionCtx, var, box_ex)
     b = get_binding(ctx, var)
     box = ssavar(ctx, box_ex)
     undef_var = new_local_binding(ctx, var, b.name)
     box_access =
         @ast ctx var [:call "getfield"::core box "contents"::symbol]
-    if !isnothing(b.type)
+    type = convert_declared_type(ctx, b)
+    if !isnothing(type)
         box_access = @ast ctx var [:call
             "typeassert"::core
             box_access
-            _convert_closures(ctx, renumber_assigned_ssavalues(
-                ctx, binding_type_ex(ctx, b)))
+            renumber_assigned_ssavalues(ctx, type)
         ]
     end
     @ast ctx var [:block
@@ -199,16 +217,14 @@ function convert_assignment(ctx, ex)
     else
         @jl_assert binfo.kind in (:local, :argument, :typevar) ex
         boxed = is_boxed(binfo)
-        if isnothing(binfo.type) && !boxed
+        type = convert_declared_type(ctx, binfo)
+        if isnothing(type) && !boxed
             @ast ctx ex [:(=) var rhs0]
         else
             # Typed local
             tmp_rhs0 = ssavar(ctx, rhs0)
-            rhs = isnothing(binfo.type) ? tmp_rhs0 :
-                convert_for_type_decl(
-                    ctx, ex, tmp_rhs0,
-                    _convert_closures(ctx, binding_type_ex(ctx, binfo)),
-                    true)
+            rhs = isnothing(type) ? tmp_rhs0 :
+                convert_for_type_decl(ctx, ex, tmp_rhs0, type, true)
             assignment = if boxed
                 @ast ctx ex [:call
                     "setfield!"::core
@@ -410,7 +426,7 @@ function map_cl_convert(ctx::ClosureConversionCtx, ex)
                 ctx.closure_bindings, ctx.capture_rewriting, ctx.top_bindings,
                 ctx.lambda_bindings, ctx.sp_typevars, false, ctx.lifted,
                 ctx.toplevel_pure, ctx.toplevel_stmts, ctx.closure_infos,
-                ctx.closure_structs),
+                ctx.closure_structs, ctx.types_in_conversion),
             e), ex)
     else
         toplevel_stmts = SyntaxList()
@@ -419,7 +435,7 @@ function map_cl_convert(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, ctx.capture_rewriting, ctx.top_bindings,
             ctx.lambda_bindings, ctx.sp_typevars, true, ctx.lifted,
             ctx.toplevel_pure, toplevel_stmts, ctx.closure_infos,
-            ctx.closure_structs)
+            ctx.closure_structs, ctx.types_in_conversion)
         res = mapchildren(e->_convert_closures(ctx2, e), ex)
         if isempty(toplevel_stmts)
             res
@@ -556,7 +572,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, cap_rewrite,
             ctx.top_bindings, ctx.lambda_bindings, ctx.sp_typevars,
             ctx.toplevel, true, ctx.toplevel_pure, ctx.toplevel_stmts,
-            ctx.closure_infos, ctx.closure_structs)
+            ctx.closure_infos, ctx.closure_structs, ctx.types_in_conversion)
         tvs = map_cl_convert(ctx2, ex[2])
         assign_fname = !is_closure ? nothing : let ck = closure_key(ctx, name)
             cl_ssa = get(ctx.closure_structs, ck, nothing)
@@ -601,7 +617,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ctx.closure_bindings, capture_rewrites, ctx.top_bindings,
             ctx.lambda_bindings, ctx.sp_typevars, false, false,
             ctx.toplevel_pure, ctx.toplevel_stmts, ctx.closure_infos,
-            ctx.closure_structs)
+            ctx.closure_structs, ctx.types_in_conversion)
         argt = _convert_closures(ctx, ex[2])
         rt_lb = _convert_closures(ctx, ex[3])
         rt_ub = _convert_closures(ctx, ex[4])
@@ -651,7 +667,8 @@ function closure_convert_lambda(ctx, ex, sps)
         lbs, ctx.sp_typevars,
         k === :toplevel_lambda, k === :toplevel_lambda,
         ctx.toplevel_pure && k == :generated_lambda,
-        ctx.toplevel_stmts, ctx.closure_infos, ctx.closure_structs)
+        ctx.toplevel_stmts, ctx.closure_infos, ctx.closure_structs,
+        ctx.types_in_conversion)
     lambda_children = SyntaxList()
     push!(lambda_children, ex[1])
     push!(lambda_children, ex[2])
@@ -724,7 +741,8 @@ Invariants:
                                    lbs, lbs, ctx.sp_typevars,
                                    false, true, true, SyntaxList(),
                                    Dict{ClosureKey,ClosureInfo}(),
-                                   Dict{ClosureKey,SyntaxTree}())
+                                   Dict{ClosureKey,SyntaxTree}(),
+                                   Set{IdTag}())
     ex_out = closure_convert_lambda(ctx_out, ex, children(ex[3]))
     if !isempty(ctx_out.toplevel_stmts)
         throw(LoweringError(first(ctx_out.toplevel_stmts), "top level code was found outside any top level context. `@generated` functions may not contain closures, including `do` syntax and generators/comprehension"))

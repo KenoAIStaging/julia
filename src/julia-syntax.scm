@@ -3870,6 +3870,17 @@ f(x) = yt(x)
             `((call (core declare_global) ,(cadr ref) (inert ,(caddr ref)) (true))
               (latestworld))))))
 
+;; convert the declared type of the variable described by `vi`.
+;; the type may mention the variable itself, as in `x::typeof(x) = x`, or a variable
+;; whose declared type does. within its own type, the variable is treated as undeclared,
+;; since reading or assigning it would otherwise convert the same type again, forever.
+(define (cl-convert-declared-type vi fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)
+  (let ((typ (vinfo:type vi)))
+    (vinfo:set-type! vi '(core Any))
+    (let ((convt (cl-convert typ fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
+      (vinfo:set-type! vi typ)
+      convt)))
+
 ;; convert assignment to a closed variable to a setfield! call.
 ;; while we're at it, generate `convert` calls for variables with
 ;; declared types.
@@ -3893,7 +3904,7 @@ f(x) = yt(x)
                                 (equal? rhs0 '(the_exception)))
                             rhs0
                             (make-ssavalue)))
-                  (rhs  (convert-for-type-decl rhs1 (cl-convert vt fname lam #f #f #f interp opaq toplevel-pure parsed-method-stack (table) locals) #t lam))
+                  (rhs  (convert-for-type-decl rhs1 (cl-convert-declared-type (or vi cv) fname lam #f #f #f interp opaq toplevel-pure parsed-method-stack (table) locals) #t lam))
                   (ex (cond (closed `(call (core setfield!)
                                            ,(if interp
                                                 `($ ,var)
@@ -4260,7 +4271,7 @@ f(x) = yt(x)
           (let ((g (named-gensy name)))
             (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any 0))))
             g))
-        (define (get-box-contents box typ)
+        (define (get-box-contents box vi)
           ; lower in an UndefVar check to a similarly named variable (ref #20016)
           ; so that closure lowering Box introduction doesn't impact the error message
           ; and the compiler is expected to fold away the extraneous null check
@@ -4269,10 +4280,10 @@ f(x) = yt(x)
                  (undefvar (new-undef-var e))
                  (undefcheck `(if ,undeftest (null) (block (newvar ,undefvar) ,undefvar)))
                  (val `(call (core getfield) ,access (inert contents)))
-                 (val (if (equal? typ '(core Any))
+                 (val (if (equal? (vinfo:type vi) '(core Any))
                           val
                           `(call (core typeassert) ,val
-                                 ,(let ((convt (cl-convert typ fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
+                                 ,(let ((convt (cl-convert-declared-type vi fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
                                     (if (or (symbol-like? convt) (quoted? convt))
                                         convt
                                         (renumber-assigned-ssavalues convt)))))))
@@ -4289,11 +4300,11 @@ f(x) = yt(x)
                                    `($ (call (core QuoteNode) ,e))
                                    (capt-var-access e fname opaq))))
                    (if (and (vinfo:asgn cv) (vinfo:capt cv))
-                       (get-box-contents access (vinfo:type cv))
+                       (get-box-contents access cv)
                        access)))
                 (vi
                  (if (and (vinfo:asgn vi) (vinfo:capt vi))
-                     (get-box-contents e (vinfo:type vi))
+                     (get-box-contents e vi)
                      e))
                 (else e))))
        ((atom? e) e)
