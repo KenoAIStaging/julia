@@ -14,6 +14,7 @@ module Globals
 const constant = 7
 typed::Int = 1
 global untyped
+struct Pair2{T}; a::Int; b::T; end
 end
 
 @testset "types and definitions" begin
@@ -97,6 +98,8 @@ end
     @test flags("%a = new Some{Int}(%x)::Some{Int}", Any) == REMOVABLE | NOUB
     @test flags("%a = new Some{Int}(%y)::Some{Int}", Any) == NOUB
     @test flags("%a = refine %y::Int", Int) == FLAGS_VALUE
+    # Nothing but C makes these: `new` throws.
+    @test flags("%a = new String()::String", Any) == flags("%a = new Module()::Module", Any) == NOUB
     # `Some{typeof(x)}(x)`
     typed(x) = parse_ir("""
         func(%f, %y::Any, %z::Any) {
@@ -107,6 +110,16 @@ end
         }""")
     @test isremovable((ir = typed("%y"); setflag!(ir, 6, effectflags(𝕃, ir, 6)); Plan(ir)), 6)
     @test effectflags(𝕃, typed("%z"), 6) == NOUB
+    # with too few values and with too many it throws
+    typed2(xs) = parse_ir("""
+        func(%f, %y::Any) {
+          %t = call typeof(%y)::DataType
+          %S = call Core.apply_type(Pair2, %t)::(Type{Pair2{A}} where A)
+          %a = new %S($xs)::Pair2
+          return %a
+        }"""; mod=Globals)
+    @test effectflags(𝕃, typed2("1, %y"), 5) == REMOVABLE | NOUB
+    @test effectflags(𝕃, typed2(""), 5) == effectflags(𝕃, typed2("1"), 5) == effectflags(𝕃, typed2("1, %y, %y"), 5) == NOUB
     n = 0
     function same(f, types)
         code, _ = Compiler.typeinf_ircode(NativeInterpreter(), calledinstance(f, types), nothing)
