@@ -468,6 +468,9 @@ internals.
   If it is a string, it specifies the name of the pass up to which the optimizer is run.
   If it is an integer, it specifies the number of passes to run.
   If it is `nothing` (default), all passes are run.
+  The names are `Core.Compiler.pass_names(interp)`.
+- `unified::Bool = false`: optional, return the code after the passes on `UnifiedIR`
+  as the `UnifiedIR` itself, whether `interp` uses these passes or not.
 
 # Examples
 
@@ -481,7 +484,7 @@ julia> Base.code_ircode(+, (Float64, Int64))
     └──      return %2
      => Float64
 
-julia> Base.code_ircode(+, (Float64, Int64); optimize_until = "compact 1")
+julia> Base.code_ircode(+, (Float64, Int64); optimize_until = "CC: COMPACT_1")
 1-element Vector{Any}:
  388 1 ─ %1 = Base.promote(_2, _3)::Tuple{Float64, Float64}
     │   %2 = Core._apply_iterate(Base.iterate, Base.:+, %1)::Float64
@@ -513,6 +516,7 @@ function code_ircode_by_type(
     world::UInt=get_world_counter(),
     interp=nothing,
     optimize_until::Union{Int,String,Nothing}=nothing,
+    unified::Bool=false,
 )
     passed_interp = interp
     interp = passed_interp === nothing ? invoke_default_compiler(:_default_interp, world) : interp
@@ -524,7 +528,8 @@ function code_ircode_by_type(
     asts = []
     for match in matches.matches
         match = match::Core.MethodMatch
-        (code, ty) = invoke_interp_compiler(passed_interp, :typeinf_ircode, interp, match, optimize_until)
+        (code, ty) = invoke_interp_compiler(passed_interp, unified ? :typeinf_unifiedir : :typeinf_ircode,
+                                            interp, match, optimize_until)
         if code === nothing
             push!(asts, match.method => Any)
         else

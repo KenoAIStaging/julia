@@ -40,7 +40,7 @@ const PROGRAMS = Any[(counted, [1, 2, 4]), (counted, Int[]), (firsterror, 2), (f
 end
 
 @testset "the parts in the order of the driver" begin
-    for (f, args...) in PROGRAMS, stage in (3, 5, 6, 9)
+    for (f, args...) in PROGRAMS, stage in 1:4
         opt = inferred(calledinstance(f, Base.typesof(args...)))
         ir = Compiler.unified_passes(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt, stage)
         d = difference(ir, optimized(f, Base.typesof(args...), stage); code=true)
@@ -85,7 +85,7 @@ end
     # what does not look at the body gives such callees if the state asks for them
     opt = inferred(calledinstance(split3, (Union{Int,Float64,String},)))
     code = Compiler.convert_to_ircode!(opt.src, opt)
-    code = export_ircode(passesinparts(code, opt.src, opt, 3))
+    code = export_ircode(passesinparts(code, opt.src, opt, 1))
     items = map((true, false)) do unified
         inlining = Compiler.InliningState(Any[], opt.inlining.interp, opt.inlining.opt_cache, unified)
         found = Any[]

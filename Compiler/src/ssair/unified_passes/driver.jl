@@ -66,12 +66,45 @@ end
 const UNIFIED_REFUSED = RefusedCount(0)
 
 """
+The passes on `UnifiedIR` in their order. `optimize_until` is one of these names or its number:
+the code as imported, with callees in the place of calls, after SROA, and after globals and dead code, which are one step.
+"""
+const UNIFIED_PASS_NAMES = String["CC: IMPORT", "CC: INLINING", "CC: SROA", "CC: ADCE"]
+const STAGE_IMPORT, STAGE_INLINING, STAGE_SROA, STAGE_ALL = 1, 2, 3, 4
+const OTHER_PASS_NAMES = Pair{String,Int}["CC: CONVERT" => STAGE_IMPORT, "CC: SLOT2REG" => STAGE_IMPORT,
+    "CC: COMPACT_1" => STAGE_IMPORT, "CC: COMPACT_2" => STAGE_INLINING, "CC: GLOBALS" => STAGE_ALL, "CC: COMPACT_3" => STAGE_ALL]
+
+"""
+    stagenumber(optimize_until)::Int
+
+The number of the pass after which to stop, all if `optimize_until` is `nothing`. The name of a pass on `IRCode` stands for
+the first one here that has done what that pass does.
+"""
+stagenumber(::Nothing) = STAGE_ALL
+function stagenumber(optimize_until::Union{Int,String})
+    if isa(optimize_until, Int)
+        1 <= optimize_until <= length(UNIFIED_PASS_NAMES) && return optimize_until
+    else
+        for i in 1:length(UNIFIED_PASS_NAMES)
+            UNIFIED_PASS_NAMES[i] == optimize_until && return i
+        end
+        for (name, i) in OTHER_PASS_NAMES
+            name == optimize_until && return i
+        end
+    end
+    error("invalid `optimize_until` argument, no such optimization pass")
+end
+# Where the passes on `IRCode` stop for the same: a body that is refused goes there.
+ircode_stage(stage::Int) = stage == STAGE_IMPORT ? "CC: COMPACT_1" : stage == STAGE_INLINING ? "CC: COMPACT_2" :
+    stage == STAGE_SROA ? "CC: SROA" : nothing
+
+"""
     run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int, regions::Bool=false)
 
-The code `ci`, as inference leaves it, after all passes that work on `UnifiedIR`. `stage` is the number of the pass in
-`ALL_PASS_NAMES` after which to stop, from 3 on. The result is an `IRCode`, or with `regions` the `UnifiedIR.IR`. It is
-`nothing` if the import or an export refuses the body. Then `ci` and `opt` are as they were, but for worlds that are fewer
-and edges that are more than needed. Any other exception is a mistake and is not caught, like one in the other passes.
+The code `ci`, as inference leaves it, after the pass `stage` of `UNIFIED_PASS_NAMES`: an `IRCode`, or with `regions` the
+`UnifiedIR.IR`. The result is `nothing` if the import or an export refuses the body.
+Then `ci` and `opt` are as they were, but for worlds that are fewer and edges that are more than needed. Any other
+exception is a mistake and is not caught, like one in the other passes.
 """
 function run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int, regions::Bool=false)
     try
@@ -80,24 +113,46 @@ function run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int, re
         @zone "CC: UIR_EXPORT" ir = export_ircode(new)
         return ir
     catch e
-        isa(e, UnifiedIR.ImportError) || isa(e, UnifiedIR.ExportError) || rethrow()
-        @atomic UNIFIED_REFUSED.n += 1
+        countrefused(e) || rethrow()
         return nothing
     end
 end
+"Is `e` what the import and the export throw if they refuse a body? Then it is counted."
+function countrefused(@nospecialize(e))
+    isa(e, UnifiedIR.ImportError) || isa(e, UnifiedIR.ExportError) || return false
+    @atomic UNIFIED_REFUSED.n += 1
+    return true
+end
 
 "The same before the export."
-function unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int=length(ALL_PASS_NAMES))
+function unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int=STAGE_ALL)
     @zone "CC: UIR_IMPORT" new = checked(import_inferred(ci, opt))
     return unified_passes(new, opt, stage)
 end
 # From what `convert_to_ircode!` makes of `ci`, to compare with. Goes away with that.
-unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int=length(ALL_PASS_NAMES)) =
+unified_passes(ir::IRCode, ci::CodeInfo, opt::OptimizationState, stage::Int=STAGE_ALL) =
     unified_passes(checked(import_ircode(ir, ci, opt)), opt, stage)
-function unified_passes(new::UnifiedIR.IR, opt::OptimizationState, stage::Int)
-    stage <= 3 && return new                    # COMPACT_1
-    state = PassState(opt)
+unified_passes(new::UnifiedIR.IR, opt::OptimizationState, stage::Int) = unified_passes(new, PassState(opt), stage)
+function unified_passes(new::UnifiedIR.IR, state::PassState, stage::Int)
+    stage == STAGE_IMPORT && return new
     new = inline(new, state)
-    stage <= 5 && return new                    # INLINING, COMPACT_2
-    return simplify(new, state; dead=stage != 6) # SROA; the others are one step
+    stage == STAGE_INLINING && return new
+    return simplify(new, state; dead=stage != STAGE_SROA)
+end
+
+"""
+    typeinf_unifiedir(interp, match::MethodMatch, optimize_until=nothing) -> (ir::Union{UnifiedIR.IR,Nothing}, returntype::Type)
+    typeinf_unifiedir(interp, mi::MethodInstance, optimize_until=nothing) -> (ir::Union{UnifiedIR.IR,Nothing}, returntype::Type)
+
+As `typeinf_ircode`, but the passes on `UnifiedIR` run whatever `OptimizationParams.unified` says, and their result is not exported.
+"""
+typeinf_unifiedir(interp::AbstractInterpreter, match::MethodMatch, optimize_until::Union{Int,String,Nothing}=nothing) =
+    typeinf_unifiedir(interp, specialize_method(match), optimize_until)
+function typeinf_unifiedir(interp::AbstractInterpreter, mi::MethodInstance, optimize_until::Union{Int,String,Nothing}=nothing)
+    stage = stagenumber(optimize_until)
+    frame = typeinf_frame(interp, mi, false)
+    frame === nothing && return nothing, Any
+    opt = OptimizationState(frame, interp)
+    ir = run_unified_passes(opt.src, opt, stage, true)
+    return ir, ir === nothing ? Any : widenconst(ignorelimited(frame.result.result))
 end

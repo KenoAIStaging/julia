@@ -35,10 +35,10 @@ end
 through_ircode(f, ir::IR) = verified(import_ircode(Compiler.compact!(f(export_ircode(ir)), true)))
 
 "As `Compiler.unified_passes`, with the parts of `withpasses`, and every step is verified."
-function passesinparts(ir::IRCode, ci::Core.CodeInfo, opt::Compiler.OptimizationState, stage::Int=9)
+function passesinparts(ir::IRCode, ci::Core.CodeInfo, opt::Compiler.OptimizationState, stage::Int=4)
     parts = PARTS[]
     new = verified(import_ircode(ir, ci, opt))
-    stage <= 3 && return new
+    stage == 1 && return new
     state = PassState(opt)
     if parts.inline === :today
         # This one wants callees as `IRCode`.
@@ -49,7 +49,7 @@ function passesinparts(ir::IRCode, ci::Core.CodeInfo, opt::Compiler.Optimization
         parts.inline === :borrowed || Compiler.decide!(p, state)
         new = verified(applyplan(p, state))
     end
-    stage <= 5 && return new
+    stage == 2 && return new
     p = Plan(new, state)
     more = true
     parts.sroa === :new && (more = Compiler.sroa!(p, state))
@@ -63,7 +63,7 @@ function passesinparts(ir::IRCode, ci::Core.CodeInfo, opt::Compiler.Optimization
             Compiler.finalizers!(p, state)
         end
     end
-    stage == 6 && return verified(applyplan(p, state))
+    stage == 3 && return verified(applyplan(p, state))
     p = Plan(verified(applyplan(p, state)), state)
     if parts.globals === :today
         p = Plan(through_ircode(x -> Compiler.reformulate_globals_pass!(x, opt), p.ir), state)

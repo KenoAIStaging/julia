@@ -74,17 +74,35 @@ end
 
 @testset "where to stop" begin
     code(on, until) = sprint(show, Compiler.typeinf_ircode(nativeinterpreter(on), calledinstance(finalizes, (Int,)), until)[1])
-    names = Compiler.ALL_PASS_NAMES
-    new, old = map(on -> [code(on, n) for n in 1:length(names)], (true, false))
+    names, others = map(on -> Compiler.pass_names(nativeinterpreter(on)), (true, false))
+    @test names == ["CC: IMPORT", "CC: INLINING", "CC: SROA", "CC: ADCE"]
+    @test length(others) == 9 && !(names[1] in others)
+    # Each pass changes this body, and the last one is where all of them end.
+    new = [code(true, n) for n in 1:length(names)]
+    @test allunique(new) && new[end] == code(true, nothing)
     @test new == [code(true, name) for name in names]
-    # before the import, and `slot2reg`, which has no counterpart
-    @test new[1:2] == old[1:2]
-    # after the import, after inlining, SROA alone, and the end
-    @test allunique(new[[1, 2, 3, 4, 6, 7]])
-    @test new[5] == new[4]
-    @test new[8] == new[9] == new[7] == code(true, nothing)
-    @test_throws ErrorException code(true, "CC: NOSUCHPASS")
-    @test_throws ErrorException code(true, length(names) + 1)
+    # The names of the passes on `IRCode` are known too.
+    @test map(name -> findfirst(==(code(true, name)), new), others) == [1, 1, 1, 2, 2, 3, 4, 4, 4]
+    for on in (true, false), until in ("CC: NOSUCHPASS", 0, length(on ? names : others) + 1)
+        @test_throws ErrorException code(on, until)
+    end
+    @test_throws ErrorException code(false, "CC: IMPORT")
+end
+
+@testset "`code_ircode` of `UnifiedIR`" begin
+    show_(x) = sprint(show, MIME("text/plain"), x)
+    for on in (true, false)
+        interp = nativeinterpreter(on)
+        code(until; kwargs...) = only(Base.code_ircode(finalizes, (Int,); interp, optimize_until=until, kwargs...))
+        for until in Any[1, 2, 3, 4, "CC: SROA", nothing]
+            ir, rt = code(until; unified=true)
+            @test isa(ir, UnifiedIR.IR) && isempty(verify(ir)) && startswith(show_(ir), "func(")
+            @test rt === code(nothing).second
+            stage = isa(until, String) ? 3 : something(until, 4)
+            on && @test sprint(show, Compiler.export_ircode(ir)) == sprint(show, code(stage).first)
+        end
+        @test_throws ErrorException code("CC: NOSUCHPASS"; unified=true)
+    end
 end
 
 "The `typeassert` holds, and its value is used."
@@ -106,9 +124,10 @@ end
     opt.src.code, opt.src.ssavaluetypes, opt.src.ssaflags = code(), Any[Any for _ in 1:4], zeros(UInt32, 4)
     opt = Compiler.OptimizationState(opt.linfo, opt.src, NativeInterpreter())
     before = copy(opt.src.code)
-    @test Compiler.run_unified_passes(opt.src, opt, 9) === nothing
+    @test Compiler.run_unified_passes(opt.src, opt, 4) === nothing
+    @test Compiler.run_unified_passes(opt.src, opt, 4, true) === nothing
     @test opt.src.code == before
-    @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1
+    @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 2
 end
 
 @testset "unordered: again until nothing changes" begin

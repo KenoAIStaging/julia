@@ -8,6 +8,8 @@ using Base.Meta: isexpr
 using InteractiveUtils: gen_call_with_extracted_types_and_kwargs
 
 argextype(@nospecialize args...) = Compiler.argextype(args..., VarState[])
+# For tests of the passes on `IRCode`, whatever Julia is built to use.
+ircode_interp() = Compiler.NativeInterpreter(; opt_params=Compiler.OptimizationParams(; unified=false))
 code_typed1(args...; kwargs...) = first(only(code_typed(args...; kwargs...)))::CodeInfo
 macro code_typed1(ex0...)
     return gen_call_with_extracted_types_and_kwargs(__module__, :code_typed1, ex0)

@@ -179,7 +179,7 @@ end
         f = getfield(Globals, name)
         args = map(T -> values[T], types)
         want = result(f, args...)
-        for how in (:new, :none), stage in (6, 9)
+        for how in (:new, :none), stage in (3, 4)
             # `typeof(f)` has no fields, so the code can run without its function
             ir = withpasses(() -> optimized(f, types, stage); globals=how)
             g = compile(ir)

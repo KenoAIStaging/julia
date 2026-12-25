@@ -656,12 +656,12 @@ end
 let # #self#, a, b, c, d
     unopt = code_typed1(f_with_slots, (Int,Int); optimize=false)
     @test length(unopt.slotnames) == length(unopt.slotflags) == length(unopt.slottypes) == 5
-    ir_withslots = first(only(Base.code_ircode(f_with_slots, (Int,Int); optimize_until="CC: CONVERT")))
+    ir_withslots = first(only(Base.code_ircode(f_with_slots, (Int,Int); optimize_until="CC: CONVERT", interp=ircode_interp())))
     @test length(ir_withslots.argtypes) == 5
     # #self#, a, b
     opt = code_typed1(f_with_slots, (Int,Int); optimize=true)
     @test length(opt.slotnames) == length(opt.slotflags) == length(opt.slottypes) == 3
-    ir_ssa = first(only(Base.code_ircode(f_with_slots, (Int,Int); optimize_until="CC: SLOT2REG")))
+    ir_ssa = first(only(Base.code_ircode(f_with_slots, (Int,Int); optimize_until="CC: SLOT2REG", interp=ircode_interp())))
     @test length(ir_ssa.argtypes) == 3
 end
 
@@ -942,7 +942,7 @@ end
         @test any(j -> isa(unopt.code[j], Core.Const) && unopt.ssavaluetypes[j] == Union{}, 1:length(unopt.code))
 
         # Any GotoIfNot destinations after IRCode conversion should not be statically unreachable
-        ircode = first(only(Base.code_ircode(f_with_maybe_nonbool_cond, (Int, Bool); optimize_until="CC: CONVERT")))
+        ircode = first(only(Base.code_ircode(f_with_maybe_nonbool_cond, (Int, Bool); optimize_until="CC: CONVERT", interp=ircode_interp())))
         for i = 1:length(ircode.stmts)
             expr = ircode.stmts[i][:stmt]
             if isa(expr, GotoIfNot)
@@ -1191,7 +1191,7 @@ function _worker_task57153()
         r[1]::Bool
     end
 end
-let ir = Base.code_ircode(_worker_task57153, (), optimize_until="CC: COMPACT_2")[1].first
+let ir = Base.code_ircode(_worker_task57153, (), optimize_until="CC: COMPACT_2", interp=ircode_interp())[1].first
     @test findfirst(x->x==0, ir.cfg.blocks[1].preds) !== nothing
 end
 

@@ -141,12 +141,12 @@ function inferred(mi::Core.MethodInstance)
     return Compiler.OptimizationState(frame, interp)
 end
 "The body of `mi` after the passes of `withpasses`, or all if there is no such call. `stage` as in `unified_passes`."
-function optimized(mi::Core.MethodInstance, stage::Int=9)
+function optimized(mi::Core.MethodInstance, stage::Int=4)
     opt = inferred(mi)
     opt === nothing && return nothing
     return passesinparts(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt, stage)
 end
-optimized(@nospecialize(f), @nospecialize(argtypes), stage::Int=9) = optimized(calledinstance(f, argtypes), stage)
+optimized(@nospecialize(f), @nospecialize(argtypes), stage::Int=4) = optimized(calledinstance(f, argtypes), stage)
 
 usesself(ir::IR) = any(i -> any(==(rowval(1)), operands(ir.body, i)), 1:nrows(ir.body))
 

@@ -215,15 +215,13 @@ end
 @testset "`optimize_until`" begin
     f = FUNCTIONS[findfirst(f -> nameof(f) === :catches, FUNCTIONS)]
     code(on, until) = string(optimized(native(on), f, (Int, Int), until))
-    @test code(true, "CC: CONVERT") == code(false, "CC: CONVERT")
-    @test code(true, "CC: SLOT2REG") == code(true, 2) == code(false, "CC: SLOT2REG")
-    @test code(true, "CC: COMPACT_1") == code(true, 3) != code(false, "CC: COMPACT_1")
-    @test code(true, "CC: INLINING") == code(true, 4) != code(true, 3)
-    @test code(true, "CC: ADCE") == code(true, 8)
+    @test code(true, "CC: IMPORT") == code(true, 1) == code(true, "CC: COMPACT_1") != code(false, "CC: COMPACT_1")
+    @test code(true, "CC: INLINING") == code(true, 2) != code(true, 1)
+    @test code(true, "CC: ADCE") == code(true, 4) != code(true, 2)
 end
 
-"The optimizer's result for the only method of `f`, with the statements `code` in place of its own."
-function optimized_code(on::Bool, @nospecialize(f), types, code::Vector{Any})
+"The optimizer's input for the only method of `f`, with the statements `code` in place of its own."
+function inferred_code(on::Bool, @nospecialize(f), types, code::Vector{Any})
     interp = unified(on)
     mi = specialization(f, types)
     src = Base.uncompressed_ir(mi.def)
@@ -233,9 +231,10 @@ function optimized_code(on::Bool, @nospecialize(f), types, code::Vector{Any})
     src.debuginfo = Core.DebugInfo(:none)
     frame = Compiler.InferenceState(Compiler.InferenceResult(mi), src, :no, interp)
     Compiler.typeinf(interp, frame)
-    opt = Compiler.OptimizationState(frame, interp)
-    return Compiler.run_passes_ipo_safe(opt.src, opt)
+    return Compiler.OptimizationState(frame, interp)
 end
+optimized_code(opt::Compiler.OptimizationState) = Compiler.run_passes_ipo_safe(opt.src, opt)
+optimized_code(on::Bool, @nospecialize(f), types, code::Vector{Any}) = optimized_code(inferred_code(on, f, types, code))
 
 @testset "a body that is refused" begin
     # a `try` without a body, which no lowering makes
@@ -246,4 +245,10 @@ end
     new = optimized_code(true, identity, (Int,), code())
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1
     @test string(new) == string(old)
+    # Stopping early, it goes the other way too, as far as that is the same.
+    opt = inferred_code(true, identity, (Int,), code())
+    for (stage, name) in (1 => "CC: COMPACT_1", 2 => "CC: COMPACT_2", 3 => "CC: SROA")
+        @test string(Compiler.run_passes_ipo_safe(copy(opt.src), opt, stage)) == string(Compiler.run_ircode_passes(copy(opt.src), opt, name))
+    end
+    @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 3
 end

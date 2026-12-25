@@ -145,6 +145,6 @@ end
 function beforeinlining(mi::Core.MethodInstance)
     opt = inferred(mi)
     opt === nothing && return nothing
-    ir = passesinparts(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt, 3)
+    ir = passesinparts(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt, Compiler.STAGE_IMPORT)
     return ir, Compiler.InliningState(opt.inlining.edges, opt.inlining.interp, opt.inlining.opt_cache, true)
 end
