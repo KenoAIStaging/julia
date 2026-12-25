@@ -7910,6 +7910,37 @@ end
 # Issue #52613
 @test (code_typed((Any,)) do x; TypeVar(x...); end)[1][2] === TypeVar
 
+# Methods that somebody added to `TypeVar`
+struct TypeVarArg; x::Int; end
+struct TypeVarBound end
+typevar_1arg(x) = TypeVar(x)
+typevar_2arg(x) = TypeVar(:T, x)
+typevar_4arg(x) = TypeVar(:T, x, 1, 2)
+typevar_bound() = TypeVar(:T, TypeVarBound)
+@test typevar_bound().ub === TypeVarBound
+@test_throws MethodError typevar_4arg(1)
+Core.TypeVar(x::TypeVarArg) = x.x
+Core.TypeVar(n::Symbol, x::TypeVarArg) = (n, x.x)
+Core.TypeVar(n::Symbol, x::TypeVarArg, y, z) = (n, x.x, y, z)
+Core.TypeVar(n::Symbol, ::Type{TypeVarBound}) = n
+@test Base.infer_return_type(typevar_1arg, (TypeVarArg,)) === Int
+@test Base.infer_return_type(typevar_2arg, (TypeVarArg,)) === Tuple{Symbol,Int}
+@test Base.infer_return_type(typevar_4arg, (TypeVarArg,)) === Tuple{Symbol,Int,Int,Int}
+@test Base.infer_return_type(typevar_bound, ()) === Symbol
+@test typevar_1arg(TypeVarArg(1)) === 1
+@test typevar_2arg(TypeVarArg(1)) === (:T, 1)
+@test typevar_4arg(TypeVarArg(1)) === (:T, 1, 1, 2)
+@test typevar_bound() === :T
+for argtypes in (Tuple{TypeVarArg}, Tuple{Symbol,TypeVarArg}, Tuple{Symbol,TypeVarArg,Any,Any},
+                 Tuple{Symbol,Type{TypeVarBound}})
+    Base.delete_method(which(TypeVar, argtypes))
+end
+@test typevar_bound().ub === TypeVarBound
+@test Base.infer_return_type(typevar_1arg, (Symbol,)) === TypeVar
+@test Compiler.is_nothrow(Base.infer_effects(typevar_1arg, (Symbol,)))
+@test typevar_2arg(Integer).ub === Integer
+@test_throws TypeError typevar_1arg(1)
+
 # https://github.com/JuliaLang/julia/issues/53590
 func53590(b) = b ? Int : Float64
 function issue53590(b1, b2)

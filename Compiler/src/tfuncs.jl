@@ -736,6 +736,20 @@ end
 end
 add_tfunc(Core._typevar, 3, 3, typevar_tfunc, 100)
 
+# Whether a call of `TypeVar` can only reach one of the methods in `Core`, which just call
+# `_typevar`, and not a method that somebody added.
+function is_core_typevar_call(𝕃::AbstractLattice, argtypes::Vector{Any}, @nospecialize(info::CallInfo))
+    2 ≤ length(argtypes) ≤ 4 || return false
+    ⊑(𝕃, argtypes[2], Symbol) || return false
+    nunion = nsplit(info)
+    (nunion === nothing || nunion == 0) && return false
+    for i = 1:nunion
+        matches = getsplit(info, i)
+        length(matches) == 1 && matches[1].method.module === Core || return false
+    end
+    return true
+end
+
 struct MemoryOrder x::Cint end
 const MEMORY_ORDER_UNSPECIFIED = MemoryOrder(-2)
 const MEMORY_ORDER_INVALID     = MemoryOrder(-1)
