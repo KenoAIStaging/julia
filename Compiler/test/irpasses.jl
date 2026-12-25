@@ -1580,7 +1580,8 @@ end
 @test isnothing(f_with_early_try_catch_exit())
 
 # Issue #51144 - UndefRefError during compaction
-let code = Any[
+for pass in ("CC: SLOT2REG", "CC: COMPACT_1")
+    code = Any[
         # block 1  → 2, 3
         #=  %1: =# Expr(:(=), Core.SlotNumber(4), Core.Argument(2)),
         #=  %2: =# Expr(:call, ===, Core.SlotNumber(4), nothing),
@@ -1611,8 +1612,11 @@ let code = Any[
     sv.bb_states[#=block_id=#4].vartable[#=slot_id=#4] = VarState(Bool, #=def=#7, #=maybe_undef=#false)
     sv.bb_states[#=block_id=#5].vartable[#=slot_id=#4] = VarState(Bool, #=def=#7, #=maybe_undef=#false)
 
-    ir = Compiler.run_passes_ipo_safe(src, sv, "CC: COMPACT_1")
+    ir = Compiler.run_passes_ipo_safe(src, sv, pass)
     @test Compiler.verify_ir(ir) === nothing
+    # The variable is not live in block 5, and %7 does not dominate it. `compact!` drops a π-node there that nobody
+    # uses, and `verify_ir` does not look at nodes that wait for it. So there must be none before.
+    @test isempty(ir.new_nodes)
     # no variable is left, and none is read before it is assigned
     @test !any(@nospecialize(x) -> isa(x, Core.SlotNumber) || isexpr(x, :(=)) || isexpr(x, :throw_undef_if_not), ir.stmts.stmt)
 end
@@ -1723,6 +1727,20 @@ function persistent_dict_elim_multiple_phi2(c::Bool)
     return b[:a]
 end
 @test persistent_dict_elim_multiple_phi2(true) == 1
+
+# One of the joined dicts was made with a key that may be the one that is asked for
+function persistent_dict_unknown_key(c::Bool, k::Symbol)
+    d = c ? Base.PersistentDict(Base.PersistentDict(:a => 1), k => 2) : Base.PersistentDict(:a => 5)
+    return d[:a]
+end
+let ir = only(Base.code_ircode(persistent_dict_unknown_key, (Bool, Symbol); interp=Compiler.NativeInterpreter()))[1]
+    ir.argtypes[1] = Tuple{}
+    f = Core.OpaqueClosure(ir)
+    # `keyvalue_predecessors` takes a key that is not known to be the same for another one, a wrong result
+    @test f(true, :a) == 2 broken=!Compiler.unified_enabled()
+    @test f(true, :b) == 1
+    @test f(false, :a) == 5
+end
 
 # Test CFG simplify with try/catch blocks
 let code = Any[
@@ -2017,7 +2035,7 @@ let code = Any[
     ret = (ir.stmts.stmt[end]::ReturnNode).val
     @test argextype(ret, ir) === Core.Const(1.0)
     # On `UnifiedIR` the constant takes the place of the value, so there is no statement left to infer again.
-    Compiler.unified_enabled() || @test (ir[Core.SSAValue(length(ir.stmts))][:flag] & Compiler.IR_FLAG_REFINED) != 0
+    @test (ir[Core.SSAValue(length(ir.stmts))][:flag] & Compiler.IR_FLAG_REFINED) != 0 skip=Compiler.unified_enabled()
 end
 # The same for a PhiNode that stays, because a PiNode does not use one of its values
 let code = Any[

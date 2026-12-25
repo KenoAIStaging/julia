@@ -856,6 +856,28 @@ const Dict1 = Base.PersistentDict{Symbol,Int}
     # a deleted key, a set that is a dynamic call
     @test gets(text(":b"; set="call KeyValue.set(%a, :b)")) == 1
     @test gets(text(":b"; set="call KeyValue.set(%a, :b, 2)")) == 0
+    # The same behind a join, where the other side does have an answer
+    joined(key) = """
+        func(%f, %c::Bool, %k::Symbol) {
+          if ^X %c {
+            %a = invoke &1 KeyValue.set(Dict1, nothing, :a, 1)::Dict1
+            %b = invoke &2 KeyValue.set(%a, $key, 2)::Dict1
+            exit ^X (%b)
+          } else {
+            %e = invoke &1 KeyValue.set(Dict1, nothing, :a, 5)::Dict1
+            exit ^X (%e)
+          }
+          out %d::Dict1
+          %g = invoke &3 KeyValue.get(%d, :a)::Union{Nothing,Some{Int}}
+          %s = refine %g::Some{Int}
+          %v = call getfield(%s, :value)::Int
+          return %v
+        }"""
+    for (key, n) in ("%k" => 1, ":b" => 0, ":a" => 0)
+        @test gets(joined(key)) == n
+        ir = parse_ir(joined(key); objects)
+        @test sameruns(ir, runpass(sroa!, ir), (Any[nothing, true, :a], Any[nothing, true, :b], Any[nothing, false, :a]); native=false) === nothing
+    end
     # In a loop, the key that was set in the last iteration is not that of this one. The first one has no collection.
     loop(key) = """
         func(%f, %ks::Tuple{Symbol,Symbol,Symbol}, %k0::Symbol) {
