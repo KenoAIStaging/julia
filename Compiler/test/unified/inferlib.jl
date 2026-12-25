@@ -285,6 +285,8 @@ function admits(@nospecialize(v), @nospecialize(T), subject)
     return v isa widenconst(T)
 end
 nosubject(k) = nothing
+"`Some(v)` without the type of `v` in its own: some programs put values into each other until their type is too deep for that."
+some(@nospecialize v) = Some{Any}(v)
 
 "The type of row `i` in `t`, or `nothing` if there is none."
 function typeofrow(w::Watcher, t::Typing, i::Int)
@@ -298,7 +300,7 @@ function flagofrow(w::Watcher, t::Typing, i::Int)
     return pc == 0 ? 0x00000000 : t.flags[pc]
 end
 # The number of a variable says nothing here, so a condition inside a frame of today's engine is about nobody.
-subjects(m::Machine, t::Typing) = t.regions === nothing ? nosubject : k -> (v = m.values[k]; v isa Union{NotRun,Undefined} ? nothing : Some(v))
+subjects(m::Machine, t::Typing) = t.regions === nothing ? nosubject : k -> (v = m.values[k]; v isa Union{NotRun,Undefined} ? nothing : some(v))
 
 function onrow(w::Watcher, m::Machine, i::Int)
     s = w.session
@@ -415,15 +417,14 @@ function runcall(s::Session, match::Core.MethodMatch, @nospecialize(f), xs::Vect
     end
     count!(s, isempty(typings) ? :calls_without_typing : :calls)
     w = Watcher(s, method, p, typings, 0)
-    options = Options(collect(Any, mi.sparam_vals), false, typemax(Int), Xoshiro(1), nothing, FOREIGN, true, nothing, w)
-    m = Machine(p.ir, fill!(Vector{Any}(undef, nrows(p.ir.body)), NotRun()), Dict{Int,Vector{Any}}(), options, Ref(0), Ref{Any}(), Base.get_world_counter())
+    m = Machine(p.ir; sparams=collect(Any, mi.sparam_vals), check=false, limit=typemax(Int), foreign=FOREIGN, watcher=w)
     events, before = length(EVENTS), map(contents, args)
     s.depth += 1
     v = try
         result(m, runregion!(m, 1, args))
     catch e
         e isa Stop && rethrow()
-        isthrown(m, e) || rethrow()
+        isthrown(m, e) || (count!(s, :broken); rethrow())
         threw!(w, args, e)
         frame_effects!(w, args, events, before)
         rethrow()
@@ -440,9 +441,9 @@ function returned!(w::Watcher, args::Vector{Any}, @nospecialize(v))
     s = w.session
     for t in w.typings
         count!(s, :returns)
-        admits(v, t.result, k -> k <= length(args) ? Some(args[k]) : nothing) ||
+        admits(v, t.result, k -> k <= length(args) ? some(args[k]) : nothing) ||
             fault!(w, :result, 0, t, "returned $(short(v)), not of the type $(short(t.result)), for ($(join(map(short, args[2:end]), ", ")))")
-        consistent!(w, args, t, Some(v))
+        consistent!(w, args, t, some(v))
     end
 end
 function threw!(w::Watcher, args::Vector{Any}, @nospecialize(e))
@@ -485,7 +486,10 @@ function run!(s::Session, @nospecialize(f), args...)
     match = Base._which(Tuple{Core.Typeof(f), map(Core.Typeof, xs)...}; raise=false)
     match === nothing && return Outcome(:unsupported, "no method", 0, Any[])
     CLOCK[] += 1
+    broken = get(s.counts, :broken, 0)
     out = outcome(() -> runcall(s, match, f, xs))
+    # an error in this file must not look like one of the program
+    get(s.counts, :broken, 0) == broken || throw(out.value)
     count!(s, out.kind)
     if out.kind === :limit
         for t in get(s.typings, match.method, Typing[])
