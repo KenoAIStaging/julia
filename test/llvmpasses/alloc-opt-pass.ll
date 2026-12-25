@@ -3,6 +3,9 @@
 ; RUN: opt -enable-new-pm=0 --opaque-pointers=1 -load libjulia-codegen%shlibext -AllocOpt -S %s | FileCheck %s --check-prefixes=CHECK,OPAQUE
 ; RUN: opt -enable-new-pm=1 --opaque-pointers=1 --load-pass-plugin=libjulia-codegen%shlibext -passes='function(AllocOpt)' -S %s | FileCheck %s --check-prefixes=CHECK,OPAQUE
 
+; COM: JuliaLang/julia#53319: an earlier pass can delete unused declarations, also those of the lifetime intrinsics
+; RUN: opt -enable-new-pm=0 --opaque-pointers=1 -load libjulia-codegen%shlibext -strip-dead-prototypes -AllocOpt -S %s | FileCheck %s --check-prefixes=CHECK,OPAQUE
+
 @tag = external addrspace(10) global {}
 
 ; Test that the gc_preserve intrinsics are deleted directly.

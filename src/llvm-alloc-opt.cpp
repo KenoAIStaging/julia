@@ -1270,14 +1270,14 @@ bool AllocOpt::runOnFunction(Function &F, function_ref<DominatorTree&()> GetDT)
 
 struct AllocOptLegacy : public FunctionPass {
     static char ID;
-    AllocOpt opt;
     AllocOptLegacy() : FunctionPass(ID) {
         llvm::initializeDominatorTreeWrapperPassPass(*PassRegistry::getPassRegistry());
     }
-    bool doInitialization(Module &m) override {
-        return opt.doInitialization(m);
-    }
     bool runOnFunction(Function &F) override {
+        // Look up the functions here, like `AllocOptPass`, and not in the `doInitialization` of this
+        // pass. That runs before the whole pipeline, and a pass in between can delete declarations.
+        AllocOpt opt;
+        opt.doInitialization(*F.getParent());
         return opt.runOnFunction(F, [this]() -> DominatorTree & {return getAnalysis<DominatorTreeWrapperPass>().getDomTree();});
     }
     void getAnalysisUsage(AnalysisUsage &AU) const override
