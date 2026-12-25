@@ -3224,12 +3224,14 @@ function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::Part
         # analyze implicit type asserts on argument and return type
         needs_typecheck = check && !(rt ⊑ rty && match.spec_types ⊑ ocsig_box.contents)
         rt = from_interprocedural!(interp, rt, sv, arginfo, match.spec_types, vtypes)
+        typecheck = nothing
         if needs_typecheck
+            typecheck = OpaqueClosureTypecheck(ftt, widenconst(ignorelimited(rt)))
             rt = tmeet(typeinf_lattice(interp), rt, rty)
             effects = Effects(effects; nothrow=false)
             exct = exct ⊔ TypeError
         end
-        info = OpaqueClosureCallInfo(edge, match, call_result, result.needs_mi_edge, needs_typecheck)
+        info = OpaqueClosureCallInfo(edge, match, call_result, result.needs_mi_edge, typecheck)
         return CallMeta(rt, exct, effects, info)
     end
 end
