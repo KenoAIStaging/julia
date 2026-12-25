@@ -662,6 +662,12 @@ On debug builds of Julia this is always enabled. Recommended to use with `-g 2`.
 
 Arguments to be passed to the LLVM backend.
 
+The arguments have no effect on code that is already compiled, in the system image or in the
+[package images](@ref pkgimages) of precompiled packages. To compile the code of all packages
+with them, also use the command line option `--pkgimages=no` and
+[`JULIA_OBJCACHE=0`](@ref JULIA_OBJCACHE). A package image that is created while this variable
+is set is only used by sessions with the same value.
+
 ### `JULIA_FALLBACK_REPL`
 
 Forces the fallback repl instead of REPL.jl.
