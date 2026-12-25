@@ -578,7 +578,7 @@ function finalizers!(p::Plan, state::PassState)
     (state.inlining === nothing || hasunordered(p.ir.body)) && return nothing
     escapes = nothing
     for o in mutableobjects(p)
-        hasuse(o, USE_FINALIZER) && hasuse(o, USE_OTHER) || continue
+        hasuse(o, USE_FINALIZER) && hasuse(o, USE_OTHER) && !isstoredinloop(p, o) || continue
         if escapes === nothing
             cache = get_escape_cache((state.inlining::InliningState).interp)
             escapes = EscapeAnalysis.analyze_escapes(p.ir, state.lattice, cache)
@@ -587,6 +587,19 @@ function finalizers!(p::Plan, state::PassState)
         alluses!(uses, p, escapes, o) && callfinalizer!(p, state, o, uses)
     end
     return nothing
+end
+
+"""
+Is the object made and stored in a loop? What it is stored in may still hold that of the round before, and `GC.@preserve` of
+that keeps it alive in the next round, also in rows before the one that makes the object.
+"""
+function isstoredinloop(p::Plan, o::MutableObject)
+    UnifiedIR.innermostloop(p.ir.body, regionof(p.ir.body, o.row)) == 0 && return false
+    for u in o.uses
+        i = Int(u.row)
+        u.what === USE_OTHER && (kind(p, i) === K_NEW || iscallto(p, i, tuple) || iscallto(p, i, setfield!)) && return true
+    end
+    return false
 end
 
 # Add to `uses` all rows for which the object has to be alive. `false` if that is not known.

@@ -792,10 +792,12 @@ end
 # A finalizer is called with an event. `CALL`: the inliner knows only its effects.
 @inline finalized(o) = (isfinalized(getfield(o, 1)); nothing) # one region
 @noinline isfinalized(x) = event(:finalized, x)
+@noinline handedon(o) = o
 const FINFO = Compiler.FinalizerInfo(Compiler.NoCallInfo(), Compiler.Effects(Compiler.EFFECTS_TOTAL; effect_free=Compiler.ALWAYS_FALSE))
 "Call `pass!`, after the calls of `Core.finalizer` got the info of the inliner, and those of builtins and events their flags."
 function finalizers(p, state, pass! = mutable!)
     for i in 1:nrows(p.ir.body)
+        kind(p, i) === K_INVOKE && setflag!(p, i, IR_FLAG_NOTHROW)
         kind(p, i) === K_CALL || continue
         setflag!(p, i, rowflag(p, i) | effectflags(state.lattice, p, i))
         f = Compiler.singletonof(p, operand(p, i, 1))
@@ -805,10 +807,10 @@ function finalizers(p, state, pass! = mutable!)
     pass!(p, state)
 end
 "First `mutable!`, then `finalizers!`: do they make this body?"
-function finalizersturn(before, after=before)
+function finalizersturn(before, after=before; objects=Any[])
     state = passstate(; inlining=true)
-    first = exact_text(plain(runpass(finalizers, parse_ir(before); state)))
-    new, want = plain(runpass((p, s) -> finalizers(p, s, finalizers!), parse_ir(first[1]; objects=first[2]); state)), plain(parse_ir(after))
+    first = exact_text(plain(runpass(finalizers, parse_ir(before; objects); state)))
+    new, want = plain(runpass((p, s) -> finalizers(p, s, finalizers!), parse_ir(first[1]; objects=first[2]); state)), plain(parse_ir(after; objects))
     return difference(new, want; code=true) === nothing || (println(shown(new)); false)
 end
 
@@ -917,6 +919,33 @@ end
     @test finalizersturn(kept("call note(1)\n gc_preserve_end %t"), line("%t = gc_preserve_begin (%o)\n call note(1)\n gc_preserve_end %t\n $run"))
     @test finalizersturn(kept("call note(1)")) # the end is not known
     @test finalizersturn(line("$register\n if ^X %c {\n exit ^X (%o)\n } else {\n exit ^X (nothing)\n }\n out %q::Union{Nothing,REF}\n call event(%q)"))
+    # The object of one round is alive in the next one, before that makes its own ...
+    round(first, rows, start="", next="") = """
+        func(%f, %x::Int) {
+          %h = new ANYREF(%x)::ANYREF
+          %a = new REF(%x)::REF
+          loop ^L ($start) {
+            $first
+            %o = new REF(%x)::REF
+            $rows
+            %d = call test(%x)::Bool
+            if ^X %d {
+              return %x
+            } else {
+              exit ^X
+            }
+            continue ^L ($next)
+          }
+          unreachable
+        }"""
+    preserved(x) = "%t = gc_preserve_begin ($x)\n call note(1)\n gc_preserve_end %t"
+    @test finalizersturn(round(preserved("%h"), "$register\n call setfield!(%h, :x, %o)::REF")) # ... because something still holds it
+    @test finalizersturn(round("", "$register\n $(preserved("%h"))\n call setfield!(%h, :x, %o)::REF"))
+    @test finalizersturn(round("", "$register\n $(preserved("%o"))"), round("", "$(preserved("%o"))\n $run"))
+    precompile(handedon, (REF,))
+    # ... or because another value may be the object. Only escape analysis knows what the callee returns.
+    objects = Any[calledinstance(handedon, (REF,)).cache]
+    @test finalizersturn(round("param %p::REF\n %n = call getfield(%p, :x)::Int\n call note(%n)", "$register\n %q = invoke &1 handedon(%o)::REF", "%a", "%q"); objects)
     # writes stay for the finalizer, the reads go
     @test objectsturn(line("call Core.finalizer(finalized, %o, nothing)\n $(write(2))\n %r = call getfield(%o, :x)::Int", "return %r"),
         line("call Core.finalizer(finalized, %o, nothing)\n $(write(2))", "return 2"))
