@@ -4257,10 +4257,7 @@ function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectab
                 # so fall back to a new name as for a loaded native image.
                 cachefile = rename_unique_ocachefile(tmppath, cachefile)
             else
-                # this is atomic according to POSIX (not Win32):
-                # but force=true means it will fall back to non atomic
-                # move if the initial rename fails.
-                mv(tmppath, cachefile; force=true)
+                move_cachefile(tmppath, cachefile)
             end
             pkg.uuid === nothing || prune_cachefiles(pkg, slot_cachefile, cachefile; session_only)
             return cachefile, ocachefile
@@ -4269,10 +4266,16 @@ function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectab
         if signal_channel !== nothing
             close(signal_channel)
         end
-        rm(tmppath, force=true)
-        if cache_objects
-            rm(tmppath_o::String, force=true)
-            rm(tmppath_so, force=true)
+        # Windows can refuse to remove a file that another program, such as a virus scanner, has open.
+        # This must not change the result of the build. `mktemp` has registered these files, so what
+        # is left of them is removed at exit.
+        for path in (cache_objects ? (tmppath, tmppath_o::String, tmppath_so) : (tmppath,))
+            try
+                rm(path; force=true)
+            catch e
+                e isa IOError || rethrow()
+                @debug "Could not remove a temporary cache file" path exception=e
+            end
         end
     end
     if p.exitcode == 125
@@ -4282,9 +4285,23 @@ function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectab
     end
 end
 
+# Move a new cache file to its final name. Unlike `mv`, this does not fail if it had to copy the file
+# and cannot remove `tmppath`, as on Windows while another program, such as a virus scanner, has it
+# open: the copy is complete, and the caller removes `tmppath`.
+function move_cachefile(tmppath::String, cachefile::String)
+    try
+        rename(tmppath, cachefile) # atomic on POSIX, but not on Windows
+    catch e
+        e isa IOError || rethrow()
+        e.code == UV_ENOENT && rethrow()
+        cp(tmppath, cachefile; force=true)
+    end
+    return cachefile
+end
+
 function rename_unique_ocachefile(tmppath_so::String, ocachefile_orig::String, ocachefile::String = ocachefile_orig, num = 0)
     try
-        mv(tmppath_so, ocachefile; force=true)
+        move_cachefile(tmppath_so, ocachefile)
     catch e
         e isa IOError || rethrow()
         # If `rm` was called on a dir containing a loaded DLL, we moved it to temp for cleanup
