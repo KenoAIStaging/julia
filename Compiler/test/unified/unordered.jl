@@ -1,6 +1,6 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# SROA and dead code on bodies with unordered regions (DESIGN 8.5), and tests of what tests them.
+# SROA and dead code on bodies with unordered regions, and tests of what tests them.
 # The nightly part is `unordered_nightly.jl`.
 
 include("setup.jl")

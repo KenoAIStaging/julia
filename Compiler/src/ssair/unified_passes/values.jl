@@ -150,9 +150,9 @@ end
     mayfold(p, x)::Bool
 
 May a pass put a constant, or another value that does not come from `x`, in the place of what is computed from `x`?
-Not if there are unordered regions and `x` is a row: someone may wait for it (rule 3 of the order of effects, in its
-cheap form: only literals fold). Ask it of every operand on which the result depends, before folding by type or by `===`,
-before one side of an `if` or `ifelse` goes, and before a source of type `Union{}` is left out of a join. Looking
+Not if there are unordered regions and `x` is a row: someone may wait for it (rule 3 of the order of effects in
+`doc/src/devdocs/unifiedir.md`, in its cheap form: only literals fold). Ask it of every operand on which the result
+depends, before folding by type or by `===`, before one side of an `if` or `ifelse` goes, and before a source of type `Union{}` is left out of a join. Looking
 through a `refine`, or reading a field of a `tuple` or `new`, is no folding.
 """
 mayfold(p::Plan, x::Operand) = !hasunordered(p.ir.body) || !isrow(resolve(p, x))

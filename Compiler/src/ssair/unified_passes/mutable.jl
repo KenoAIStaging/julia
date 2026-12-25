@@ -304,7 +304,7 @@ function valuebefore!(v::FieldColumns, u::Int)
             # No matter where it is written: this may be a later round.
             iswrittenin(v, extent(b, X)) && return column!(v, paramjoin(v.plan, r))
         elseif k === K_TRY && regionnumber(b, r) == 2
-            # The handler sees a write only if the body gets that far. TODO: a `stash` behind each write (DESIGN 4.4).
+            # The handler sees a write only if the body gets that far. TODO: a `stash` behind each write.
             if iswrittenin(v, regionrows(b, first(regions(b, X))))
                 v.blocked = true
                 return UNDEF

@@ -267,7 +267,7 @@ function leave!(s::DeadCode, state::PassState, r::Int)
         if k === K_TRY && r == r1 && more && a === COPY
             if !throws && !(isunordered(b, r) && isunordered(b, around)) && !waitsforstart(p, X)
                 # Nothing gets to the handler. As for inference, `nothrow` says nothing of stack overflow and the like.
-                # Beside unordered rows, a `try` is what makes one step of an unordered body (`DESIGN.md` 8.5).
+                # Beside unordered rows, a `try` is what makes one step of an unordered body (rule 5 of the order of effects).
                 drophandler!(p, X)
                 a = action(p, X)
             else
@@ -328,7 +328,7 @@ end
 
 """
 May someone wait for the value `x` that a `loop` starts with, or a `try` hands to its handler? In an unordered body such
-an operation waits for its operands (rule 5 of `DESIGN.md` 8.5), so `x` stays one, although nobody may read the parameter.
+an operation waits for its operands (rule 5 of the order of effects), so `x` stays one, although nobody may read the parameter.
 The arguments of the body are there from the start.
 """
 function mayorder(p::Plan, x::Operand)
@@ -461,7 +461,7 @@ end
     live!(s)
 
 Counts the uses of each row by those that stay, and marks the rows that are needed. An operation that does nothing
-besides its results, none of which is needed, is skipped with all in it (`DESIGN.md` 4.6).
+besides its results, none of which is needed, is skipped with all in it.
 """
 function live!(s::DeadCode)
     b = s.p.ir.body

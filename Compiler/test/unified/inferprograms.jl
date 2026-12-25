@@ -631,7 +631,7 @@ case!(:not_a_bool, "a condition that is no `Bool` throws", quote
     end
     v ? 1 : 2
 end)
-case!(:recursion_throws_into_handler, "master-items/52: that the recursive call throws is known only when the handler already expects anything", quote
+case!(:recursion_throws_into_handler, "that the recursive call throws is known only when the handler already expects anything", quote
     b = "x"
     try
         b = n > 0 ? f1(n - 1, u, v) : 1
@@ -642,7 +642,7 @@ case!(:recursion_throws_into_handler, "master-items/52: that the recursive call 
     end
     error("end")
 end; master=[:value])
-case!(:stale_nothrow, "master-items/44: a condition that is a `Bool` only in the first round", quote
+case!(:stale_nothrow, "a condition that is a `Bool` only in the first round", quote
     c = true; i = 0
     while i < n
         c ? nothing : nothing

@@ -29,7 +29,7 @@ struct Stop <: Exception
     message::String
 end
 
-# Operations of a package whose programs run in ticks (DESIGN 8.5), the descriptors of `ext` rows.
+# Operations of a package whose programs run in ticks, the descriptors of `ext` rows.
 # `delay(x, init)` is what `x` was the last time the row ran, and at first `init`; `merge(c, x, y)` is
 # `x` or `y`, and the other need not be there; `after(x, t...)` is `x`, when the `t` are there.
 struct Delay end
@@ -598,7 +598,7 @@ end
 # what waits for what #
 #######################
 
-# Only with a `Record`. This is what rules 1 and 2 of DESIGN 8.5 say, for the rows that ran.
+# Only with a `Record`. This is what rules 1 and 2 of the order of effects say, for the rows that ran.
 
 const CONSISTENT, TERMINATES = 0x00000008, 0x00000040 # flags, as above
 const WRITERS = Any[setfield!, swapfield!, modifyfield!, replacefield!, setfieldonce!]

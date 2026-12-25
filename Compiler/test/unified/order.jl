@@ -1,8 +1,8 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# Did a pass keep the order of a program with unordered regions? The judge knows the rules of
-# DESIGN 8.5 and no pass: it compares two runs, whose `Record`s say for each row that orders
-# (rules 1 and 2) what it waited for.
+# Did a pass keep the order of a program with unordered regions? The judge knows the rules for the
+# order of effects in doc/src/devdocs/unifiedir.md and no pass: it compares two runs, whose
+# `Record`s say for each row that orders (rules 1 and 2) what it waited for.
 #
 #     before = run(mark!(ir), inputs)          # `inputs()`: a tuple of arguments for each tick
 #     after = run(pass(copy(ir)), inputs)

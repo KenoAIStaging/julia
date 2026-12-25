@@ -129,6 +129,17 @@ func(%1::Bool, %2::Int64) unordered {
 Ask `isbefore(body, i, j)` whether one row comes before another, and never compare numbers; `defsfirst(body)` gives the rows so that
 definitions come before uses. In a body without marks both cost nothing.
 
+SROA and dead code work on such bodies; inference and the inliner do not. A program says in which order effects happen by handing the
+result of one call to the next. So the passes keep these rules for the **order of effects**:
+
+1. A row *orders* if it has an effect, may throw, may not end, or reads memory that another row may change.
+2. A value *depends* on the row that makes it, if that orders, and on all that its operands depend on. If only a part of a value is
+   used, such as one field of a `tuple`, only that part counts, and what selects it.
+3. A value that depends on a row that orders is replaced only by one that depends on it too, even if a constant is known.
+4. An order through a row lasts as long as the row. A row that nobody uses may go if it has no effect, does not throw and ends.
+5. An operation in an ordered region, a `loop`, a `try` and an `ext` with regions run as one step. It waits for its operands and for
+   what its rows that order need.
+
 ## Making and changing a body
 
 A `Builder` appends rows in their final order. This makes `x -> x > 0 ? x : -x`, for an `Int`:

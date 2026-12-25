@@ -27,7 +27,7 @@ end
 @testset "random programs, unified=$unified" for unified in ENGINES
     s = Session(; unified, watch=isprogram, fixpoint=unified, limit=60_000)
     for seed in 1:60
-        faults = filter(x -> unified || !(x.kind in (:row_nothrow, :inferred_code)), check!(s, randomdefs(seed); bodies=seed % 4 == 0)) # master-items/44
+        faults = filter(x -> unified || !(x.kind in (:row_nothrow, :inferred_code)), check!(s, randomdefs(seed); bodies=seed % 4 == 0)) # `stale_nothrow` in inferprograms.jl
         isempty(faults) || (println("seed ", seed); foreach(println, faults))
         @test isempty(faults)
     end
@@ -39,7 +39,7 @@ end
 @testset "dense random programs, unified=$unified" for unified in ENGINES
     s = Session(; unified, watch=isprogram, fixpoint=unified, limit=20_000)
     for seed in 1:60
-        faults = filter(x -> unified || x.kind !== :row_nothrow, check!(s, densedefs(seed); inputs=DENSE_INPUTS, signatures=DENSE_SIGNATURES)) # master-items/44
+        faults = filter(x -> unified || x.kind !== :row_nothrow, check!(s, densedefs(seed); inputs=DENSE_INPUTS, signatures=DENSE_SIGNATURES)) # `stale_nothrow` in inferprograms.jl
         isempty(faults) || (println("dense seed ", seed); foreach(println, faults))
         @test isempty(faults)
     end

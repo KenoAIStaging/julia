@@ -527,7 +527,7 @@ function ir_inline_unionsplit!(compact::IncrementalCompact, idx::Int, argexprs::
     @assert length(bbs) >= ncases
     for i = 1:ncases
         ithcase = cases[i]
-        mtype = ithcase.sig::DataType # checked within `handle_cases!`
+        mtype = ithcase.sig::DataType # checked within `call_item`
         case = ithcase.item
         next_cond_bb = bbs[i]
         cond = true

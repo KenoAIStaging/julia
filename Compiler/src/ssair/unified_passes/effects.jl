@@ -14,8 +14,8 @@
 #   the value is returned, the calls may end differently: not consistent.
 # - At an `if` whose condition is marked, the calls may take different ways. They are in step again at the first place where all
 #   ways meet: behind an operation, which is the `if` or one around it, or at the start of a region of a loop around it. No row
-#   between here and there is visible there (`DESIGN.md` 4.3), and what comes from before the `if` is the same in both. So only
-#   the rows that take values there are marked: the `out`s of the operation, or the parameters of the region. That holds if both
+#   between here and there is visible there, since it stands in a region that control has left, and what comes from before the
+#   `if` is the same in both. So only the rows that take values there are marked: the `out`s of the operation, or the parameters of the region. That holds if both
 #   calls do get there. So no row on the way may throw or return, and the function has to terminate.
 #
 # That is less than what the iterated dominance frontier has, which also names joins further on. A value gets there only
