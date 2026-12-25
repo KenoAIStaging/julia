@@ -189,9 +189,9 @@ include("tfuncs.jl")
 
 include("abstractinterpretation.jl")
 include("typeinfer.jl")
+include("unified/UnifiedIR.jl")
 include("optimize.jl")
 
-include("unified/UnifiedIR.jl")
 include("ssair/unified.jl")
 include("ssair/unified_passes/front.jl")
 include("ssair/unified_passes/values.jl")

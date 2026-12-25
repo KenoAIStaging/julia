@@ -207,7 +207,7 @@ function code_cache(state::InliningState)
 end
 
 mutable struct OptimizationResult
-    ir::IRCode
+    ir::Union{IRCode,UnifiedIR.IR} # an `IRCode`, but for an interpreter with `keepsregions`
     inline_flag::UInt8
     simplified::Bool # indicates whether the IR was processed with `cfg_simplify!`
 end
@@ -648,7 +648,7 @@ abstract_eval_ssavalue(s::SSAValue, src::Union{IRCode,IncrementalCompact}) = typ
 
 Called at the end of optimization to store the resulting IR back into the OptimizationState.
 """
-function finishopt!(::AbstractInterpreter, opt::OptimizationState, ir::IRCode)
+function finishopt!(::AbstractInterpreter, opt::OptimizationState, ir::Union{IRCode,UnifiedIR.IR})
     opt.optresult = OptimizationResult(ir, ccall(:jl_ir_flag_inlining, UInt8, (Any,), opt.src), false)
     return nothing
 end
@@ -1126,9 +1126,18 @@ function ipo_dataflow_analysis!(interp::AbstractInterpreter, opt::OptimizationSt
     return refine_effects!(interp, opt, sv)
 end
 
+"""
+    keepsregions(interp)::Bool
+
+May what the optimizer makes stay `UnifiedIR` until it is stored? Not for an interpreter of a package: it may have methods of
+`ipo_dataflow_analysis!` and `finishopt!` that expect an `IRCode`.
+"""
+keepsregions(::AbstractInterpreter) = false
+keepsregions(::NativeInterpreter) = true
+
 # run the optimization work
 function optimize(interp::AbstractInterpreter, opt::OptimizationState{I}, caller::InferenceResult) where {I<:AbstractInterpreter}
-    @zone "CC: OPTIMIZER" ir = run_passes_ipo_safe(opt.src, opt)
+    @zone "CC: OPTIMIZER" ir = run_passes(opt.src, opt, nothing, keepsregions(interp))
     ipo_dataflow_analysis!(interp, opt, ir, caller)
     finishopt!(interp, opt, ir)
     return nothing
@@ -1161,10 +1170,14 @@ function stagenumber(optimize_until::String)
     return 0
 end
 
-function run_passes_ipo_safe(
+run_passes_ipo_safe(
     ci::CodeInfo,
     sv::OptimizationState,
-    optimize_until::Union{Nothing, Int, String} = nothing)  # run all passes by default
+    optimize_until::Union{Nothing, Int, String} = nothing) =  # run all passes by default
+    run_passes(ci, sv, optimize_until, false)::IRCode
+
+# With `regions` the result is `UnifiedIR` if the passes on that have made it.
+function run_passes(ci::CodeInfo, sv::OptimizationState, optimize_until::Union{Nothing, Int, String}, regions::Bool)
     if optimize_until isa String && !contains_is(ALL_PASS_NAMES, optimize_until)
         error("invalid `optimize_until` argument, no such optimization pass")
     elseif optimize_until isa Int && (optimize_until < 1 || optimize_until > length(ALL_PASS_NAMES))
@@ -1176,7 +1189,7 @@ function run_passes_ipo_safe(
     # The import has no counterpart that ends where the first two passes do, so whoever stops there gets those.
     stage = stagenumber(optimize_until)
     if OptimizationParams(sv.inlining.interp).unified && stage > 2
-        unified = run_unified_passes(ci, sv, stage)
+        unified = run_unified_passes(ci, sv, stage, regions)
         if unified !== nothing
             ir = unified
             optimize_until === nothing ? (@goto __verify__) : (@goto __done__)
@@ -1198,8 +1211,9 @@ function run_passes_ipo_safe(
     @label __verify__
     if is_asserts()
         @zone "CC: VERIFY_3" begin
-            verify_ir(ir, true, false, optimizer_lattice(sv.inlining.interp), sv.linfo)
-            verify_linetable(ir.debuginfo, length(ir.stmts))
+            code = isa(ir, UnifiedIR.IR) ? export_ircode(ir) : ir
+            verify_ir(code, true, false, optimizer_lattice(sv.inlining.interp), sv.linfo)
+            verify_linetable(code.debuginfo, length(code.stmts))
         end
     end
     @label __done__  # used by @pass

@@ -43,7 +43,11 @@ end
 function inlinecallee(mi::MethodInstance, opt::OptimizationState)
     # Today's inliner simplifies the control flow of a result first. The import drops empty blocks anyway.
     result = opt.optresult
-    return inlinecallee(mi, result === nothing ? opt.src : result.ir)
+    result === nothing && return inlinecallee(mi, opt.src)
+    ir = result.ir
+    # TODO: use the rows as they are, with numbers for locations. To keep what this makes for the next caller helps little:
+    # most results are inlined once.
+    return inlinecallee(mi, isa(ir, UnifiedIR.IR) ? export_ircode(ir) : ir)
 end
 function inlinecallee(mi::MethodInstance, ir::IRCode)
     di = copy(ir.debuginfo)

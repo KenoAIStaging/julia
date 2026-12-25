@@ -1,6 +1,6 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# What optimized code shows of the effects of a function, and what it costs to inline it.
+# What optimized code shows of the effects of a function, what it costs to inline it, and what is stored.
 
 include("effectslib.jl")
 
@@ -505,4 +505,35 @@ end
     @test cost(regions("return 1")) == 40
     @test cost(regions("continue ^l")) == 80
     @test cost(regions("continue ^l"), 79) == Int(Compiler.MAX_INLINE_COST)
+end
+
+# The body is stored without an `IRCode` between: the same as with one.
+@testset "stored" begin
+    for (f, types) in FUNCTIONS
+        opt = inferred(calledinstance(f, types))
+        ir = optimized(f, types)
+        a, b = copy(opt.src), copy(opt.src)
+        before = shown(ir)
+        @test Compiler.ir_to_codeinf!(a, ir) === a
+        @test shown(ir) == before
+        Compiler.ir_to_codeinf!(b, export_ircode(ir))
+        for field in fieldnames(Core.CodeInfo)
+            x, y = getfield(a, field), getfield(b, field)
+            @test x === y || field === :debuginfo && (x.codelocs, x.edges) == (y.codelocs, y.edges) || isequal(x, y) || string(x) == string(y)
+        end
+    end
+end
+
+@testset "inlining a result that is not stored yet" begin
+    mi = calledinstance(Finish.summed, (Vector{Int},))
+    opt = inferred(mi)
+    result = optimized(Finish.summed, (Vector{Int},))
+    before = shown(result)
+    Compiler.finishopt!(NativeInterpreter(), opt, result)
+    ir = runpass(parse_ir("func(%f, %v::Vector{Int}) {\n %x = invoke &1 summed(%v)::Int\n %y = invoke &1 summed(%v)::Int\n %z = call +(%x, %y)::Int\n return %z\n }"; mod=Finish, objects=Any[mi])) do p, state
+        foreach(d -> Compiler.inline_row!(p, state, d, Compiler.inlinecallee(mi, opt)), 3:4)
+    end
+    @test !any(i -> kind(ir.body, i) === K_INVOKE && auxvalue(ir.body, i) === mi, 1:nrows(ir.body))
+    @test compile(ir)([1, -2, 5, 7]) == 16
+    @test opt.optresult.ir === result && shown(result) == before
 end

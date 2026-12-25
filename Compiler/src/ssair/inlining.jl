@@ -1000,8 +1000,10 @@ end
 function retrieve_ir_for_inlining(mi::MethodInstance, opt::OptimizationState, preserve_local_sources::Bool)
     result = opt.optresult
     if result !== nothing
+        ir = result.ir
+        isa(ir, UnifiedIR.IR) && return retrieve_ir_for_inlining(mi, export_ircode(ir), false)
         !result.simplified && simplify_ir!(result)
-        return retrieve_ir_for_inlining(mi, result.ir, preserve_local_sources)
+        return retrieve_ir_for_inlining(mi, result.ir::IRCode, preserve_local_sources)
     end
     retrieve_ir_for_inlining(mi, opt.src, preserve_local_sources)
 end

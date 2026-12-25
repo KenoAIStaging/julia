@@ -1017,7 +1017,11 @@ number of a location is a statement there.
 
 Throws an `ExportError` if there is an unordered region or an operation of a package.
 """
-function export_codeinfo(ir::IR, like::CodeInfo)
+export_codeinfo(ir::IR, like::CodeInfo) =
+    # `copy` would copy the statements of `like` too
+    export_codeinfo!(ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), like), ir)
+"The same in place: `src` is changed, but not the vectors that it has."
+function export_codeinfo!(src::CodeInfo, ir::IR)
     x = layout(ir, false)
     locs = codelocs(x)
     if ir.meta !== nothing
@@ -1028,16 +1032,14 @@ function export_codeinfo(ir::IR, like::CodeInfo)
             push!(locs, Int32(1), Int32(0), Int32(0))
         end
     end
-    # `copy` would copy the statements of `like` too
-    src = ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), like)
     src.code = x.code
     src.ssavaluetypes = x.type
     src.ssaflags = x.flag
-    src.debuginfo = debuginfo(ir.debuginfo, like.debuginfo, locs, length(x.code))
+    src.debuginfo = debuginfo(ir.debuginfo, src.debuginfo, locs, length(x.code))
     n = length(params(ir.body, 1))
-    src.slotnames = like.slotnames[1:n]
-    src.slotflags = like.slotflags[1:n]
-    slottypes = like.slottypes
+    src.slotnames = src.slotnames[1:n]
+    src.slotflags = src.slotflags[1:n]
+    slottypes = src.slottypes
     if slottypes isa Vector{Any}
         src.slottypes = slottypes[1:n]
     end

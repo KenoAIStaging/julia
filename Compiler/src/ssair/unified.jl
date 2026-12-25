@@ -182,3 +182,6 @@ What code generation and the cache take: `UnifiedIR.export_codeinfo` with types 
 lattice elements.
 """
 export_codeinfo(ir::UnifiedIR.IR, like::CodeInfo) = widen_all_consts!(UnifiedIR.export_codeinfo(ir, like))
+
+"The optimized code `ir` in the place of the inferred code in `src`, for the cache and code generation: its worlds, edges and settings stay."
+ir_to_codeinf!(src::CodeInfo, ir::UnifiedIR.IR) = widen_all_consts!(UnifiedIR.export_codeinfo!(src, ir))

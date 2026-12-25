@@ -66,16 +66,17 @@ end
 const UNIFIED_REFUSED = RefusedCount(0)
 
 """
-    run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int)::Union{IRCode,Nothing}
+    run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int, regions::Bool=false)
 
 The code `ci`, as inference leaves it, after all passes that work on `UnifiedIR`. `stage` is the number of the pass in
-`ALL_PASS_NAMES` after which to stop, from 3 on. The result is `nothing` if the import or an export refuses the body.
-Then `ci` and `opt` are as they were, but for worlds that are fewer and edges that are more than needed. Any other
-exception is a mistake and is not caught, like one in the other passes.
+`ALL_PASS_NAMES` after which to stop, from 3 on. The result is an `IRCode`, or with `regions` the `UnifiedIR.IR`. It is
+`nothing` if the import or an export refuses the body. Then `ci` and `opt` are as they were, but for worlds that are fewer
+and edges that are more than needed. Any other exception is a mistake and is not caught, like one in the other passes.
 """
-function run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int)
+function run_unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int, regions::Bool=false)
     try
         new = unified_passes(ci, opt, stage)
+        regions && return new
         @zone "CC: UIR_EXPORT" ir = export_ircode(new)
         return ir
     catch e
