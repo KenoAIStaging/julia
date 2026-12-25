@@ -2713,7 +2713,7 @@
    (lambda (e)
      (if (length= e 2)
          ;; e = (|.| op)
-         `(call (top BroadcastFunction) ,(cadr e))
+         `(call (top BroadcastFunction) ,(expand-forms (cadr e)))
          ;; e = (|.| f x)
          (expand-fuse-broadcast '() e)))
 
