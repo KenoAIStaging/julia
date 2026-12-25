@@ -309,4 +309,11 @@ end
     @test Compiler.typeinf_frame(interp, mi, false).regions.source.variables === nothing
     @test Compiler.typeinf_code(interp, mi, false).slotnames[3] === :y
     @test Compiler.typeinf_frame(interp, mi, false).src.slotnames == Compiler.typeinf_frame(interp, mi, true).src.slotnames[1:2]
+    # Packages take the types of all variables from a frame that they get for a method, as ResumableFunctions does.
+    match = Base._which(mi.specTypes)
+    frame = Compiler.typeinf_frame(interp, match.method, match.spec_types, match.sparams, false)
+    @test frame.src.slotnames[3] === :y
+    @test Compiler.widenconst(frame.src.slottypes[3]) === Int
+    @test length(frame.src.ssavaluetypes) == length(frame.src.code)
+    @test length(Compiler.typeinf_frame(interp, match.method, match.spec_types, match.sparams, true).src.slotnames) == 2
 end

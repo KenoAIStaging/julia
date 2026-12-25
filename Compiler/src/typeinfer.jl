@@ -1763,12 +1763,13 @@ function typeinf_ircode(interp::AbstractInterpreter, mi::MethodInstance,
     return ir, rt
 end
 
-# compute an inferred frame, with `variables` one that has all variables of the lowered code
+# compute an inferred frame, with `variables` one that has all variables of the lowered code. Packages call the form with a
+# `Method` and read the types of the variables in `frame.src`, so it has them if the code is not optimized.
 typeinf_frame(interp::AbstractInterpreter, match::MethodMatch, run_optimizer::Bool) =
     typeinf_frame(interp, specialize_method(match), run_optimizer)
 typeinf_frame(interp::AbstractInterpreter, method::Method, @nospecialize(atype), sparams::SimpleVector,
               run_optimizer::Bool) =
-    typeinf_frame(interp, specialize_method(method, atype, sparams), run_optimizer)
+    typeinf_frame(interp, specialize_method(method, atype, sparams), run_optimizer, #=variables=#!run_optimizer)
 function typeinf_frame(interp::AbstractInterpreter, mi::MethodInstance, run_optimizer::Bool, variables::Bool=false)
     result = InferenceResult(mi, typeinf_lattice(interp))
     frame = InferenceState(result, #=cache_mode=#:no, interp)
