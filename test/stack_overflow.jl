@@ -34,3 +34,12 @@ end
 
     @test (try take!(ch) catch e; e; end) isa StackOverflowError
 end
+
+# `@threadcall` runs the function on a thread that Julia didn't create
+const foreign_exception = Ref{Any}()
+foreign_f(n) = 1 + Base.inferencebarrier(foreign_f)(n + 1)
+foreign_g() = (try foreign_f(1) catch e; foreign_exception[] = e end; nothing)
+if !Sys.isapple() # the stack limits of such a thread don't include its guard pages there
+    @threadcall(@cfunction(foreign_g, Cvoid, ()), Cvoid, ())
+    @test foreign_exception[] isa StackOverflowError
+end
