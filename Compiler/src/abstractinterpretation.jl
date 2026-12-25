@@ -3469,7 +3469,9 @@ function abstract_eval_value(interp::AbstractInterpreter, @nospecialize(e), ssta
     if isa(e, Expr)
         return abstract_eval_value_expr(interp, e, sv)
     else
-        (;rt, effects) = abstract_eval_special_value(interp, e, sstate, sv)
+        # Inlined, since this runs for each operand: an `RTEffects` that is returned is written piece by piece and then read
+        # in larger ones, and such a read has to wait until all writes before it are done.
+        (;rt, effects) = @inline abstract_eval_special_value(interp, e, sstate, sv)
         merge_effects!(interp, sv, effects)
         return collect_limitations!(rt, sv)
     end

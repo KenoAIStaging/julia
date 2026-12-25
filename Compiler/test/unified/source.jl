@@ -565,3 +565,13 @@ end
     @test onebody(:abstract_call_method_with_const_args, Pair{Any,Vector{Any}}[Union{Compiler.InvokeCall,Nothing} => Any[Compiler.InvokeCall, Nothing]])
     @test !onebody(:stupdate!, Pair{Any,Vector{Any}}[Compiler.VarTable => Any[Vector{Compiler.VarState}, Compiler.Environment]]) # it works on the table
 end
+
+# A result with many small fields that is returned in memory is slow to read, so where that would be for each statement or operand
+# the callee is inlined. `code_typed` shows an `invoke` or a call by its name.
+@testset "results of statements do not go through memory" begin
+    called(f, types, name) = any(x -> occursin(name, string(x)), only(code_typed(f, types))[1].code)
+    interp, frame = Compiler.NativeInterpreter, Compiler.InferenceState{Compiler.NativeInterpreter}
+    @test !called(Compiler.abstract_eval_value, (interp, Any, Compiler.StatementState, frame), "abstract_eval_special_value")
+    @test !called(Compiler.typeinf_regions, (interp, frame, Compiler.CurrentState), "finishrow!")
+    @test called(Compiler.typeinf_regions, (interp, frame, Compiler.CurrentState), "visit!")
+end

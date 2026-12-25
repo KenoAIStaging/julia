@@ -44,7 +44,7 @@ function typeinf_regions(interp::AbstractInterpreter, frame::InferenceState, nex
                 result = abstract_eval_basic_statement(interp, frame.src.code[row], sstate, frame, waiting)
                 waiting = nothing
                 result isa Future{RTEffects} && return CurrentState(result)
-                finishrow!(interp, frame, row, result) || break
+                (@inline finishrow!(interp, frame, row, result)) || break # inlined: see `abstract_eval_value`
             end
             row += 1
         end
