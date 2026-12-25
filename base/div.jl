@@ -127,6 +127,12 @@ rem(x, y, r::RoundingMode)
 rem(x, y, ::RoundingMode{:ToZero}) = rem(x, y)
 rem(x, y, ::RoundingMode{:Down}) = mod(x, y)
 rem(x, y, ::RoundingMode{:Up}) = mod(x, -y)
+# not `mod(x, -y)` for an integer `y`, since `-y` wraps around if `y` is unsigned or `typemin`
+rem(x::Real, y::Integer, r::RoundingMode{:Up}) = rem(promote(x, y)..., r)
+function rem(x::Integer, y::Integer, ::RoundingMode{:Up})
+    m = mod(x, y)
+    return m - (iszero(m) ? zero(y) : y)
+end
 rem(x, y, r::RoundingMode{:Nearest}) = x - y * div(x, y, r)
 rem(x::Integer, y::Integer, r::RoundingMode{:Nearest}) = divrem(x, y, r)[2]
 function rem(x::Integer, y::Integer, rnd::Union{typeof(RoundNearestTiesAway),
