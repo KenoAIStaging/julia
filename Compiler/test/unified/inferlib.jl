@@ -637,6 +637,8 @@ end
 # without being a reader of it, and it was luck that the result was right. This is a check of the engine by itself.
 # But the result of a call may change, too: from what its frame has just found out to what the cache keeps of it. So
 # `check!` infers each program twice, and only the second time, when the cache has it all, counts (`warm`).
+# What a call does, too, has to be what it was found to do last: its flags, which are cleared before, since one that is only
+# ever added to would not change, and what it calls.
 function Compiler.typeinf_local(interp::Watched, frame::InferenceState, next::Compiler.CurrentState)
     s = interp.session
     run(next) = @invoke Compiler.typeinf_local(interp::AbstractInterpreter, frame::InferenceState, next::Compiler.CurrentState)
@@ -650,6 +652,7 @@ function Compiler.typeinf_local(interp::Watched, frame::InferenceState, next::Co
         push!(s.checking, frame)
         s.snapshots[frame] = snapshot(frame)
         count!(s, :fixpoints)
+        foreach(i -> frame.ssaflags[i] &= ~FLAGS_OF_CALLS, callrows(frame))
         entered = regionsof(frame) === nothing ? frame.bb_states : frame.regions.entry
         regionsof(frame) === nothing || fill!(frame.regions.shown, false) # the handlers get all values once more
         for (g, x) in enumerate(entered)
@@ -662,10 +665,24 @@ function Compiler.typeinf_local(interp::Watched, frame::InferenceState, next::Co
     old === nothing || compare_snapshots!(s, frame, old, snapshot(frame))
     return next
 end
+const FLAGS_OF_CALLS = Compiler.IR_FLAGS_EFFECTS | Compiler.IR_FLAGS_NEEDS_EA | Compiler.IR_FLAG_RSIIMO
+"The calls that control reaches. (Only for frames on `UnifiedIR`.)"
+function callrows(frame::InferenceState)
+    regions = regionsof(frame)
+    regions === nothing && return Int[]
+    return filter(i -> kind(regions.source.ir.body, i) === K_CALL && frame.ssavaluetypes[i] !== Compiler.NOT_FOUND, 1:length(frame.ssaflags))
+end
+"What the call in row `i` may call, by what its result depends on."
+function callees(frame::InferenceState, i::Int)
+    edges = Any[]
+    Compiler.add_edges!(edges, frame.stmt_info[i])
+    return Any[x isa Core.CodeInstance ? Compiler.get_ci_mi(x) : x for x in edges if !(x isa Compiler.LocalInferenceProof)]
+end
 function snapshot(frame::InferenceState)
     r = regionsof(frame)
     entry = r === nothing ? Any[x === nothing ? nothing : copy(x.vartable) for x in frame.bb_states] : Any[x for x in r.entry]
-    return (; types=copy(frame.ssavaluetypes), entry, result=frame.bestguess, exct=frame.exc_bestguess)
+    calls = [(i, frame.ssaflags[i], callees(frame, i)) for i in callrows(frame)]
+    return (; types=copy(frame.ssavaluetypes), entry, calls, result=frame.bestguess, exct=frame.exc_bestguess)
 end
 function compare_snapshots!(s::Session, frame::InferenceState, a, b)
     m = frame.linfo.def
@@ -679,6 +696,12 @@ function compare_snapshots!(s::Session, frame::InferenceState, a, b)
         x, y = a.entry[g], b.entry[g]
         same = x === y || x !== nothing && y !== nothing && (x isa Vector ? all(k -> samelattice(x[k].typ, y[k].typ) && x[k].undef == y[k].undef, eachindex(x)) : samefacts(x, y))
         same || note(:fixpoint_entry, g, facts(x), facts(y))
+    end
+    for ((i, flag, called), (j, newflag, newcalled)) in zip(a.calls, b.calls)
+        i == j || break # then a type has changed
+        # What a call of the function itself does is known at the end of the cycle: `narrow_cycle_call_flags!`.
+        flag == newflag || (frame, i) in frame.cycle_backedges || note(:fixpoint_flags, i, flag, newflag)
+        isequal(called, newcalled) || note(:fixpoint_callees, i, called, newcalled)
     end
     samelattice(a.result, b.result) || note(:fixpoint_result, 0, a.result, b.result)
     samelattice(a.exct, b.exct) || note(:fixpoint_exception, 0, a.exct, b.exct)

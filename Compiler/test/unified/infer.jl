@@ -118,6 +118,20 @@ end
     @test !Compiler.is_nothrow(Base.infer_effects(Cycles.main, (Cycles.Itr,); interp))
 end
 
+# The flags of a call are those of the last visit, and not of all together: with the type that `t` has in the first round, `set!`
+# writes only to its argument. Only a compiler that clears all of them (`IR_FLAGS_FOR_EFFECTS`) gets this right.
+@testset "the flags of a call that is visited again" begin
+    m = load(Any[:(mutable struct Holder; t::DataType; end), :(const NEXT = Holder(Float64)), :(const WRITTEN = Ref(0)),
+        :(@noinline function set!(x, @nospecialize(t::DataType)); x[] = 1; t === Int || (WRITTEN[] += 1); nothing; end),
+        :(function f1(n::Int); t = Int; for i in 1:n; set!(Ref(0), t); t = NEXT.t; end; end)])
+    Base.invokelatest() do
+        s = Session(; unified=true, record=isprogram, fixpoint=true)
+        foreach(_ -> infer(s, m.f1, (Int,)), 1:2)
+        @test s.counts[:fixpoints] > 0
+        @test isempty(s.faults) broken=!isdefined(Compiler, :IR_FLAGS_FOR_EFFECTS)
+    end
+end
+
 # Each check has to see what is wrong. What inference has said is changed here, and then the program runs.
 @testset "the checks can fail" begin
     defs = Any[define(:f1, looks(:(x = maythrow(n) + 1; look(1, x); u isa Int && return x; throws(ArgumentError("z")))))]
