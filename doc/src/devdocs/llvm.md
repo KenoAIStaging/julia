@@ -271,7 +271,7 @@ that metadata would not be able to achieve the same purpose. Metadata is suppose
 to always be discardable without altering the semantics of the program. However,
 failing to identify a GC-tracked pointer alters the resulting program behavior
 dramatically - it'll probably crash or return wrong results. We currently use
-three different address spaces (their numbers are defined in `src/codegen_shared.cpp`):
+three different address spaces (their numbers are defined in `src/llvm-codegen-shared.h`):
 
 - GC Tracked Pointers (currently 10): These are pointers to boxed values that may be put
   into a GC frame. It is loosely equivalent to a `jl_value_t*` pointer on the C
