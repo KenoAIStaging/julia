@@ -45,10 +45,6 @@ if !Sys.iswindows()
         catch
             alloc && Ref(1)
         end
-        # macOS has no fix for this. Overflow the stack without a handler close to its end first: if the
-        # GC uses `malloc` (not mimalloc), another overflow inside of it leaves its lock held.
-        overflow() = overflow()
-        Sys.isapple() && try overflow() catch end
         shifted(n) = n == 0 ? recurse(false) : (shifted(n - 1); nothing)
         foreach(shifted, 0:47)
         function collecting()
@@ -58,7 +54,7 @@ if !Sys.iswindows()
             GC.enable(true) # the next allocation collects
             recurse(true)
         end
-        Sys.isapple() || collecting()
+        collecting()
         """
     @test success(pipeline(`$(Base.julia_cmd()) -e $code`; stderr=devnull))
 end

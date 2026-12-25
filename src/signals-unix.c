@@ -70,6 +70,14 @@ static int thread0_exit_count = 0;
 static void jl_exit_thread0(int signo, jl_bt_element_t *bt_data, size_t bt_size);
 static void jl_longjmp_in_ctx(int sig, void *_ctx, jl_jmp_buf jmpbuf, int val);
 
+static int is_addr_on_sigstack(jl_ptls_t ptls, void *ptr) JL_NOTSAFEPOINT
+{
+    // One guard page for signal_stack.
+    return ptls->signal_stack == NULL ||
+           ((char*)ptr >= (char*)ptls->signal_stack - jl_page_size &&
+            (char*)ptr <= (char*)ptls->signal_stack + (ptls->signal_stack_size ? ptls->signal_stack_size : sig_stack_size));
+}
+
 #if !defined(_OS_DARWIN_)
 extern void jl_fake_signal_return(void);
 // A trampoline function that does the stack manipulations for jl_call_in_ctx/jl_call_in_state
@@ -116,14 +124,6 @@ static inline uintptr_t jl_get_rsp_from_ctx(const void *_ctx)
     // TODO Add support for PowerPC(64)?
     return 0;
 #endif
-}
-
-static int is_addr_on_sigstack(jl_ptls_t ptls, void *ptr) JL_NOTSAFEPOINT
-{
-    // One guard page for signal_stack.
-    return ptls->signal_stack == NULL ||
-           ((char*)ptr >= (char*)ptls->signal_stack - jl_page_size &&
-            (char*)ptr <= (char*)ptls->signal_stack + (ptls->signal_stack_size ? ptls->signal_stack_size : sig_stack_size));
 }
 
 // Modify signal context `_ctx` so that `fptr` will execute when the signal returns, on the stack below `rsp`
@@ -245,6 +245,7 @@ JL_NO_ASAN static void jl_call_in_ctx(jl_ptls_t ptls, void (*fptr)(void) JL_CANS
     fptr();
 #endif
 }
+#endif
 
 // Throw the pending exception to `ct->eh`. The handler starts with `jl_eh_restore_state`, which copies
 // the backtrace to `ct->excstack`. After a stack overflow, it can have too little stack left to allocate
@@ -282,7 +283,6 @@ static void JL_NORETURN jl_throw_in_ctx_cb(void) JL_CANSAFEPOINT_ENTER_LEAVE
     jl_longjmp(eh->eh_ctx, 1);
     jl_unreachable();
 }
-#endif
 
 // Make `e` the pending exception of the thread `ptls`, and return the handler of its task `ct` to
 // throw it to. This pops the current handler if it can't be used.
