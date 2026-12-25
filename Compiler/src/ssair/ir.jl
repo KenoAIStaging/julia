@@ -875,7 +875,7 @@ mutable struct IncrementalCompact
     new_new_nodes::NewNodeStream  # New nodes that were before the compaction point at insertion time
     new_new_used_ssas::Vector{Int}
     pending_nodes::NewNodeStream  # New nodes that were after the compaction point at insertion time
-    pending_perm::Vector{Int} # pending_nodes.info[pending_perm] is in min-heap order by pos
+    pending_perm::Vector{Int} # pending_nodes.info[pending_perm] is in min-heap order by new_node_order
 
     # State
     idx::Int
@@ -1065,9 +1065,12 @@ function count_added_node!(compact::IncrementalCompact, @nospecialize(v))
     return needs_late_fixup
 end
 
+pending_node_order(compact::IncrementalCompact) =
+    By(x::Int->new_node_order(compact.pending_nodes.info[x], x))
+
 function add_pending!(compact::IncrementalCompact, pos::Int, attach_after::Bool)
     node = add_inst!(compact.pending_nodes, pos, attach_after)
-    heappush!(compact.pending_perm, length(compact.pending_nodes), By(x::Int->compact.pending_nodes.info[x].pos))
+    heappush!(compact.pending_perm, length(compact.pending_nodes), pending_node_order(compact))
     return node
 end
 
@@ -2062,7 +2065,7 @@ function iterate_compact(compact::IncrementalCompact)
             if !(info.attach_after ? info.pos <= compact.idx - 1 : info.pos <= compact.idx)
                 break
             end
-            heappop!(compact.pending_perm, By(x::Int -> compact.pending_nodes.info[x].pos))
+            heappop!(compact.pending_perm, pending_node_order(compact))
         end
         # Move to next block
         compact.idx += 1
@@ -2089,7 +2092,7 @@ function iterate_compact(compact::IncrementalCompact)
     elseif !isempty(compact.pending_perm) &&
         (info = compact.pending_nodes.info[compact.pending_perm[1]];
          info.attach_after ? info.pos == idx - 1 : info.pos == idx)
-        new_idx = heappop!(compact.pending_perm, By(x::Int -> compact.pending_nodes.info[x].pos))
+        new_idx = heappop!(compact.pending_perm, pending_node_order(compact))
         new_node_entry = compact.pending_nodes.stmts[new_idx]
         new_node_info = compact.pending_nodes.info[new_idx]
         new_idx += length(compact.ir.stmts) + length(compact.ir.new_nodes)
