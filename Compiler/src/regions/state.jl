@@ -82,7 +82,8 @@ end
     StashNode(row, a, b)
 
 What the handler of a `try` can get: value `a` of the `stash` in row `row`, or of the `try` itself, which is for column `b`. With `row == 0`
-it is all that the nodes `a` and `b` say, where 0 is no node.
+it is all that the nodes `a` and `b` say, where 0 is no node. With `row < 0` it is what node `a` says, as soon as the `exit` in row `-row` is
+reached; `b` is another node of this kind for the same row, or 0.
 """
 struct StashNode
     row::Int32
@@ -95,7 +96,8 @@ end
 
 Which `stash` can be current where: the result of one walk over the body, `stashstates`. If row `i` can throw, node `at[i]` says what
 the handler of the innermost `try` around it can get from there. Places share what they have in common, and nodes make a cycle where a
-loop does. If row `i` is a `stash`, its values have the nodes from `at[i]` on, those of the `j`-th `try` from `start[j]` on.
+loop does. If row `i` is a `stash`, its values have the nodes from `at[i]` on, those of the `j`-th `try` from `start[j]` on. If it is an `exit`,
+`at[i]` is the first node that waits for it.
 """
 struct StashStates
     nodes::Vector{StashNode}
@@ -165,7 +167,8 @@ end
 What a frame has instead of `bb_states` if its code is a `Source`. `entry[s]` is what is known where segment `s` starts,
 `nothing` if control does not get there. If `same[i] > 0`, row `i` is a parameter or `out` row, and each edge that is taken
 brings it the value of row `same[i]`, which stands before the operation; -1 if there are different values, 0 if that is not
-known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says.
+known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says. `stashed[k]` is what was known where the
+`stash` of that node was visited last.
 A frame that waits for a call has in `env` and `saw_latestworld` what is known at `currpc`; the future is in the `CurrentState`
 that `typeinf_local` returns, as ever. When the frame has ended and its `src` is code again, `rows` has for each statement of that
 the row that it stands for and that in `inferred`, 0 for none: see `source_row` and `set_stmt_info!`. `variables` are those of `source` if `src`
@@ -177,6 +180,7 @@ mutable struct RegionState
     const readers::Readers
     const same::Vector{Int32}
     const shown::Vector{Bool}
+    const stashed::Vector{Union{Fact,Nothing}}
     env::Environment
     saw_latestworld::Bool
     after::Vector{Union{Fact,Nothing}} # for each row, what is known behind it if it has brought a fact; empty if no row has
@@ -190,7 +194,9 @@ function RegionState(source::Source, types::Vector{Any})
     env = Environment(nothing, RowTables(types, same, zeros(Bool, n), zeros(Int32, n)))
     entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
     entry[1] = env
-    return RegionState(source, entry, Readers(n), same, zeros(Bool, length(source.stashes.nodes)), env, false, Union{Fact,Nothing}[], nothing, nothing, nothing)
+    nodes = length(source.stashes.nodes)
+    stashed = Union{Fact,Nothing}[nothing for _ = 1:nodes]
+    return RegionState(source, entry, Readers(n), same, zeros(Bool, nodes), stashed, env, false, Union{Fact,Nothing}[], nothing, nothing, nothing)
 end
 
 """

@@ -373,6 +373,7 @@ struct StashWalk
     depth::Vector{Int}      # for each `try`, how many there are around its body, with itself
     height::Vector{Int}     # of its trees: they have a place for each column, those that are not needed stay empty
     entry::Vector{Union{Nothing,Vector{Int32}}} # the trees where a segment starts, one for each `try` around it, the innermost one last
+    from::Vector{Int}       # the `exit` that brought them, if no other one has yet, or 0
     headers::Vector{Union{Nothing,Vector{StashHeader}}} # for a segment that is the start of a region of a loop
     now::Vector{Int32}      # the trees for the current row
     around::Vector{Int}     # which `try`s these are
@@ -399,7 +400,7 @@ function StashWalk(b::Body, cfg::CFG, trys::Vector{Int}, handler_at::Vector{Tupl
     headers = Vector{Union{Nothing,Vector{StashHeader}}}(undef, length(cfg.blocks))
     fill!(headers, nothing)
     states = StashStates(StashNode[], zeros(Int32, nrows(b)), zeros(Int32, length(trys)))
-    return StashWalk(b, cfg, trys, handler_at, stashes, depth, height, entry, headers, Int32[], Int[], states)
+    return StashWalk(b, cfg, trys, handler_at, stashes, depth, height, entry, zeros(Int, length(cfg.blocks)), headers, Int32[], Int[], states)
 end
 
 function stashwalk!(x::StashWalk, s::Int)
@@ -433,7 +434,7 @@ function stashwalk!(x::StashWalk, s::Int)
             thrown = true
         end
         if k === K_EXIT
-            stashflow!(x, lastrow(b, target(b, i)) + 1)
+            stashflow!(x, lastrow(b, target(b, i)) + 1, i)
         elseif k === K_CONTINUE
             stashcontinue!(x, first(regionrows(b, targetregion(b, i))))
         elseif k === K_ANYLOOP
@@ -501,34 +502,44 @@ function treeleaf(x::StashWalk, tree::Int32, height::Int, k::Int)
     return tree
 end
 
-"What both say. It is `old` itself if `new` adds nothing."
-function jointrees!(x::StashWalk, old::Int32, new::Int32, height::Int)
+"What both say. It is `old` itself if `new` adds nothing. `new` comes with the `exit` in row `to` and `old` only with that in `from`, if they are not 0."
+function jointrees!(x::StashWalk, old::Int32, new::Int32, height::Int, from::Int, to::Int)
     old == new && return old
-    height == 0 && return joinleaves!(x, old, new)
+    height == 0 && return joinleaves!(x, old, new, from, to)
     p, q = x.states.nodes[old], x.states.nodes[new]
-    a = jointrees!(x, p.a, q.a, height - 1)
-    b = jointrees!(x, p.b, q.b, height - 1)
+    a = jointrees!(x, p.a, q.a, height - 1, from, to)
+    b = jointrees!(x, p.b, q.b, height - 1, from, to)
     return a == p.a && b == p.b ? old : stashnode!(x, 0, a, b)
 end
 
-function joinleaves!(x::StashWalk, old::Int32, new::Int32)
+function joinleaves!(x::StashWalk, old::Int32, new::Int32, from::Int, to::Int)
     p = x.states.nodes[old]
-    return p.row == 0 && (p.a == new || p.b == new) ? old : stashnode!(x, 0, new, old)
+    p.row == 0 && (p.a == new || p.b == new) && return old
+    return stashnode!(x, 0, waitingnode!(x, new, to), waitingnode!(x, old, from))
 end
 
-"What is known now goes to the segment that starts with row `i`, for the `try`s that are around that one, too."
-function stashflow!(x::StashWalk, i::Int)
+"What `node` says, but only if the `exit` in row `i` is reached: the arm of an `if` that is never taken brings nothing."
+function waitingnode!(x::StashWalk, node::Int32, i::Int)
+    i == 0 && return node
+    at = x.states.at
+    return at[i] = stashnode!(x, -i, node, at[i])
+end
+
+"What is known now goes to the segment that starts with row `i`, for the `try`s that are around that one, too. If an `exit` brings it, that is row `from`."
+function stashflow!(x::StashWalk, i::Int, from::Int=0)
     s = block_for_inst(x.cfg, i)
     j = x.handler_at[i][1]
     n = j == 0 ? 0 : x.depth[j]
     entry = x.entry[s]
     if entry === nothing
         x.entry[s] = x.now[1:n]
+        x.from[s] = from
         return nothing
     end
     for d in 1:n
-        entry[d] = jointrees!(x, entry[d], x.now[d], x.height[x.around[d]])
+        entry[d] = jointrees!(x, entry[d], x.now[d], x.height[x.around[d]], x.from[s], from)
     end
+    x.from[s] = 0 # what stays as it was has come with two of them
     return nothing
 end
 

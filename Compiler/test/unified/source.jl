@@ -33,7 +33,9 @@ function currentstashes(x::Compiler.StashStates, i::Int, column::Int)
         k in seen && continue
         push!(seen, k)
         node = x.nodes[k]
-        if node.row == 0
+        if node.row < 0 # what an `exit` brings, if it is reached
+            push!(work, Int(node.a))
+        elseif node.row == 0
             push!(work, node.a, node.b)
         elseif node.b == column
             push!(rows, node.row)

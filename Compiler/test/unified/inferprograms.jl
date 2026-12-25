@@ -813,6 +813,21 @@ case!(:late_stash, "6, 7: a value for the handler that is reached only in the se
     end
     return k
 end)
+case!(:late_exit, "7: the arm that brings a value for the handler is reached only in the second round", quote
+    x = "s"; y = 1; k = 0
+    try
+        while k < 4
+            k += 1
+            if y isa String; x = 1; end
+            maythrow(n + k)
+            y = "a"
+        end
+    catch
+        look(1, x)
+        return x
+    end
+    return k
+end)
 case!(:no_end, "a loop that does not end", quote
     i = 0
     while true

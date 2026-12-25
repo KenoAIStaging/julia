@@ -209,6 +209,33 @@ end
     @test any(ts -> any(t -> t.exct isa Core.Const, ts), values(s.typings))
 end
 
+# What a handler sees of a variable: no value from a way that is never taken, and what was known of the value where the variable got it. Two things are
+# still wider than with today's inference: what is known only where the body throws (`f9`), and a call in an inner `try` that never throws (`f10`).
+@testset "types in a handler" begin
+    m = load(Any[:(f1(n::Int, x::Nothing) = (v = 1; try; if x isa Nothing; v = "s"; end; maythrow(n); catch; return v; end; "")), # the other arm brings 1
+        :(f2(n::Int, x) = (v = 1; try; for i in 1:3; v = "s"; end; maythrow(n); catch; return v; end; "")),
+        :(f3(n::Int, x) = (x isa Int || return 0; v = x; try; v = maythrow(n); v = v + 1; catch; return v; end; 0)),
+        :(f4(n::Int, x) = (x isa Int || return 0; try; x = maythrow(n); x = x + 1; catch; return x; end; 0)),
+        :(f5(n::Int, x::Nothing) = (v = 1; try; try; if x isa Nothing; v = "s"; end; finally; maythrow(n); end; catch; return v; end; "")),
+        :(f6(n::Int, x) = (v = 1; try; x isa Int && (v = "s"); maythrow(n); catch; return v; end; "")), # both ways are taken
+        :(f7(n::Int, x::Nothing) = (v = 1; try; x isa Int && @goto(done); n == 3 && @goto(done); v = "s"; @label(done); maythrow(n); catch; return v; end; "")), # the first of two that bring 1 is not
+        :(f8(n::Int, x) = (v = "s"; y = 1; try; while n > 0; if y isa Int; v = y; maythrow(n); end; y += 1; n -= 1; end; catch; return v; end; 0)), # more than 1 is known only in the second round
+        :(f9(n::Int, x) = (try; if x isa Int; x = maythrow(n)::Int; end; catch; return x; end; 0)),
+        :(f10(n::Int, x) = (v = 1; try; try; same(v); v = "s"; maythrow(n); catch; maythrow(n); end; catch; return v; end; "")), :(@noinline same(x) = x)])
+    Base.invokelatest() do
+        for (f, x, T) in ((m.f1, nothing, String), (m.f2, 1, String), (m.f3, 1, Int), (m.f4, 1, Int), (m.f5, nothing, String), (m.f6, 1, Union{Int,String}),
+                (m.f7, nothing, Union{Int,String}), (m.f8, 1, Int), (m.f9, 1, Int), (m.f10, 1, String))
+            for unified in ENGINES
+                s = Session(; unified, watch=isprogram, fixpoint=unified)
+                @test Compiler.widenconst(infer(s, f, (Int, x === nothing ? Nothing : Any)).result.result) === T broken=(unified && (f === m.f9 || f === m.f10))
+                foreach(n -> run!(s, f, n, x), 1:8) # 3 and 8 throw
+                f === m.f6 && foreach(n -> run!(s, f, n, "a"), 1:4)
+                @test isempty(s.faults)
+            end
+        end
+    end
+end
+
 # What the checker itself got wrong once.
 @testset "which results hold for a call" begin
     m = load(Any[:(g(a, b) = a ? b : 0), :(function f1(n::Int, u, v); g(u isa Int, u); end), # `a` is a condition about `b` in there

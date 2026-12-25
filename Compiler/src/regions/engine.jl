@@ -129,6 +129,8 @@ function visit!(interp::AbstractInterpreter, frame::InferenceState, row::Int)
         feed = UnifiedIR.feed(body, row)
         if kind === UnifiedIR.K_EXIT
             X = UnifiedIR.target(body, row)
+            waiting = regions.source.stashes.at # empty without a `try`
+            isempty(waiting) || openexit!(interp, frame, Int(waiting[row]))
             followedge!(interp, frame, env, UnifiedIR.lastrow(body, X) + 1, X, feed)
         elseif kind === UnifiedIR.K_CONTINUE
             r = UnifiedIR.targetregion(body, row)
@@ -441,41 +443,63 @@ function showstashes!(interp::AbstractInterpreter, frame::InferenceState, start:
         if node.row == 0
             push!(work, Int(node.b))
             push!(work, Int(node.a))
+        elseif node.row < 0
+            was_reached(frame, -Int(node.row)) && push!(work, Int(node.a)) # or it waits for `openexit!`
         else
             push!(values, k)
         end
     end
     changed = false
     for k in sort!(values) # in the order of the rows
-        was_reached(frame, Int(nodes[k].row)) && (changed |= feedhandler!(interp, frame, nodes[k]))
+        was_reached(frame, Int(nodes[k].row)) && (changed |= feedhandler!(interp, frame, k))
     end
     return changed
 end
 
+"The current row is an `exit` for which the nodes from `k` on wait: what of them is `shown` goes to the handler."
+function openexit!(interp::AbstractInterpreter, frame::InferenceState, k::Int)
+    k == 0 && return nothing
+    regions = frame.regions::RegionState
+    nodes = regions.source.stashes.nodes
+    while k != 0
+        regions.shown[k] && showstashes!(interp, frame, Int(nodes[k].a))
+        k = Int(nodes[k].b)
+    end
+    return nothing
+end
+
 """
-The value of `node` goes to its parameter of the handler: its type, without facts, through `rekey`. Whatever that reads
-has the segment of the `stash` as a reader (rule 6), also if it is another one that throws. Has the parameter changed?
+The value of node `k` goes to its parameter of the handler: its type with what was known of it at the `stash`, through `rekey`. That stays true:
+the row has the same value until the next `stash`. Whatever this reads has the segment of the `stash` as a reader (rule 6), also if it is another
+one that throws. If the parameter has changed, the handler is visited again.
 """
-function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, node::StashNode)
+function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, k::Int)
     regions = frame.regions::RegionState
     body = regions.source.ir.body
+    node = regions.source.stashes.nodes[k]
     row = Int(node.row)
     feed = UnifiedIR.feed(body, row)::UnifiedIR.Feed
     x = UnifiedIR.value(body, feed, Int(node.a))
     p = UnifiedIR.binder(body, feed, Int(node.a))
     𝕃ᵢ = typeinf_lattice(interp)
-    x === UnifiedIR.UNDEF && return widenbinder!(𝕃ᵢ, frame, feed.target, p, Bottom)
-    current = frame.currbb
-    frame.currbb = resume_point(frame, row)
-    plain = Environment(nothing, regions.env.rows)
-    if UnifiedIR.isrow(x)
-        typ = rekey(𝕃ᵢ, frame, plain, feed.target, nothing, plain[UnifiedIR.rowof(x)].typ)
-    else
-        sstate = StatementState(plain, regions.saw_latestworld)
-        typ = abstract_eval_special_value(interp, statementvalue(body, x), sstate, frame).rt
+    typ = Bottom
+    if x !== UnifiedIR.UNDEF
+        current = frame.currbb
+        frame.currbb = resume_point(frame, row)
+        env = Environment(regions.stashed[k], regions.env.rows)
+        if UnifiedIR.isrow(x)
+            typ = rekey(𝕃ᵢ, frame, env, feed.target, nothing, env[UnifiedIR.rowof(x)].typ)
+        else
+            sstate = StatementState(env, regions.saw_latestworld)
+            typ = abstract_eval_special_value(interp, statementvalue(body, x), sstate, frame).rt
+        end
+        frame.currbb = current
     end
-    frame.currbb = current
-    return widenbinder!(𝕃ᵢ, frame, feed.target, p, typ)
+    widenbinder!(𝕃ᵢ, frame, feed.target, p, typ) || return false
+    segment = resume_point(frame, first(UnifiedIR.regionrows(body, feed.region)))
+    # or it waits until something has been thrown
+    regions.entry[segment] === nothing || push!(frame.ip, segment)
+    return true
 end
 
 "Row `row`, a `stash` or `try` whose values have the nodes from `k` on, is reached: the effects of the values, and those that are `shown` go to the handler."
@@ -485,16 +509,11 @@ function visitstash!(interp::AbstractInterpreter, frame::InferenceState, row::In
     nodes = regions.source.stashes.nodes
     k == 0 && return nothing
     feed = UnifiedIR.feed(body, row)::UnifiedIR.Feed
-    changed = false
     while k <= length(nodes) && nodes[k].row == row
         literaleffect!(interp, frame, UnifiedIR.value(body, feed, Int(nodes[k].a)))
-        regions.shown[k] && (changed |= feedhandler!(interp, frame, nodes[k]))
+        regions.stashed[k] = regions.env.facts
+        regions.shown[k] && feedhandler!(interp, frame, k)
         k += 1
-    end
-    if changed
-        segment = resume_point(frame, first(UnifiedIR.regionrows(body, feed.region)))
-        # or it waits until something has been thrown
-        regions.entry[segment] === nothing || push!(frame.ip, segment)
     end
     return nothing
 end

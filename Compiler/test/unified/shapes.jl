@@ -141,12 +141,12 @@ const SLOW = [
         end
     end,
     "each join has its own nodes" => ["n variables change in a try"] => quote
-        function jointrees!(x::StashWalk, old::Int32, new::Int32, height::Int)
+        function jointrees!(x::StashWalk, old::Int32, new::Int32, height::Int, from::Int, to::Int)
             old == 0 && return old
-            height == 0 && return old == new ? old : joinleaves!(x, old, new)
+            height == 0 && return old == new ? old : joinleaves!(x, old, new, from, to)
             p, q = x.states.nodes[old], x.states.nodes[new]
-            a = jointrees!(x, p.a, q.a, height - 1)
-            b = jointrees!(x, p.b, q.b, height - 1)
+            a = jointrees!(x, p.a, q.a, height - 1, from, to)
+            b = jointrees!(x, p.b, q.b, height - 1, from, to)
             return stashnode!(x, 0, a, b)
         end
     end,
@@ -196,8 +196,10 @@ const SLOW = [
                 if node.row == 0
                     push!(work, Int(node.a))
                     push!(work, Int(node.b))
+                elseif node.row < 0
+                    was_reached(frame, -Int(node.row)) && push!(work, Int(node.a))
                 elseif was_reached(frame, Int(node.row))
-                    changed |= feedhandler!(interp, frame, node)
+                    changed |= feedhandler!(interp, frame, k)
                 end
             end
             return changed

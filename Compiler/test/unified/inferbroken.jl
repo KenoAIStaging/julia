@@ -63,9 +63,29 @@ const BROKEN = Dict{Symbol,Broken}(
     :joinfacts => Broken(:regions, "a fact stays although one side of a join does not have it", [:joinfacts => (old, 𝕃, a, b) -> a]),
     :readers => Broken(:regions, "rule 6: nobody is a reader but by an operand", [:addreader! => (old, args...) -> nothing]),
     :stash_operands => Broken(:regions, "rule 7: the operands of a `try` do not count",
-        [:stashstates => (old, b, args...) -> changenodes((k, x) -> x.row != 0 && kind(b, Int(x.row)) === K_TRY ? joinnode(0, 0) : x, old(b, args...))]),
+        [:stashstates => (old, b, args...) -> changenodes((k, x) -> x.row > 0 && kind(b, Int(x.row)) === K_TRY ? joinnode(0, 0) : x, old(b, args...))]),
     :stash_last => Broken(:regions, "rule 7: only the last stash before a row counts",
-        [:joinleaves! => (old, x, a, b) -> max(a, b)]),
+        [:joinleaves! => (old, x, a, b, more...) -> max(a, b)]),
+    :exit_quiet => Broken(:regions, "rule 7: an `exit` that is reached after the row that throws brings nothing", [:openexit! => (old, args...) -> nothing]),
+    :exit_first => Broken(:regions, "rule 7: what two `exit`s bring waits for the first one only",
+        [:stashflow! => function (old, x, i, from=0)
+            s = Compiler.block_for_inst(x.cfg, i)
+            was = x.from[s]
+            old(x, i, from)
+            was == 0 || (x.from[s] = was)
+            return nothing
+        end]),
+    :stash_facts => Broken(:regions, "rule 7: what was known at a `stash` when it was visited first stays",
+        [:visitstash! => let seen = IdDict{Any,Any}()
+            function (old, interp, frame, row, k)
+                env = frame.regions.env
+                facts = get!(() -> Dict{Int,Any}(), seen, frame)
+                frame.regions.env = Compiler.Environment(get!(facts, row, env.facts), env.rows)
+                old(interp, frame, row, k)
+                frame.regions.env = env
+                return nothing
+            end
+        end]),
     :news => Broken(:regions, "the outcome of a test is recorded only if it is news; this is less precise, not wrong",
         [:withfact => function (old, env, row, typ)
             known(t) = Compiler.widenconst(ignorelimited(t))
