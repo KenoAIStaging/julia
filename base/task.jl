@@ -1330,6 +1330,18 @@ function enq_work(t::Task)
     return t
 end
 
+# Undo `enq_work(ct)` for the current task, if nothing took it out of the queue since.
+function unenq_work(ct::Task)
+    q = ct.queue
+    if q === nothing
+        # tasks in the multiqueue have no `queue`
+        Partr.multiq_delete!(ct)
+    else
+        list_deletefirst!(q::StickyWorkqueue, ct)
+    end
+    return nothing
+end
+
 function schedule(t::Task)
     # [task] created -scheduled-> wait_time
     maybe_record_enqueued!(t)
@@ -1454,6 +1466,18 @@ function deliver_claimed_value_wake!(t::Task, w::WaitEntry, @nospecialize(val))
     return nothing
 end
 
+# Throw the error of `jl_switch` if this is a context in which it refuses every task switch.
+# `yield` checks this before it queues the current task, because it could not clean up after
+# the refusal: a finalizer can run on top of a task that is parked in `wait` and was just
+# woken. This task is in a queue already, and has to stay there for that `wait`.
+function check_switch_allowed()
+    GC.in_finalizer() &&
+        error("task switch not allowed from inside gc finalizer")
+    ccall(:jl_is_in_pure_context, Int8, ()) == 0 ||
+        error("task switch not allowed from inside staged nor pure functions")
+    return nothing
+end
+
 """
     yield()
 
@@ -1462,12 +1486,13 @@ function is still runnable, and will be restarted immediately if there are no ot
 tasks.
 """
 function yield()
+    check_switch_allowed()
     ct = current_task()
     enq_work(ct)
     try
         wait()
     catch
-        q = ct.queue; q === nothing || list_deletefirst!(q::StickyWorkqueue, ct)
+        unenq_work(ct)
         rethrow()
     end
 end
@@ -1483,6 +1508,7 @@ immediately yields to `t` before calling the scheduler.
 Throws a `ConcurrencyViolationError` if `t` is the currently running task.
 """
 function yield(t::Task, @nospecialize(x=nothing))
+    check_switch_allowed()
     ct = current_task()
     t === ct && throw(ConcurrencyViolationError("Cannot yield to currently running task!"))
     (t._state === task_state_runnable && t.queue === nothing &&
@@ -1493,8 +1519,13 @@ function yield(t::Task, @nospecialize(x=nothing))
     maybe_record_enqueued!(t)
     setfield!(t, :result, x)
     enq_work(ct)
-    set_next_task(t)
-    return try_yieldto(ensure_rescheduled)
+    try
+        set_next_task(t)
+        return try_yieldto(ensure_rescheduled)
+    catch
+        unenq_work(ct)
+        rethrow()
+    end
 end
 
 """
