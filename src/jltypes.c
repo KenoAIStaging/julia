@@ -2681,29 +2681,25 @@ static unsigned type_hash(jl_value_t *kj, int nofail) JL_NOTSAFEPOINT
     }
 }
 
-// return true if T isa TypeVar with no constraints (Union{}<:T<:Any), traced recursively
-static int typevar_admits_all(jl_value_t *T) JL_NOTSAFEPOINT
+// return true if T is Any, or a TypeVar with the upper bound Any, traced recursively
+static int type_ub_is_any(jl_value_t *T) JL_NOTSAFEPOINT
 {
-    if (!jl_is_typevar(T))
-        return 0;
-    while (jl_is_typevar(T) && ((jl_tvar_t*)T)->lb == jl_bottom_type)
+    while (jl_is_typevar(T))
         T = ((jl_tvar_t*)T)->ub;
     return T == (jl_value_t*)jl_any_type;
 }
 
-// hash of `TypeEq{T}`, similar to a normal datatype, with three exceptions
+// hash of `TypeEq{T}`, similar to a normal datatype, with two exceptions
 static unsigned typeeq_hash(jl_value_t *T, int nofail) JL_NOTSAFEPOINT
 {
     // `TypeEq{Union{}}` is hashed as `typeof(Union{})` by the callers, not here
     assert(T != jl_bottom_type);
-    // `TypeEq{T} where T == AnyType`
-    if (typevar_admits_all(T))
+    // `TypeEq{T} where T == AnyType`. Ignore lower bounds, as `type_hash` does for other variables:
+    // one that can be `Union{}` makes no difference (`TypeEq{T} where {S, T>:S} == AnyType`), and
+    // types that aren't equal may have the same hash. `T` may be `Any` itself, since
+    // `TypeEq{T} where T>:Any == TypeEq{Any}`.
+    if (type_ub_is_any(T))
         return type_hash((jl_value_t*)jl_anytype_type, nofail);
-
-    // `TypeEq{TypeEq{T}} == TypeEq` (for a free typevar `T`)
-    // There is a special case TODO in subtype.c to remove this case.
-    if (jl_is_typeeq(T) && typevar_admits_all(jl_typeeq_T(T)))
-        return type_hash((jl_value_t*)jl_typeeq_type, nofail);
     return typekey_hash(jl_type_typename, &T, 1, nofail);
 }
 
