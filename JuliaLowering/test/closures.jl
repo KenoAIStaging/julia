@@ -551,15 +551,69 @@ let f(a; kw1 = nothing, kw2 = nothing) = "outer"
 end
 """) == "call me"
 
-# Currently an error in both lowering implementations (closure-conversion ordering)
-@test_broken JuliaLowering.include_string(test_mod, """
+# Adding kw methods from another scope (JuliaLang/julia#51217).  The closure `f`
+# captures the kw body function, but is created before entering the inner scope.
+@test JuliaLowering.include_string(test_mod, """
 let f(a; kw1 = nothing, kw2 = nothing) = "outer"
     let
-        f(::Integer; kwargs...) = error("call me")
+        f(::Integer; kwargs...) = "call me"
     end
-    f(1; kw1 = 1, kw2 = 2)
+    f(1; kw1 = 1, kw2 = 2), f("")
 end
-""") == "outer"
+""") == ("call me", "outer")
+@test JuliaLowering.include_string(test_mod, """
+begin
+    function f_kw_method_in_try()
+        f() = 0
+        try
+            f(x; a = 5) = (x, a)
+        catch
+        end
+        f(), f(1), f(1; a = 2)
+    end
+    f_kw_method_in_try()
+end
+""") == (0, (1, 5), (1, 2))
+# The scope that creates the closure need not contain the other one
+@test JuliaLowering.include_string(test_mod, """
+let
+    local f
+    let
+        f() = 0
+    end
+    let
+        f(x; a = 5) = (x, a)
+    end
+    f(), f(1), f(1; a = 2)
+end
+""") == (0, (1, 5), (1, 2))
+# Each closure has its own kw body function, also if `f` is declared further out
+@test JuliaLowering.include_string(test_mod, """
+let fs = []
+    local f
+    for i in 1:2
+        f() = i
+        let
+            f(x; a = i) = (x, a, i)
+        end
+        push!(fs, f)
+    end
+    [(f(), f(0), f(0; a = 5)) for f in fs]
+end
+""") == [(1, (0, 1, 1), (0, 5, 1)), (2, (0, 2, 2), (0, 5, 2))]
+@test JuliaLowering.include_string(test_mod, """
+let
+    f() = 0
+    function g()
+        f() = 1
+        let
+            f(x; a = 5) = (x, a)
+        end
+        f(), f(1; a = 2)
+    end
+    f(), g()
+end
+""") == (0, (1, (1, 2)))
 
 # Self-reference in let-function
 @test JuliaLowering.include_string(test_mod, """

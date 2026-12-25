@@ -52,6 +52,13 @@ function ScopeInfo(ctx, parent_id, ex::SyntaxTree)
     return s
 end
 
+# `binding` is that in `function_decl`, `method_defs[1]`, `method[1]`,
+# `function_type[1]` when local
+struct ClosureKey
+    binding::IdTag
+    lam::ScopeId
+end
+
 mutable struct ScopeResolutionContext <: AbstractLoweringContext
     const layer::ScopeLayer
     const bindings::Bindings
@@ -65,6 +72,9 @@ mutable struct ScopeResolutionContext <: AbstractLoweringContext
     # hygiene layers or with GlobalRefs (which don't enter scope.vars and don't
     # affect name resolution), so store them here.
     const globals::Dict{Tuple{Module, String}, IdTag}
+    # The scope of the first `function_decl` of each local function in each lambda
+    # (`ClosureKey`), which is where closure conversion creates the closure
+    const closure_scopes::Dict{ClosureKey, ScopeId}
     # Every static parameter corresponds to some typevar (top-level local)
     # required to create this method
     const sp_typevars::Dict{IdTag, IdTag}
@@ -291,6 +301,23 @@ function _find_scope_decls!(ctx, scope, ex)
     nothing
 end
 
+# Find the scope to declare the body function of a keyword method in, given the
+# `scope` of the method definition.  If the method belongs to a closure, the
+# closure captures the body function, so that variable needs to exist where the
+# closure is created.  This is outside of `scope` if an outer or a preceding scope
+# defines a method of the same function, so use the innermost scope with both.
+function kw_body_scope(ctx, scope::ScopeInfo, fname)
+    b = resolve_name(ctx, fname)
+    isnothing(b) && return scope
+    sid = get(ctx.closure_scopes, ClosureKey(b.id, scope.lambda_id), nothing)
+    isnothing(sid) && return scope
+    s = ctx.scopes[sid]
+    while !(s.id in ctx.scope_stack)
+        s = parent(ctx, s)
+    end
+    return s
+end
+
 # Produce a complete ScopeInfo and add it to the stack of active scopes.  This
 # means finding all variables declared and used in the scope `ex` and generating
 # the (identifier,layer)=>binding_id mapping `scope.vars`
@@ -351,7 +378,9 @@ function enter_scope!(ctx, ex)
                     declare_in_scope!(ctx, scope, ex, :local; is_ambiguous_local=true)
                 end
             else
-                declare_in_scope!(ctx, scope, ex, :local)
+                fname = getmeta(ex, :kw_body_of, nothing)::Union{Nothing, SyntaxTree}
+                s = isnothing(fname) ? scope : kw_body_scope(ctx, scope, fname)
+                declare_in_scope!(ctx, s, ex, :local)
             end
         elseif b.kind === :global
             # Assign to existing global if one of (1) we're at top level, (2)
@@ -378,7 +407,8 @@ end
 
 function add_local_decls!(ctx, stmts, srcref, scope)
     # Add local decls to start of block so that closure conversion can
-    # initialize if necessary.
+    # initialize if necessary.  Resolving the block may declare more locals in
+    # `scope` (see `kw_body_scope`), so do that first.
     for id in sort!(collect(values(scope.vars)))
         binfo = get_binding(ctx, id)
         if binfo.kind == :local
@@ -485,13 +515,14 @@ function _resolve_scopes(ctx::ScopeResolutionContext, ex::SyntaxTree,
         ]
     elseif k == :scope_block
         newscope = enter_scope!(ctx, ex)
+        body = SyntaxList()
+        for e in children(ex)[2:end]
+            push!(body, _resolve_scopes(ctx, e, newscope))
+        end
         stmts = SyntaxList()
         add_local_decls!(ctx, stmts, ex, newscope)
-        for e in children(ex)[2:end]
-            push!(stmts, _resolve_scopes(ctx, e, newscope))
-        end
         pop!(ctx.scope_stack)
-        @ast ctx ex [:block stmts...]
+        @ast ctx ex [:block stmts... body...]
     elseif k == :method_defs
         newscope = enter_scope!(ctx, ex)
         mname = _resolve_scopes(ctx, ex[1], scope)
@@ -509,11 +540,11 @@ function _resolve_scopes(ctx::ScopeResolutionContext, ex::SyntaxTree,
                 push!(tvs, @ast ctx tv [:(=) binding_ex(ctx, bid) rhs])
             end
         end
+        body = _resolve_scopes(ctx, ex[3], newscope)
         stmts = SyntaxList()
         add_local_decls!(ctx, stmts, ex, newscope)
-        push!(stmts, _resolve_scopes(ctx, ex[3], newscope))
         pop!(ctx.scope_stack)
-        @ast ctx ex [:method_defs mname [:block tvs...] [:block stmts...]]
+        @ast ctx ex [:method_defs mname [:block tvs...] [:block stmts... body]]
     elseif k == :islocal
         e1 = ex[1]
         islocal = head(e1) == :identifier &&
@@ -618,6 +649,9 @@ function _resolve_scopes(ctx::ScopeResolutionContext, ex::SyntaxTree,
                 throw(LoweringError(name, """
                     global method definition needs to be placed at the top \
                     level, or use `eval()`"""))
+            elseif bk == :local
+                ck = ClosureKey(syntax_id(name), scope.lambda_id)
+                get!(ctx.closure_scopes, ck, scope.id)
             end
         end
         resolved
@@ -664,13 +698,6 @@ struct ClosureBindings
     name_stack::Vector{String}      # Names of functions the closure is nested within
     lambdas::Vector{LambdaBindings} # Bindings for each method of the closure
     capt_sp::Set{IdTag}
-end
-
-# `binding` is that in `function_decl`, `method_defs[1]`, `method[1]`,
-# `function_type[1]` when local
-struct ClosureKey
-    binding::IdTag
-    lam::ScopeId
 end
 
 ClosureBindings(name_stack) =
@@ -953,7 +980,8 @@ enclosing lambda form and information about variables captured by closures.
     ctx2 = ScopeResolutionContext(ctx.layer, ctx.bindings,
                                   Dict{ScopeLayer, Int}(),
                                   Vector{ScopeInfo}(), Vector{ScopeId}(),
-                                  Dict(), Dict{IdTag, IdTag}(),
+                                  Dict(), Dict{ClosureKey, ScopeId}(),
+                                  Dict{IdTag, IdTag}(),
                                   Dict{IdTag, Vector{IdTag}}(),
                                   enable_soft_scopes,
                                   world, Dict{ScopeId, IdTag}())

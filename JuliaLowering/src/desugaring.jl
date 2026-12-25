@@ -2922,7 +2922,7 @@ function keywords_method_def_expr(ctx, src, mtable, sparams, argl, body, rett, o
             (::nothing)]
     else
         @ast ctx src [:block
-            [:function_decl m1_name]
+            [:function_decl setmeta(m1_name, :kw_body_of, mtable)]
             [:no_method_defs m1_name] # hack: define closure type for next decl
             [:function_decl mtable]
             [:method_defs m1_name method_def_sparams(ctx, src, sparams) mdefs1]
