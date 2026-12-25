@@ -123,8 +123,7 @@ struct Places
     size::Vector{Int32}          # how much code the node dominates
     largestexit::Vector{Int32}   # of a loop: the node that follows it because most code is there, or 0
     largestsize::Vector{Int32}
-    loopanchor::Vector{Int32}    # of a loop: the last node that is visible to what follows it ...
-    loophoist::Vector{Int32}     # ... and the hoist around that
+    loopanchor::Vector{Int32}    # of a loop: the last node that is visible to what follows it
 end
 
 # The types `Variables` and `Walk` are in this file for the sake of `Import`.
@@ -949,9 +948,7 @@ function findinitial!(c::Import)
         dominates(g, u, E) && g.loopof[u] == g.loopof[E] ||
             throw(ImportError("an `UpsilonNode` neither in the body of the `try` nor before it"))
         t = Int(h.initial[phic])
-        if t == 0 || (nodeof(c, t) == u ? t < s : dominates(g, nodeof(c, t), u))
-            h.initial[phic] = s
-        end
+        (t == 0 || dominates(g, nodeof(c, t), u)) && (h.initial[phic] = s)
     end
     return nothing
 end
@@ -1032,7 +1029,6 @@ function placenodes!(c::Import)
     empty!(p.tree)
     nloops == 0 || findlargestexits!(c)
     resize!(p.loopanchor, nloops)
-    resize!(p.loophoist, nloops)
     for k in 2:length(g.order) # A reverse postorder is an order of execution, but for jumps back.
         v = Int(g.order[k])
         l = Int(g.headerof[v])
@@ -1064,7 +1060,7 @@ function placenodes!(c::Import)
         if left != 0 && (mustfollow || p.largestexit[left] == v)
             h = firstheaderof(g, left)
             if owner == D || !dominates(g, anchor, h) || anchor == h # is the loop inside of what is left anyway?
-                anchor, around = Int(p.loopanchor[left]), Int(p.loophoist[left])
+                anchor, around = Int(p.loopanchor[left]), Int(p.hoistof[h])
                 owner = n + left
             end
         end
@@ -1073,9 +1069,7 @@ function placenodes!(c::Import)
             owner == D ? (p.hoistof[w] = around) : hoist!(p, w, anchor, around)
         end
         if l != 0
-            several = isirreducible(g, l)
-            p.loopanchor[l] = several ? anchor : D
-            p.loophoist[l] = several ? around : p.hoistof[v]
+            p.loopanchor[l] = isirreducible(g, l) ? anchor : D
         end
         if owner == D && nedges == 1 && ntogether(g, l) == 1
             p.inline[v] = true

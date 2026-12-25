@@ -572,7 +572,7 @@ function joinvariables!(c::Import, v::Int, X::Int)
             continue
         end
         both = maybe && x.defined !== DEFINED
-        if both || x.value === SEVERAL || x.value === UNDEF || isrow(x.value) && rowof(x.value) > X
+        if both || x.value === SEVERAL || isrow(x.value) && rowof(x.value) > X
             push!(w.params, Param(i, both))
         else
             w.common[k] = State(x.value, DEFINED)
@@ -1286,7 +1286,7 @@ function operand!(c::Import, s::Int, @nospecialize(x))
     elseif isa(x, Expr)
         x.head === :static_parameter && return sparam!(c, s, sparamindex(x))
         y = expression!(c, s, x, Facts(x.head === :boundscheck ? Bool : Any))
-        return y === NOVALUE || x.head === :gc_preserve_begin ? nothingvalue!(c) : y
+        return y === NOVALUE ? nothingvalue!(c) : y
     elseif isa(x, PiNode)
         return singlerow!(c, s, K_REFINE, 0, operand!(c, s, x.val), Facts(x.typ, FLAGS_VALUE))
     elseif isa(x, Symbol) || isa(x, LineNumberNode) || isa(x, GotoNode) || isa(x, NewvarNode)
@@ -1387,7 +1387,6 @@ function assignment!(c::Import, s::Int, x::Expr)
     if tovariable
         assign!(c, s, slotid(c, to), State(notoken!(c, s, y), DEFINED))
     elseif isa(to, GlobalRef) || isa(to, Core.BindingPartition)
-        isa(from, Expr) && from.head === :gc_preserve_begin && (y = nothingvalue!(c))
         singlerow!(c, s, K_SETGLOBAL, literal!(c.b, to), y, isa(from, Expr) ? Facts(q.type) : q)
     else
         throw(ImportError("an assignment to something that is no variable"))
@@ -1499,10 +1498,6 @@ function definedquestion!(c::Import, s::Int, x::Expr, q::Facts)
         return literalval!(c.b, true)
     elseif isa(y, Expr) && y.head === :static_parameter
         return valuerow!(c, s, K_SPARAM_ISDEFINED, sparamindex(y), noperands(c), q)
-    elseif isa(y, GlobalRef)
-        args = Any[QuoteNode(Core.isdefinedglobal), QuoteNode(y.mod), QuoteNode(y.name)]
-        length(x.args) > 1 && push!(args, QuoteNode(x.args[2]))
-        return valuerow!(c, s, K_CALL, 0, operands!(c, s, args), q)
     end
     return valuerow!(c, s, K_EXPR, literal!(c.b, x), noperands(c), q)
 end
