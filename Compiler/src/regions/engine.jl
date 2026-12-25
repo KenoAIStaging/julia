@@ -200,7 +200,10 @@ function visitreturn!(interp::AbstractInterpreter, frame::InferenceState, env::E
     if update_bestguess!(interp, frame, env, rt)
         update_cycle_worklists!(frame) do caller::InferenceState, caller_pc::Int
             # no reason to revisit if that call-site doesn't affect the final result
-            return caller.ssavaluetypes[caller_pc] !== Any
+            caller.ssavaluetypes[caller_pc] !== Any && return true
+            # What `iterate` returns decides which arguments a splat passes, and so what it calls and whether it
+            # throws, even if its own type is already `Any`.
+            return caller.stmt_info[caller_pc] isa UnionSplitApplyCallInfo
         end
     end
     return nothing

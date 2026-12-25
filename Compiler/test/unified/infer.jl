@@ -99,6 +99,25 @@ end
     end
 end
 
+# What a call in a cycle was found to do is only what is known of the callee by then. Here `iterate` seems to return `nothing`
+# when the splat is first inferred, so that it calls `taken()`.
+module Cycles
+    struct Itr; n::Int; end
+    @noinline taken() = Base.inferencebarrier(0)
+    @noinline taken(x) = throw(x)
+    splat(itr) = taken(itr...)
+    function Base.iterate(itr::Itr, state::Int=0)
+        itr.n == 0 && return nothing
+        x = splat(Itr(itr.n - 1))
+        return state == 0 ? (x, 1) : nothing
+    end
+    main(itr) = splat(itr)
+end
+@testset "a splat in a cycle with `iterate`" begin
+    interp = Compiler.NativeInterpreter(; inf_params=InferenceParams(; unified=true, cache_owner=:cycles))
+    @test !Compiler.is_nothrow(Base.infer_effects(Cycles.main, (Cycles.Itr,); interp))
+end
+
 # Each check has to see what is wrong. What inference has said is changed here, and then the program runs.
 @testset "the checks can fail" begin
     defs = Any[define(:f1, looks(:(x = maythrow(n) + 1; look(1, x); u isa Int && return x; throws(ArgumentError("z")))))]
