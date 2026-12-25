@@ -1162,7 +1162,7 @@ end
 # and `quote`.
 
 """
-Assumes `st` is parsed from surface syntax, and not a partially-expanded tree.
+Assume `st` is parsed from surface syntax, and not a partially-expanded tree.
 """
 function valid_st0(st::SyntaxTree)
     DEBUG && assert_syntax(st)

@@ -3,7 +3,7 @@
 """
     @opaque ([type, ]args...) -> body
 
-Marks a given closure as "opaque". Opaque closures capture the
+Mark a given closure as "opaque". Opaque closures capture the
 world age of their creation (as opposed to their invocation).
 This allows for more aggressive optimization of the capture
 list, but trades off against the ability to inline opaque

@@ -545,7 +545,7 @@ end
 """
     lift_comparison!(cmp, compact::IncrementalCompact, idx::Int, stmt::Expr, 𝕃ₒ::AbstractLattice)
 
-Replaces `cmp(φ(x, y)::Union{X,Y}, constant)` by `φ(cmp(x, constant), cmp(y, constant))`,
+Replace `cmp(φ(x, y)::Union{X,Y}, constant)` by `φ(cmp(x, constant), cmp(y, constant))`,
 where `cmp(x, constant)` and `cmp(y, constant)` can be replaced with constant `Bool`eans.
 It helps codegen avoid generating expensive code for `cmp` with `Union` types.
 In particular, this is supposed to improve the performance of the iteration protocol:
@@ -2098,7 +2098,7 @@ end
 """
     canonicalize_typeassert!(compact::IncrementalCompact, idx::Int, stmt::Expr)
 
-Canonicalizes `X = typeassert(Y, T)::S` into `typeassert(Y, T); X = π(Y, S)`
+Canonicalize `X = typeassert(Y, T)::S` into `typeassert(Y, T); X = π(Y, S)`
 so that subsequent analysis only has to deal with the latter form.
 
 N.B. Inference may have a more precise type for `S`, than just `T`, but from here on out,
