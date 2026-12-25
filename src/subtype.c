@@ -7195,13 +7195,22 @@ JL_DLLEXPORT jl_value_t *jl_widen_diagonal(jl_value_t *t, jl_unionall_t *ua) JL_
 }
 
 // specificity comparison
-static int count_missing_wrap(jl_value_t *x, jl_typeenv_t *env)
+
+// The variables of the `UnionAll`s that `type_morespecific_` has opened, in both types.
+typedef struct JL_GC_TRACKED_TYPE jl_mspenv_t {
+    jl_tvar_t *var;
+    jl_value_t *t0; // the type that binds `var` here; the other one may bind the same `TypeVar`
+    int count; // how often `var` occurs, according to `count_occurs`
+    struct jl_mspenv_t *prev;
+} jl_mspenv_t;
+
+static int count_missing_wrap(jl_value_t *x, jl_mspenv_t *env)
 {
     if (!jl_has_free_typevars(x))
         return 0;
     jl_typeenv_t *wrapped = NULL;
     int count = 0;
-    for (jl_typeenv_t *env2 = env; env2 != NULL; env2 = env2->prev) {
+    for (jl_mspenv_t *env2 = env; env2 != NULL; env2 = env2->prev) {
         int need_wrap = 0;
         for (jl_typeenv_t *env3 = wrapped; env3 != NULL && need_wrap == 0; env3 = env3->prev) {
             if (env3->var == env2->var)
@@ -7246,7 +7255,7 @@ static int obvious_subtype_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int
     return obvious_subtype(x, y, y0, subtype);
 }
 
-static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, jl_mspenv_t *env) JL_CANSAFEPOINT
 {
     if (!(jl_is_type(a) || jl_is_typevar(a)) ||
         !(jl_is_type(b) || jl_is_typevar(b)))
@@ -7299,7 +7308,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     }
     // finally, do full subtyping for any inconclusive test
     JL_GC_PUSH2(&a, &b);
-    jl_typeenv_t *env2 = env;
+    jl_mspenv_t *env2 = env;
     while (env2 != NULL) {
         a = jl_type_unionall(env2->var, a);
         b = jl_type_unionall(env2->var, b);
@@ -7347,7 +7356,7 @@ static int eq_msp(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, 
     return subtype_ab && subtype_ba;
 }
 
-static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_mspenv_t *env) JL_CANSAFEPOINT
 {
     jl_stenv_t e;
     if (y == (jl_value_t*)jl_any_type || x == jl_bottom_type)
@@ -7391,9 +7400,9 @@ static int sub_msp(jl_value_t *x, jl_value_t *y, jl_value_t *y0, jl_typeenv_t *e
     return subtype;
 }
 
-static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT;
+static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_mspenv_t *env) JL_CANSAFEPOINT;
 
-static int num_occurs(jl_tvar_t *v, jl_typeenv_t *env);
+static int num_occurs(jl_tvar_t *v, jl_value_t *t0, jl_mspenv_t *env);
 
 static jl_value_t *nth_tuple_elt(jl_datatype_t *t JL_PROPAGATES_ROOT, size_t i) JL_NOTSAFEPOINT
 {
@@ -7414,7 +7423,7 @@ static jl_value_t *nth_tuple_elt(jl_datatype_t *t JL_PROPAGATES_ROOT, size_t i) 
     return NULL;
 }
 
-static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t *c0, jl_value_t *p0, int invariant, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t *c0, jl_value_t *p0, int invariant, jl_mspenv_t *env) JL_CANSAFEPOINT
 {
     size_t plen = jl_nparams(pdt);
     if (plen == 0) return 0;
@@ -7449,9 +7458,9 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
             return 0;
         }
 
-        if (!cdiag && jl_is_typevar(ce) && num_occurs((jl_tvar_t*)ce,env) > 1)
+        if (!cdiag && jl_is_typevar(ce) && num_occurs((jl_tvar_t*)ce, c0, env) > 1)
             cdiag = 1;
-        if (!pdiag && jl_is_typevar(pe) && num_occurs((jl_tvar_t*)pe,env) > 1)
+        if (!pdiag && jl_is_typevar(pe) && num_occurs((jl_tvar_t*)pe, p0, env) > 1)
             pdiag = 1;
 
         // in Tuple{a,b...} and Tuple{c,d...} allow b and d to be disjoint
@@ -7469,7 +7478,7 @@ static int tuple_morespecific(jl_datatype_t *cdt, jl_datatype_t *pdt, jl_value_t
               C = Tuple{AbstractArray, Int, Array}
               we need A < B < C and A < C.
             */
-            return some_morespecific && cva && ckind == JL_VARARG_BOUND && num_occurs((jl_tvar_t*)jl_unwrap_vararg_num(clast), env) > 1;
+            return some_morespecific && cva && ckind == JL_VARARG_BOUND && num_occurs((jl_tvar_t*)jl_unwrap_vararg_num(clast), c0, env) > 1;
         }
 
         // Tuple{..., T} not more specific than Tuple{..., Vararg{S}} if S is diagonal
@@ -7502,7 +7511,7 @@ static size_t tuple_full_length(jl_value_t *t)
 
 // Called when a is a bound-vararg and b is not a vararg. Sets the vararg length
 // in a to match b, as long as this makes some earlier argument more specific.
-static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int swap, jl_typeenv_t *env) JL_CANSAFEPOINT
+static int args_morespecific_fix1(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int swap, jl_mspenv_t *env) JL_CANSAFEPOINT
 {
     size_t n = jl_nparams(a);
     int taillen = tuple_full_length(b)-n+1;
@@ -7564,11 +7573,12 @@ static int count_occurs(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
     return 0;
 }
 
-static int num_occurs(jl_tvar_t *v, jl_typeenv_t *env)
+// how often `v` occurs in the part of `t0` where it is bound
+static int num_occurs(jl_tvar_t *v, jl_value_t *t0, jl_mspenv_t *env)
 {
     while (env != NULL) {
-        if (env->var == v)
-            return (int)(ssize_t)env->val;
+        if (env->var == v && env->t0 == t0)
+            return env->count;
         env = env->prev;
     }
     return 0;
@@ -7616,19 +7626,18 @@ static int tuple_cmp_typeofbottom(jl_datatype_t *a, jl_datatype_t *b)
 
 #define HANDLE_UNIONALL_A                                               \
     jl_unionall_t *ua = (jl_unionall_t*)a;                              \
-    jl_typeenv_t newenv = { ua->var, 0x0, env };                        \
-    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ua->body, ua->var); \
+    jl_mspenv_t newenv = { ua->var, a0, count_occurs(ua->body, ua->var), env }; \
     return type_morespecific_(ua->body, b, a0, b0, invariant, &newenv)
 
 #define HANDLE_UNIONALL_B                                               \
     jl_unionall_t *ub = (jl_unionall_t*)b;                              \
-    jl_typeenv_t newenv = { ub->var, 0x0, env };                        \
-    newenv.val = (jl_value_t*)(intptr_t)count_occurs(ub->body, ub->var); \
+    jl_mspenv_t newenv = { ub->var, b0, count_occurs(ub->body, ub->var), env }; \
     return type_morespecific_(a, ub->body, a0, b0, invariant, &newenv)
 
-static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_typeenv_t *env)
+static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_value_t *b0, int invariant, jl_mspenv_t *env)
 {
-    if (a == b)
+    // a free variable can occur a different number of times in `a0` and in `b0`
+    if (a == b && !jl_has_free_typevars(a))
         return 0;
 
     if (jl_is_tuple_type(a) && jl_is_tuple_type(b)) {
@@ -7817,12 +7826,12 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
             if (!jl_has_free_typevars(b))
                 return 0;
             if (eq_msp(((jl_tvar_t*)a)->ub, b, a0, b0, env))
-                return num_occurs((jl_tvar_t*)a, env) >= 2;
+                return num_occurs((jl_tvar_t*)a, a0, env) >= 2;
         }
         else {
             // need `{T,T} where T` more specific than `{Any, Any}`
             if (b == (jl_value_t*)jl_any_type && ((jl_tvar_t*)a)->ub == (jl_value_t*)jl_any_type &&
-                num_occurs((jl_tvar_t*)a, env) >= 2)
+                num_occurs((jl_tvar_t*)a, a0, env) >= 2)
                 return 1;
         }
         return type_morespecific_(((jl_tvar_t*)a)->ub, b, a0, b0, 0, env);
@@ -7837,7 +7846,7 @@ static int type_morespecific_(jl_value_t *a, jl_value_t *b, jl_value_t *a0, jl_v
                 if (type_morespecific_(a, ((jl_tvar_t*)b)->ub, a0, b0, 0, env))
                     return 1;
                 if (eq_msp(a, ((jl_tvar_t*)b)->ub, a0, b0, env))
-                    return num_occurs((jl_tvar_t*)b, env) < 2;
+                    return num_occurs((jl_tvar_t*)b, b0, env) < 2;
                 return 0;
             }
             else {
