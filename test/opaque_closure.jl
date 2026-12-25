@@ -287,6 +287,15 @@ let log = Any[]
     @test (try oc_check_order(log, Ref{Any}(3), Ref{Any}(2)) catch e; e.got end) === "a"
     @test log == Any["a", 3]
 end
+# the same for a body that is inlined
+oc_check_small(r, s) = (@opaque (x::Int, y::Int)->(x, y))(r[], s[])
+@test oc_check_small(Ref{Any}(1), Ref{Any}(2)) === (1, 2)
+@test (try oc_check_small(Ref{Any}('a'), Ref{Any}('b')) catch e; e.got end) === 'a'
+@test (try oc_check_small(Ref{Any}(1), Ref{Any}('b')) catch e; e.got end) === 'b'
+let code = only(code_typed(oc_check_small, NTuple{2,Base.RefValue{Any}}))[1].code
+    @test !any(ex -> Meta.isexpr(ex, (:new_opaque_closure, :invoke)), code)
+    @test count(ex -> Meta.isexpr(ex, :call) && ex.args[1] === GlobalRef(Core, :typeassert), code) == 2
+end
 # also if inference knows only a bound of the declared types
 oc_check_result_bound(t, x) = (@opaque Tuple{Float64}->(t[]) y->y)(x)
 oc_check_result_bound_unused(t, x) = ((@opaque Tuple{Float64}->(t[]) y->y)(x); 1)
