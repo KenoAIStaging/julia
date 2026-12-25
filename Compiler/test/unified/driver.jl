@@ -96,12 +96,15 @@ fromloop(i) = leavesloop(i) + 1
 fromsource(i) = onesource(i) + 1
 @testset "a type that only a join says is not lost" begin
     getfield_(ir, x) = Meta.isexpr(x, :call) && Compiler.singleton_type(Compiler.argextype(x.args[1], ir)) === getfield
+    # with a cache of its own: what this session has stored for these functions can come from the passes on `IRCode`, which lose the type
+    interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; cache_owner=:joins), opt_params=Compiler.OptimizationParams(; unified=true))
     for f in (leavesloop, onesource, fromloop, fromsource)
         # in the code that is stored, and that others inline
-        ir, T = only(Base.code_ircode(f, (Int,)))
+        ir, T = only(Base.code_ircode(f, (Int,); interp))
         reads = Any[x for x in ir.stmts.stmt if getfield_(ir, x)]
         @test length(reads) == 1 && T === Int
         @test all(x -> Compiler.widenconst(Compiler.argextype(x.args[2], ir)) === Fields, reads)
+        ir, _ = only(Base.code_ircode(f, (Int,); interp=nativeinterpreter(true))) # only what is in the cache of the session can run
         ir.argtypes[1] = Tuple{}
         @test f(150) == Core.OpaqueClosure(ir)(150)
     end
