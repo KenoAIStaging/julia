@@ -363,6 +363,44 @@ const FUNCTIONS = Any[
         end
         t(caught())
     end,
+    function leavesloopandtry(a, b) # what follows the loop is not in the `try`
+        try
+            while true
+                t(1) >= a && @goto out
+                t(2) == b && @goto out
+                a -= 1
+            end
+        catch
+            return t(:caught)
+        end
+        @label out
+        t(b) == 0 && t(:zero)
+        t(:out)
+    end,
+    function leavestryandloop(a, b)
+        while t(true)
+            try
+                t(1) >= a && @goto out
+                t(2) == b && @goto out
+            catch
+            end
+            a -= 1
+        end
+        @label out
+        t(:out)
+    end,
+    function leavestryatheader(a, b)
+        @label again
+        try
+            a -= 1
+            t(1) >= a && @goto out
+            t(2) == b && @goto out
+        catch
+        end
+        @goto again
+        @label out
+        t(:out)
+    end,
     # scopes
     function scope(a, b)
         s = 0
@@ -445,6 +483,15 @@ const FUNCTIONS = Any[
                 @test difference(expected, throwing(() -> outcome(() -> g(a, b)), throwat)) === nothing
             end
         end
+    end
+end
+
+@testset "code behind a loop does not stand inside of it" begin
+    for f in FUNCTIONS
+        nameof(f) in (:leavesloopandtry, :leavestryandloop, :leavestryatheader) || continue
+        b = fromlowered(f).body
+        out = findlast(i -> any(x -> isliteral(x) && literal(b, x) === :out, operands(b, i)), 1:nrows(b))
+        @test regionof(b, out) == 1
     end
 end
 
