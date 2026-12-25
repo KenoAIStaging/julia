@@ -496,6 +496,26 @@ end
     @test left(maybe("%r = call getfield(%o, :b)"), 1, 1, args...)
     @test left(maybe("%r = call isdefined(%o, :b)::Bool"), 0, 1, args...)
     @test left(maybe("%r = call getfield(%o, :a)::Int\n call note(%r)"), 0, 0, args...)
+    # A handler, or what is behind it, need not know which value it is.
+    caught(new, inhandler, end_) = """
+        func(%f, %x::Int) {
+          %o = $new
+          try ^T (undef) {
+            call setfield!(%o, :x, 2)::Int
+            call mayfail(%x)
+            call setfield!(%o, :x, %x)::Int
+            exit ^T
+          } catch {
+            param %e
+            $inhandler
+            exit ^T
+          }
+          $end_
+        }"""
+    args = (Any[nothing, 3], Any[nothing, 4])
+    @test left(caught("new REF(1)::REF", "%a = call isdefined(%o, :x)::Bool\n call note(%a)", "%r = call isdefined(%o, :x)::Bool\n return %r"), 0, 0, args...)
+    @test left(caught("new ANYREF()::ANYREF", "", "%r = call isdefined(%o, :x)::Bool\n return %r"), 0, 2, args...)
+    args = (Any[nothing, 1, true], Any[nothing, 1, false])
     @test left(replace(maybe("%r = call getfield(%o, :b)"), "exit ^X\n    }\n    %d" => "call setfield!(%o, :b, 5)::Int\n exit ^X\n }\n %d"), 0, 0, args...)
 end
 

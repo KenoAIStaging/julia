@@ -461,7 +461,9 @@ function replacefields!(p::Plan, state::PassState, v::FieldColumns, o::MutableOb
         if ok
             tests = Pair{Int32,Operand}[]
             for u in o.uses
-                u.what === USE_ISDEFINED && u.field == field && push!(tests, u.row => valuebefore!(v, Int(u.row)))
+                u.what === USE_ISDEFINED && u.field == field || continue
+                # A field that has a value from the start has one everywhere, also where a handler would have to know which.
+                push!(tests, u.row => v.init === UNDEF ? valuebefore!(v, Int(u.row)) : v.init)
             end
             fillcolumns!(v)
             for (i, x) in tests
