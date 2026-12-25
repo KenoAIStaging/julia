@@ -186,7 +186,7 @@ function objectuse(p::Plan, o::MutableObject, i::Int, k::Int)
         n == 5 && !isnotatomic(p, xs[5]) && return other
         what = USE_WRITE
     elseif f === isdefined && 3 <= n <= 4
-        n == 4 && widenconst(argextype(xs[4], p)) !== Bool && !isnotatomic(p, xs[4]) && return other
+        n == 4 && !isnotatomic(p, xs[4]) && return other
         what = USE_ISDEFINED
     else
         return other

@@ -241,6 +241,7 @@ end
     # no other kinds of accesses
     line(row, T="REF", new="new REF(%x)") = "func(%f, %x::Int, %y::Any) {\n %o = $new::$T\n $row\n %r = call getfield(%o, 1)::Int\n return %r\n}"
     for row in ("call event(%o)", "%a = call getfield(%o, %y)", "call setfield!(%o, 2, 1)", "call setfield!(%o, :x, %y, %y)", "call getfield(%o, :x, :monotonic)",
+                "%a = call isdefined(%o, :x, :acquire)", "%a = call isdefined(%o, :x, true)",
                 "call swapfield!(%o, :x, 1)", "call setfield!(%o, :x, 1, :release)", "call typeassert(%o, Int)", "call setfield!(%y, :x, %o)")
         @test objectsturn(line(row))
     end
