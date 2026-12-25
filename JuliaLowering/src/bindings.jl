@@ -8,6 +8,9 @@ mutable struct BindingInfo
     const node_id::SyntaxTree
     const mod::Union{Nothing,Module} # Set when `kind === :global`
     type::Union{Nothing,SyntaxTree}      # Type, for bindings declared like x::T = 10
+    # Variable holding the type of the value passed for a boxed argument with a
+    # declared type, see `add_passed_types!`
+    passed_type::Union{Nothing,SyntaxTree}
     lambda_id::Int            # from scope resolution; 0 if unresolved
     is_const::Bool            # Constant, cannot be reassigned
     is_ssa::Bool              # Single assignment, defined before use
@@ -16,7 +19,7 @@ mutable struct BindingInfo
     unboxed::Bool # determined by binding_analysis.jl; flisp generally mutates `capt` instead
 
     # flisp: vinfo
-    is_nospecialize::Bool # Only valid for kind == :argument
+    is_nospecialize::Bool # Only valid for kind == :argument, or for its `passed_type`
     is_specialize::Bool
     is_read::Bool
     is_called::Bool
@@ -60,7 +63,7 @@ function BindingInfo(bindings::Bindings,
                      is_always_defined::Bool = is_ssa || kind === :argument)
     bid = next_binding_id(bindings)
     b = BindingInfo(
-        bid, name, kind, node_id, mod, type, lambda_id, is_const, is_ssa,
+        bid, name, kind, node_id, mod, type, nothing, lambda_id, is_const, is_ssa,
         is_internal, is_ambiguous_local, unboxed, is_nospecialize, is_specialize,
         is_read, is_called, is_assigned, is_assigned_once, is_captured,
         is_always_defined)
@@ -75,6 +78,7 @@ function Base.show(io::IO, binfo::BindingInfo)
           ", ", binfo.node_id)
     !isnothing(binfo.mod)    && print(io, ", mod=", binfo.mod)
     !isnothing(binfo.type)   && print(io, ", type=", binfo.type)
+    !isnothing(binfo.passed_type) && print(io, ", passed_type=", binfo.passed_type)
     print(io, ", lambda_id=", binfo.lambda_id)
     binfo.is_const           && print(io, ", is_const=true")
     binfo.is_ssa             && print(io, ", is_ssa=true")

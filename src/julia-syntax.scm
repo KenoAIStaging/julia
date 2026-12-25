@@ -4006,7 +4006,10 @@ f(x) = yt(x)
             (map (lambda (arg)
                    (let ((vi (assq arg vis)))
                      (if (and vi (vinfo:asgn vi) (vinfo:capt vi))
-                         `((= ,arg (call (core Box) ,arg)))
+                         `(,@(if (vinfo:passed-type vi)
+                                 `((= ,(vinfo:passed-type vi) (call (core typeof) ,arg)))
+                                 '())
+                           (= ,arg (call (core Box) ,arg)))
                          '())))
                  args)))))
 
@@ -4236,12 +4239,40 @@ f(x) = yt(x)
            exprs)
       (map (lambda (x) (cl-convert x fname lam namemap defined #f interp opaq toplevel-pure parsed-method-stack globals locals)) exprs)))
 
+;; an argument keeps the value which was passed until it is first assigned, also if
+;; the function body declares its type, as in `x::T = x`. so reading its box gives a
+;; value of either the type of the passed value or the declared type. the latter may
+;; not be known yet before the assignment, so `get-box-contents` checks for the former
+;; first. it is in a variable that is captured by every lambda which captures the
+;; argument, and which does not specialize closures on it for a `@nospecialize`d
+;; argument.
+(define (add-passed-types! lam)
+  (for-each
+   (lambda (vi)
+     (if (and (vinfo:asgn vi) (vinfo:capt vi) (not (equal? (vinfo:type vi) '(core Any))))
+         (let ((tv (list (named-gensy (vinfo:name vi)) '(core Any) 28))) ; never-undef, read, sa
+           (vinfo:set-nospecialize! tv (vinfo:nospecialize vi))
+           (vinfo:set-passed-type! vi (car tv))
+           (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) (list tv)))
+           (let capture! ((e (lam:body lam)))
+             (cond ((or (atom? e) (quoted? e)
+                        (memq (car e) '(decl module toplevel))) ; skipped by `analyze-vars`
+                    #f)
+                   ((eq? (car e) 'lambda)
+                    (let ((vinf (lam:vinfo e)))
+                      (if (memq vi (cadr vinf))
+                          (begin (set-car! (cdr vinf) (append (cadr vinf) (list tv)))
+                                 (capture! (lam:body e))))))
+                   (else (for-each capture! (cdr e))))))))
+   (list-head (car (lam:vinfo lam)) (length (lam:args lam)))))
+
 (define (prepare-lambda! lam)
   ;; mark all non-arguments as assigned, since locals that are never assigned
   ;; need to be handled the same as those that are (i.e., boxed).
   (for-each (lambda (vi) (vinfo:set-asgn! vi #t))
             (list-tail (car (lam:vinfo lam)) (length (lam:args lam))))
-  (lambda-optimize-vars! lam))
+  (lambda-optimize-vars! lam)
+  (add-passed-types! lam))
 
 ;; must start with a hash and second character must be numeric
 (define (anon-function-name? str)
@@ -4260,7 +4291,7 @@ f(x) = yt(x)
           (let ((g (named-gensy name)))
             (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any 0))))
             g))
-        (define (get-box-contents box typ)
+        (define (get-box-contents box typ passed-type)
           ; lower in an UndefVar check to a similarly named variable (ref #20016)
           ; so that closure lowering Box introduction doesn't impact the error message
           ; and the compiler is expected to fold away the extraneous null check
@@ -4269,13 +4300,24 @@ f(x) = yt(x)
                  (undefvar (new-undef-var e))
                  (undefcheck `(if ,undeftest (null) (block (newvar ,undefvar) ,undefvar)))
                  (val `(call (core getfield) ,access (inert contents)))
-                 (val (if (equal? typ '(core Any))
-                          val
-                          `(call (core typeassert) ,val
-                                 ,(let ((convt (cl-convert typ fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
-                                    (if (or (symbol-like? convt) (quoted? convt))
-                                        convt
-                                        (renumber-assigned-ssavalues convt)))))))
+                 (typeassert
+                  (lambda (val)
+                    `(call (core typeassert) ,val
+                           ,(let ((convt (cl-convert typ fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
+                              (if (or (symbol-like? convt) (quoted? convt))
+                                  convt
+                                  (renumber-assigned-ssavalues convt))))))
+                 (val (cond ((equal? typ '(core Any)) val)
+                            ((not passed-type) (typeassert val))
+                            (else
+                             ; use a slot so that inference learns the type from the `isa`
+                             (let ((tmp (gensy))
+                                   (passed (cl-convert passed-type fname lam namemap defined toplevel interp opaq toplevel-pure parsed-method-stack globals locals)))
+                               (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,tmp Any 10))))
+                               `(block (= ,tmp ,val)
+                                       (if (call (core isa) ,tmp ,passed)
+                                           ,tmp
+                                           ,(typeassert tmp))))))))
             `(block
                ,@(if (eq? box access) '() `((= ,access ,box)))
                ,undefcheck
@@ -4289,11 +4331,11 @@ f(x) = yt(x)
                                    `($ (call (core QuoteNode) ,e))
                                    (capt-var-access e fname opaq))))
                    (if (and (vinfo:asgn cv) (vinfo:capt cv))
-                       (get-box-contents access (vinfo:type cv))
+                       (get-box-contents access (vinfo:type cv) (vinfo:passed-type cv))
                        access)))
                 (vi
                  (if (and (vinfo:asgn vi) (vinfo:capt vi))
-                     (get-box-contents e (vinfo:type vi))
+                     (get-box-contents e (vinfo:type vi) (vinfo:passed-type vi))
                      e))
                 (else e))))
        ((atom? e) e)
