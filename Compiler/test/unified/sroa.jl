@@ -884,6 +884,8 @@ equal4(::Type{Once{T}}) where {T>:(Tuple{S} where S)} = T
 equal5(::Bounded{T}) where {T} = T
 equal6(::Type{Tuple{T,Any}}) where {T} = T
 equal7(::Type{Array{T,N} where N}) where {T} = T
+equal8(::Type{Bounded{T}}) where {T} = T
+unknown8(@nospecialize(x)) = equal8(Bounded{x})
 @testset "a type parameter that is only equal" begin
     text(f, C, x, args) = """
         func(%f, %t::$x) {
@@ -913,6 +915,21 @@ equal7(::Type{Array{T,N} where N}) where {T} = T
         want = Base.invokelatest(f, args == "%T" ? P : P.instance)
         @test interpret(new, Any[nothing, t]).value === want
         x == "Int" && @test left(Core._svec_ref, before; objects=Any[only(methods(f))]) == 0 # what is no type is the same object
+    end
+    # The bound of the parameter that `Bounded{T}` leaves out names `T`. `_compute_sparams` answers with a marker then, so the value has
+    # to come from the type.
+    ir = parse_ir("""
+        func(%f, %t::Any) {
+          %T = call Core.apply_type(Bounded, %t)::Any
+          %s = call Core._compute_sparams(&1, equal8, %T)::Core.SimpleVector
+          %r = call Core._svec_ref(%s, 1)::Any
+          return %r
+        }"""; objects=Any[only(methods(equal8))])
+    new = runpass(sroa!, ir)
+    @test !asksmethod(new)
+    for t in (Vector, Int, AbstractArray, NTuple{2})
+        @test interpret(new, Any[nothing, t]).value === t
+        @test Base.invokelatest(unknown8, t) === t
     end
 end
 

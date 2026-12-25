@@ -774,8 +774,9 @@ function firstsparam!(s::FieldScan, d::Int, c::Int)
         x = operand(p, t, 3)
         # What is no type is the same object in the new type.
         hasintersect(widenconst(argextype(x, p)), Type) || return take!(s, d, x)
-        # `var` can be yet another equal type if it has a lower bound, or stands in a second place.
-        (var.lb === Union{} && !inbound) || return nothing
+        # `var` can be yet another equal type if it has a lower bound, or stands in a second place. The bound of a missing parameter
+        # is no such place if the new type has the same bound, because it is made from the name itself, as in `Hermitian{x}`.
+        (var.lb === Union{} && (!inbound || C === body.name.wrapper)) || return nothing
         for j in 1:length(T.parameters)
             j != i && has_typevar(T.parameters[j], var) && return nothing
         end
