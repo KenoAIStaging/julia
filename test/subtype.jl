@@ -3922,6 +3922,20 @@ let A = Tuple{Problem65566, Int, Union{C1, C2}} where {
     @test @elapsed(typeintersect(A, B)) < 10
 end
 
+# undoing a failed attempt must not lose inner variables, and merging must not repeat them
+let A = Ref{<:(Pair{X,Vector{X}} where X)}, B = Ref{Pair{X,Y} where X>:L} where {L,Y}
+    @testintersect(A, B, Ref{Pair{X,Vector{X}}} where X)
+end
+let A = Ref{Tuple{Vector{X},Union{S,X}}} where {S,L<:Vector,X<:Union{L,String}},
+    B = Ref{Z} where {X,Z<:Tuple{Vector{X},Union{Real,X}}}
+    @test Ref{Tuple{Vector{String},Union{Real,String}}} <: typeintersect(B, A)
+end
+# a subtype check that is undone must not leave `Y` in the environment (assertion failure)
+let A = Ref{Ref{Ref{Y} where Y<:X} where X}
+    @test Tuple{A,Ref{A}} <: typeintersect(Tuple{V,Ref{V}} where V,
+                                           Tuple{Any,Ref{Ref{Ref{Ref{Y} where Y<:X} where X<:T}}} where T)
+end
+
 # `obviously_unequal` looks inside `Type{X}`
 let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test unequal(Type{Int}, Type{Integer})

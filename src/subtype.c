@@ -243,8 +243,10 @@ static void push_innervar(jl_varbinding_t *b, jl_value_t *v) JL_CANSAFEPOINT
     assert(jl_is_typevar(v));
     if (binding_has_innervar(b, (jl_tvar_t*)v))
         return;
-    if (b->innervars == NULL)
-        b->innervars = jl_alloc_array_1d(jl_array_any_type, 0);
+    // `restore_env` resets the pointer to this array, but not its elements. So add `v` to a copy,
+    // else it would stay in the environment after a subtype check that is undone.
+    b->innervars = b->innervars == NULL ? jl_alloc_array_1d(jl_array_any_type, 0) :
+                                          jl_array_copy(b->innervars);
     jl_array_ptr_1d_push(b->innervars, v);
 }
 
@@ -4556,12 +4558,10 @@ static jl_value_t *bound_var_below(jl_tvar_t *tv, jl_varbinding_t *bb, jl_stenv_
         return jl_box_long(blb - offset);
     }
     if (offset > 0) {
-        if (bb->innervars == NULL)
-            bb->innervars = jl_alloc_array_1d(jl_array_any_type, 0);
         jl_value_t *ntv = NULL;
         JL_GC_PUSH1(&ntv);
         ntv = (jl_value_t *)jl_new_typevar(tv->name, jl_bottom_type, (jl_value_t *)jl_any_type);
-        jl_array_ptr_1d_push(bb->innervars, ntv);
+        push_innervar(bb, ntv);
         JL_GC_POP();
         return ntv;
     }
@@ -5281,21 +5281,17 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
             icount++;
         }
         if (root != vb) icount--;
-        if (root->innervars != NULL) {
-            jl_array_t *rinnervars = root->innervars;
-            JL_GC_PROMISE_ROOTED(rinnervars);
-            size_t len = jl_array_nrows(rinnervars);
-            if (icount > len)
-                jl_array_grow_end(rinnervars, icount - len);
-            if (icount < len)
-                jl_array_del_end(rinnervars, len - icount);
-        }
-        else if (icount > 0) {
-            root->innervars = jl_alloc_array_1d(jl_array_any_type, icount);
-        }
+        // Like in `push_innervar`, don't change an array that `restore_env` can put back.
+        jl_array_t *saved = root->innervars;
+        if (icount != (saved ? jl_array_nrows(saved) : 0))
+            root->innervars = icount > 0 ? jl_alloc_array_1d(jl_array_any_type, icount) : NULL;
         btemp = allvars;
         for (size_t i = icount; i > 0; i--) {
-            jl_array_ptr_set(root->innervars, i - 1, (jl_value_t*)*btemp->var);
+            if (jl_array_ptr_ref(root->innervars, i - 1) != (jl_value_t*)*btemp->var) {
+                if (root->innervars == saved)
+                    root->innervars = jl_array_copy(saved);
+                jl_array_ptr_set(root->innervars, i - 1, (jl_value_t*)*btemp->var);
+            }
             btemp = btemp->next;
         }
         if (root == vb) break;
@@ -5492,20 +5488,17 @@ static int unionall_always_cov(jl_unionall_t *u, jl_param_pos_t param) JL_NOTSAF
                                 never_occurs_in_inside_ub(u->body, u->var));
 }
 
-// Record what `restore_env` does not reset: whether each variable is concrete,
-// and how many inner variables it has.
-static void snapshot_env_extra(jl_stenv_t *e, int8_t *concrete, size_t *ninner) JL_NOTSAFEPOINT
+// Record whether each variable is concrete, which `restore_env` does not reset.
+static void snapshot_env_extra(jl_stenv_t *e, int8_t *concrete) JL_NOTSAFEPOINT
 {
     int i = 0;
-    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev, i++) {
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev, i++)
         concrete[i] = v->concrete;
-        ninner[i] = v->innervars ? jl_array_nrows(v->innervars) : 0;
-    }
 }
 
-// Whether every variable in `e` has the bounds `se` saved and is otherwise as
-// `snapshot_env_extra` found it.
-static int env_unchanged_since(jl_stenv_t *e, jl_savedenv_t *se, const int8_t *concrete, const size_t *ninner) JL_NOTSAFEPOINT
+// Whether every variable in `e` still has the bounds and the inner variables that `se` saved,
+// and has not become concrete since `snapshot_env_extra` was called.
+static int env_unchanged_since(jl_stenv_t *e, jl_savedenv_t *se, const int8_t *concrete) JL_NOTSAFEPOINT
 {
     jl_value_t **roots = NULL;
     if (se->gcframe.nroots == JL_GC_ENCODE_PUSHARGS(1))
@@ -5517,7 +5510,7 @@ static int env_unchanged_since(jl_stenv_t *e, jl_savedenv_t *se, const int8_t *c
     int i = 0;
     for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev, i++) {
         if (v->lb != roots[3*i] || v->ub != roots[3*i + 1] || (jl_value_t*)v->innervars != roots[3*i + 2] ||
-            v->concrete != concrete[i] || (v->innervars ? jl_array_nrows(v->innervars) : 0) != ninner[i])
+            v->concrete != concrete[i])
             return 0;
     }
     return 1;
@@ -5541,8 +5534,7 @@ static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_
     save_env(e, &se, 1);
     int envlen = current_env_length(e);
     int8_t *outer_concrete = (int8_t*)alloca(envlen);
-    size_t *outer_ninner = (size_t*)alloca(envlen * sizeof(size_t));
-    snapshot_env_extra(e, outer_concrete, outer_ninner);
+    snapshot_env_extra(e, outer_concrete);
     int noinv = !body_occurs_inv;
     if (is_leaf_typevar(u->var) && noinv && unionall_always_cov(u, param))
         vb.constraintkind = 1;
@@ -5570,7 +5562,7 @@ static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_
             vb.max_offset == -1 && vb.innervars == NULL && !vb.pinned && !vb.widened_to_kind &&
             !vb.lb_certainty && !vb.lb_required && !vb.lb_spell &&
             vb.lb == u->var->lb && vb.ub == u->var->ub &&
-            env_unchanged_since(e, &se, outer_concrete, outer_ninner))
+            env_unchanged_since(e, &se, outer_concrete))
             reintersection = 0;
         if (reintersection) {
             if (constraint1 == 1) {
@@ -6526,10 +6518,11 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
         b2 = (jl_value_t*)v->innervars;
         JL_GC_PROMISE_ROOTED(b2); // clang-sagc doesn't know the fields of this are stack GC roots
         if (b2 && b1 != b2) {
-            if (b1)
-                jl_array_ptr_1d_append((jl_array_t*)b1, (jl_array_t*)b2);
-            else
-                set_env_root(msv, &merged[n+2], b2);
+            // Both can contain the inner variables that `saved` has, so only add the missing ones.
+            // The caller resets `v` after this.
+            for (size_t i = 0; b1 && i < jl_array_nrows((jl_array_t*)b1); i++)
+                push_innervar(v, jl_array_ptr_ref((jl_array_t*)b1, i));
+            set_env_root(msv, &merged[n+2], (jl_value_t*)v->innervars);
         }
         // merge occurs/occurs_inv/occurs_cov/cov_diag by max (never decrease)
         if (v->occurs > me->buf[m])
