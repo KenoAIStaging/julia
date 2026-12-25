@@ -2148,3 +2148,47 @@ threadpoolsize(:default) > 1 && @testset "defining methods while other threads i
     end
     @test all(i -> invokelatest(caller, 0, Val(i)) == 200, 1:100)
 end
+
+# A method that is defined while a generator runs may be missing in its result, so the generated
+# code must not be used in a world that has this method
+threadpoolsize(:default) > 1 && @testset "defining a method while a generator runs, $options" for options in
+        ("infer=true", "infer=false", "compile=min")
+    m = Module()
+    include_string(m, "Base.Experimental.@compiler_options $options")
+    looked = Atomic{Bool}(false)
+    defined = Atomic{Bool}(false)
+    @eval m begin
+        target(::Int) = 1
+        function generator(world::UInt, source::Method, _...)
+            sig = Tuple{typeof(target), Any}
+            min_world, max_world = Ref{UInt}(1), Ref{UInt}(typemax(UInt))
+            n = length(Base._methods_by_ftype(sig, nothing, -1, world, false, min_world, max_world, Ref{Int32}(0)))
+            $looked[] = true
+            while !$defined[]
+                GC.safepoint()
+            end
+            src = Core.GeneratedFunctionStub(identity, Core.svec(:self), Core.svec())(world, source, :(return $n))
+            src.edges = Core.svec(sig, Core.methodtable)
+            src.min_world = min_world[]
+            src.max_world = max_world[]
+            return src
+        end
+        nmethods() = $(Expr(:block, Expr(:meta, :generated, :generator), Expr(:meta, :generated_only)))
+    end
+    nmethods = invokelatest(getglobal, m, :nmethods)
+    caller = @eval Module() caller() = $nmethods()
+    world = Base.get_world_counter()
+    definition = spawn_pinned(other_default_tid()) do
+        while !looked[]
+            GC.safepoint()
+        end
+        @eval m target(::String) = 2
+        defined[] = true
+    end
+    @test Base.invoke_in_world(world, nmethods) == 1
+    wait(definition)
+    @test Base.invoke_in_world(world, caller) == 1
+    @test invokelatest(nmethods) == invokelatest(caller) == 2
+    @eval m target(::Symbol) = 3
+    @test invokelatest(nmethods) == invokelatest(caller) == 3
+end
