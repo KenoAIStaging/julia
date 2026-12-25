@@ -2700,7 +2700,8 @@ function cfg_simplify!(ir::IRCode)
         @assert length(new_bb.succs) <= 2
         length(new_bb.succs) <= 1 && continue
         if new_bb.succs[1] == new_bb.succs[2]
-            old_bb2 = findfirst(x::Int->x==bbidx, bb_rename_pred)::Int
+            # The last of the merged blocks. Blocks that were dropped have the same number in `bb_rename_pred`
+            old_bb2 = follow_map(merged_succ, result_bbs[bbidx])
             # One of the two ways falls through, so no `GotoNode` is needed
             @assert new_bb.succs[1] == bbidx + 1
             delete_noop_branch!(ir, SSAValue(last(bbs[old_bb2].stmts)))

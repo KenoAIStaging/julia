@@ -1053,6 +1053,20 @@ for code in (Any[
             GotoNode(2),
             # Block 5
             ReturnNode(2),
+        ], Any[
+            # Block 1
+            GotoNode(3),
+            # Block 2 (dropped, and stands before its predecessor)
+            GotoNode(4),
+            # Block 3
+            GotoIfNot(Argument(2), 2),
+            # Block 4 (both ways of the branch lead here once block 2 is dropped)
+            Expr(:call, GlobalRef(Core, :donotdelete), 1),
+            GotoIfNot(Argument(3), 7),
+            # Block 5
+            ReturnNode(1),
+            # Block 6
+            ReturnNode(2),
         ]), T in (Bool, Any, Union{Nothing,Bool}, Nothing)
     ir = make_ircode(copy(code); slottypes=Any[Tuple{}, T, Bool])
     ir = Compiler.cfg_simplify!(ir)
