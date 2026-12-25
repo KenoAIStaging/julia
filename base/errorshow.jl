@@ -430,16 +430,38 @@ end
 striptype(::Type{T}) where {T} = T
 striptype(::Any) = nothing
 
+# Split the signature of `Core.kwcall(kws, f, args...)`, for which `is_kwcall_signature` is true,
+# into the signature of `f(args...)` and the `kwargs` that `show_tuple_as_call` takes for `kws`
+function split_kwcall_signature(@nospecialize(sig::Type))
+    params = (unwrap_unionall(sig)::DataType).parameters
+    callsig = rewrap_unionall(Tuple{params[3:end]...}, sig)
+    kwt = fieldtype(sig, 2)
+    uw_kwt = unwrap_unionall(kwt)
+    names = uw_kwt isa DataType ? uw_kwt.parameters[1] : nothing
+    if !(names isa Tuple)
+        return callsig, Any[(:kws, pairs(NamedTuple))] # any keywords, shown as `kws...`
+    elseif isempty(names)
+        return callsig, nothing
+    end
+    return callsig, Any[(names[i], fieldtype(kwt, i)) for i in eachindex(names)]
+end
+
 function showerror_ambiguous(io::IO, meths, f, args::Type)
     @nospecialize f args
     print(io, "MethodError: ")
-    show_signature_function(io, isa(f, Type) ? Type{f} : typeof(f))
-    show_tuple_as_call(io, :var"", args, hasfirst=false)
+    callsig = signature_type(f, args)
+    if is_kwcall_signature(callsig)
+        callsig, kwargs = split_kwcall_signature(callsig)
+        show_tuple_as_call(io, :function, callsig; kwargs)
+    else
+        show_signature_function(io, isa(f, Type) ? Type{f} : typeof(f))
+        show_tuple_as_call(io, :var"", args, hasfirst=false)
+    end
     println(io, " is ambiguous.\n\nCandidates:")
     sigfix = Any
     for m in meths
         print(io, "  ")
-        show_method(io, m; digit_align_width=0)
+        show_method(io, m; digit_align_width=0, unwrap_kwcall=true)
         println(io)
         sigfix = typeintersect(m.sig, sigfix)
     end
@@ -447,7 +469,12 @@ function showerror_ambiguous(io::IO, meths, f, args::Type)
         let sigfix=Core.Box(sigfix)
             if all(m->morespecific(sigfix.contents, m.sig), meths)
                 print(io, "\nPossible fix, define\n  ")
-                show_tuple_as_call(io, :function,  sigfix.contents)
+                fix, kwargs = sigfix.contents, nothing
+                if is_kwcall_signature(fix) && NamedTuple <: fieldtype(fix, 2)
+                    # a method of the function resolves this, if it accepts any keywords
+                    fix, kwargs = split_kwcall_signature(fix)
+                end
+                show_tuple_as_call(io, :function, fix; kwargs)
             else
                 print(io, "To resolve the ambiguity, try making one of the methods more specific, or ")
                 print(io, "adding a new method more specific than any of the existing applicable methods.")
