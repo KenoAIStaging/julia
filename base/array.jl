@@ -3033,15 +3033,17 @@ function indcopy(sz::Dims, I::Vector)
     dst, src
 end
 
-function indcopy(sz::Dims, I::Tuple{Vararg{RangeIndex}})
+function indcopy(sz::Dims, I::Tuple{Vararg{Union{AbstractRange, AbstractVector{Int}}}})
     n = length(I)
     _s = sz[n]
     for i = n+1:length(sz)
         _s *= sz[i]
     end
     s = _s
-    dst::typeof(I) = ntuple(i-> _findin(I[i], i < n ? (1:sz[i]) : (1:s)), n)::typeof(I)
-    src::typeof(I) = ntuple(i-> I[i][_findin(I[i], i < n ? (1:sz[i]) : (1:s))], n)::typeof(I)
+    inds = ntuple(i-> 1:(i < n ? sz[i] : s), Val(n))
+    # `dst` and `src` can have other types than `I`, e.g. a part of a `OneTo` is a `UnitRange`
+    dst = map(_findin, I, inds)
+    src = map(getindex, I, dst)
     dst, src
 end
 
