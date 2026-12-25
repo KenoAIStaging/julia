@@ -330,6 +330,9 @@ Base.@assume_effects :foldable @noinline odd(y::Int) = y > 2 ? throw(DomainError
 Base.@assume_effects :foldable @noinline check(c::Bool, y::Int) = ((c ? odd(y) : 0); (c, y))
 Base.@assume_effects :foldable @inline inside(c::Bool, y::Int) = (check(c, y); y)
 inside1(y::Int) = inside(true, y)
+# only one arm runs
+Base.@assume_effects :foldable @inline onearm(c::Bool, y::Int) = c ? (y + 1, y) : (gcd(y, 3), y)
+onearm1(y::Int) = onearm(true, y)
 # an `if` whose condition is no `Bool`
 Base.@assume_effects :foldable @inline nobool(c::Bool, k, y::Int) = ((c ? k : true) ? nothing : nothing; y)
 nobool1(y::Int) = nobool(true, 1, y)
@@ -375,6 +378,12 @@ svec1(y::Int, @nospecialize(z)) = svec(true, y, z)
 # That the result says something about `x` is only found by inference with constants. The evaluation leaves that to it.
 Base.@constprop :aggressive Base.@assume_effects :foldable isvalue(c::Bool, @nospecialize(x)) = c ? x isa Int : c
 isvalue1(@nospecialize(x)) = isvalue(true, x) ? x : 0
+end
+
+@testset "what does not run is not inlined" begin
+    ir = optimized(Promised.onearm1, (Int,), Compiler.STAGE_INLINING)
+    @test !any(i -> kind(ir.body, i) in (K_IF, K_INVOKE), 1:nrows(ir.body))
+    @test Promised.onearm1(4) == (5, 4)
 end
 
 "Is there an edge to the method `f(::T)` below `e`?"

@@ -260,6 +260,9 @@ end
     # `today`: as the analysis of `IRCode` writes it
     callee(text; today=false) = (e = escapes(text)[2]; known = EA.ArgEscapeCache(today ? e.state : e); _ -> known)
     objects = Any[Base.method_instance(two, (Single, Single))]
+    # Nothing is known of it: what it gets may be anywhere afterwards, and so may what it returns.
+    ir, e = escapes(call("Single", "call setfield!(%r, :a, %v)\n return 1"; flag=NOTHROW); objects)
+    @test isall(e, 2) && isall(e, 3) && isall(e, 4) && !inside(ir, e, 5)
     # It is known that it has no effect. It may throw what it gets, or return it.
     harmless(_) = true
     ir, e = escapes(call("Nothing"); objects, cache=harmless)
