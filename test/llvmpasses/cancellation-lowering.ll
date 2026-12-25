@@ -16,6 +16,7 @@ declare ptr @ijl_box_int64(i64)
 declare ptr @ijl_apply_generic(ptr, ptr, i32)
 declare i32 @tail_target(ptr)
 declare ptr @julia.pointer_from_objref(ptr addrspace(11))
+declare ptr addrspace(10) @julia.typeof(ptr addrspace(10))
 
 ; Test basic cancellation point lowering with reset_ctx cleared before return
 define i32 @test_cancellation_point() {
@@ -184,6 +185,25 @@ entry:
 }
 declare <2 x double> @llvm.maximum.v2f64(<2 x double>, <2 x double>)
 declare double @llvm.fma.f64(double, double, double)
+
+; Reading the type tag of an object does not drop the reset context.
+define ptr addrspace(10) @test_typeof(ptr addrspace(10) %obj) {
+entry:
+; CHECK-LABEL: @test_typeof
+; CHECK: call i32 @{{.*}}setjmp
+; CHECK-NEXT: store atomic volatile ptr %cancel_ucontext, ptr %reset_ctx_ptr release
+; CHECK: cancel_pt_cont:
+; CHECK-NOT: store
+; CHECK: %tag = call ptr addrspace(10) @julia.typeof(ptr addrspace(10) %obj)
+; CHECK-NEXT: call void @some_safe_call(), !julia.reset_safe
+; CHECK-NEXT: store atomic volatile ptr null, ptr %reset_ctx_ptr monotonic
+; CHECK-NEXT: ret ptr addrspace(10) %tag
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %result = call i32 @julia.cancellation_point()
+  %tag = call ptr addrspace(10) @julia.typeof(ptr addrspace(10) %obj)
+  call void @some_safe_call(), !julia.reset_safe !0
+  ret ptr addrspace(10) %tag
+}
 
 ; In a function with cancellation points of its own, an allocation site
 ; between the region's publication and the next drop is annotated (not

@@ -588,6 +588,9 @@ bool CancellationLowering::runOnFunction(Function &F) {
                     if (Callee && (Callee == pointer_from_objref_func ||
                                    Callee == pointer_to_objref_func || Callee == gc_loaded_func))
                         continue;
+                    // Reads the type tag of an object, for example for `isa`
+                    if (Callee && Callee == typeof_func)
+                        continue;
                     // Allocations and write barriers are safe to span:
                     // FinalLowerGC (stock and MMTk) lowers annotated sites
                     // to the *_reset_safe runtime entry points, which
