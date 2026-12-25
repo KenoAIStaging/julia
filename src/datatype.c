@@ -1733,6 +1733,14 @@ static void check_new_struct_type(jl_datatype_t *type)
     assert(!jl_is_layout_opaque(type->layout));
 }
 
+// `new` and `splatnew` expressions do not construct tuples (use `Core.tuple`). This is not part of
+// `check_new_struct_type`, since the functions below may be used to construct tuples from C.
+JL_DLLEXPORT void jl_check_new_expr_type(jl_value_t *type)
+{
+    if (jl_is_tuple_type(type))
+        jl_error("new: cannot construct a tuple");
+}
+
 JL_DLLEXPORT jl_value_t *jl_new_struct(jl_datatype_t *type, ...) JL_ROOTED_VARARGS
 {
     jl_task_t *ct = jl_current_task;

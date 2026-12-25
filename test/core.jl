@@ -4436,6 +4436,42 @@ end
 
 end
 
+# `:new` and `:splatnew` do not construct tuples
+for (T, args) in Any[(Tuple{}, ()), (Tuple{Int}, (1,)), (Tuple{Int,String}, (1, "a")), (Tuple{Nothing}, (nothing,)),
+                     (Tuple{Int}, (1.0,)), (Tuple{Ref{Int}}, (Ref(1),)), (Tuple, ()), (NTuple{2,Int}, (1, 2))]
+    err = ErrorException("new: cannot construct a tuple")
+    exargs = Any[QuoteNode(a) for a in args]
+    for ex in (Expr(:new, T, exargs...), Expr(:splatnew, T, args))
+        @test_throws err Core.eval(@__MODULE__, ex)
+        f = @eval () -> $ex
+        @test_throws err Base.invokelatest(f)
+        @test Base.infer_return_type(f, ()) === Union{}
+        @test !Core.Compiler.is_nothrow(Base.infer_effects(f, ()))
+        # also if the result is not used
+        f = @eval () -> ($ex; nothing)
+        @test_throws err Base.invokelatest(f)
+        # or the type is not known
+        f = @eval T -> $(Expr(ex.head, :T, ex.args[2:end]...))
+        @test_throws err Base.invokelatest(f, T)
+        @test_throws err Base.invokelatest(f, Base.inferencebarrier(T))
+        f = @eval (@nospecialize(T),) -> $(Expr(ex.head, :T, ex.args[2:end]...))
+        @test_throws err Base.invokelatest(f, T)
+    end
+end
+let f = @eval T -> $(Expr(:new, :(Tuple{T}), 1))
+    @test Base.infer_return_type(f, (Type,)) === Union{}
+    @test_throws ErrorException("new: cannot construct a tuple") Base.invokelatest(f, Int)
+end
+# a type that is `==` to a tuple type (#61323)
+let T = Union{Tuple{Int},Tuple{String}}, f = @eval T -> $(Expr(:new, :T, 1))
+    @test T == Tuple{Union{Int,String}}
+    @test Base.infer_exception_type(f, (Type{Tuple{Union{Int,String}}},)) >: Union{ErrorException,TypeError}
+    @test_throws TypeError Base.invokelatest(f, T)
+end
+# the C API may still be used for that
+@test ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), Tuple{Int,String}, Any[1, "a"], 2) === (1, "a")
+@test ccall(:jl_new_structt, Any, (Any, Any), Tuple{Int,String}, (1, "a")) === (1, "a")
+
 # types whose instances hold data that their Julia-visible fields do not describe
 # (C-only fields after them, an opaque layout, trailing variable-sized data) can only be
 # allocated by the runtime, since `new` would not set up that data

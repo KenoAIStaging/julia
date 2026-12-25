@@ -447,7 +447,7 @@ These symbols appear in the `head` field of [`Expr`](@ref)s in lowered form.
     of its leading fields. The [`new`](@ref) pseudo-function is lowered to this, and the type is
     always inserted by the compiler. This is very much an internal-only feature, and it does not
     `convert` the values (lowering inserts those calls). It throws if the type is not a concrete
-    `DataType` or is one that only the runtime may allocate, if it is given fewer values than the
+    `DataType`, is a tuple type (use `Core.tuple`) or is one that only the runtime may allocate, if it is given fewer values than the
     fields that every instance has initialized (all of them, unless the `new` calls of the inner
     constructors leave some uninitialized) or more values than fields, or if a value is not an
     instance of its field type. The fields without a value are left uninitialized.

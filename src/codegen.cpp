@@ -822,6 +822,14 @@ static const auto jlnew_func = new JuliaFunction<>{
     get_func_sig,
     get_func_attrs,
 };
+static const auto jlchecknewexprtype_func = new JuliaFunction<>{
+    XSTR(jl_check_new_expr_type),
+    [](LLVMContext &C) {
+        auto T_prjlvalue = JuliaType::get_prjlvalue_ty(C);
+        return FunctionType::get(getVoidTy(C), {T_prjlvalue}, false);
+    },
+    nullptr,
+};
 static const auto jlsplatnew_func = new JuliaFunction<>{
     XSTR(jl_new_structt),
     [](LLVMContext &C) {
@@ -7576,6 +7584,20 @@ static std::pair<Function*, Function*> get_oc_function(jl_codectx_t &ctx, jl_met
     return std::make_pair(F, specF);
 }
 
+// `new` and `splatnew` expressions throw for tuple types. Leave that check to the runtime, but skip it
+// if the value `ty` of the type argument is known not to be one.
+static void emit_check_new_expr_type(jl_codectx_t &ctx, const jl_cgval_t &ty) JL_CANSAFEPOINT
+{
+    jl_value_t *typ = jl_unwrap_unionall(ty.typ);
+    if (jl_is_some_Type(typ)) {
+        // no other kind of `DataType` is `==` to a tuple type
+        jl_value_t *tp0 = jl_unwrap_unionall(jl_some_Type_T(typ));
+        if (jl_is_datatype(tp0) && !jl_is_tuple_type(tp0))
+            return;
+    }
+    ctx.builder.CreateCall(prepare_call(jlchecknewexprtype_func), {boxed(ctx, ty)});
+}
+
 // `expr` is not actually clobbered in JL_TRY
 JL_GCC_IGNORE_START("-Wclobbered")
 static jl_cgval_t emit_expr(jl_codectx_t &ctx, jl_value_t *expr, ssize_t ssaidx_0based)
@@ -7760,6 +7782,7 @@ static jl_cgval_t emit_expr(jl_codectx_t &ctx, jl_value_t *expr, ssize_t ssaidx_
         for (size_t i = 0; i < nargs; ++i) {
             argv[i] = emit_expr(ctx, args[i]);
         }
+        emit_check_new_expr_type(ctx, argv[0]);
         jl_value_t *ty = argv[0].typ;
         // inline only for an egality-pinned type value (the instance must have
         // exactly the runtime type object, not an `==`-equal rep, #61323) and a
@@ -7783,6 +7806,7 @@ static jl_cgval_t emit_expr(jl_codectx_t &ctx, jl_value_t *expr, ssize_t ssaidx_
         assert(nargs == 2);
         argv[0] = emit_expr(ctx, args[0]);
         argv[1] = emit_expr(ctx, args[1]);
+        emit_check_new_expr_type(ctx, argv[0]);
         Value *typ = boxed(ctx, argv[0]);
         Value *tup = boxed(ctx, argv[1]);
         Value *val = ctx.builder.CreateCall(prepare_call(jlsplatnew_func), { typ, tup });
@@ -11539,6 +11563,7 @@ static void init_jit_functions(void)
     add_named_global(jlvboundserror_func, &jl_bounds_error_tuple_int);
     add_named_global(jluboundserror_func, &jl_bounds_error_unboxed_int);
     add_named_global(jlnew_func, &jl_new_structv);
+    add_named_global(jlchecknewexprtype_func, &jl_check_new_expr_type);
     add_named_global(jlsplatnew_func, &jl_new_structt);
     add_named_global(setjmp_func, &jl_setjmp_f);
     add_named_global(memcmp_func, &memcmp);

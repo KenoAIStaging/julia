@@ -404,6 +404,7 @@ function new_expr_effect_flags(𝕃ₒ::AbstractLattice, args::Vector{Any}, src:
         isconcretedispatch(typ) || return (false, false, false)
     end
     typ = typ::DataType
+    typ.name === Tuple.name && return (false, false, false) # `new` throws
     datatype_hashiddenfields(typ) && return (false, false, false) # `new` throws
     fcount = datatype_fieldcount(typ)
     fcount === nothing && return (false, false, false)

@@ -1099,6 +1099,8 @@ JL_DLLEXPORT int jl_precompile_suppressed(void) JL_NOTSAFEPOINT;
 JL_DLLEXPORT int jl_datatype_isinlinealloc(jl_datatype_t *ty, int pointerfree) JL_CANSAFEPOINT;
 int jl_type_equality_is_identity(jl_value_t *t1, jl_value_t *t2) JL_NOTSAFEPOINT;
 
+JL_DLLEXPORT void jl_check_new_expr_type(jl_value_t *type) JL_CANSAFEPOINT;
+
 // can the generic struct constructors (`new`) allocate an instance of `type`? Not if
 // it is not concrete, or if its instances hold data that its layout does not describe
 // (`hiddenfields`); they throw for those

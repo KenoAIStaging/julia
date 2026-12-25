@@ -3509,6 +3509,8 @@ function abstract_eval_new(interp::AbstractInterpreter, e::Expr, sstate::Stateme
     # only the runtime may allocate such a type (see `check_new_struct_type`)
     isa(ut, DataType) && datatype_hashiddenfields(ut) && return RTEffects(Bottom, ErrorException, EFFECTS_THROWS)
     exct = Union{ErrorException,TypeError}
+    # `:new` does not construct tuples (see `jl_check_new_expr_type`)
+    isa(ut, DataType) && ut.name === Tuple.name && return RTEffects(Bottom, exct, EFFECTS_THROWS)
     if isa(ut, DataType) && !isabstracttype(ut)
         ismutable = ismutabletype(ut)
         fcount = datatype_fieldcount(ut)
@@ -3618,6 +3620,8 @@ function abstract_eval_splatnew(interp::AbstractInterpreter, e::Expr, sstate::St
     ut = unwrap_unionall(rt)
     # only the runtime may allocate such a type (see `check_new_struct_type`)
     isa(ut, DataType) && datatype_hashiddenfields(ut) && return RTEffects(Bottom, ErrorException, EFFECTS_THROWS)
+    # `:splatnew` does not construct tuples (see `jl_check_new_expr_type`)
+    isa(ut, DataType) && ut.name === Tuple.name && return RTEffects(Bottom, Union{ErrorException,TypeError}, EFFECTS_THROWS)
     # `:splatnew` throws on a `UnionAll` or `Union` rep that is only `==` to `rt` (#61323)
     isexact = isexact && widenconst(argtype) <: DataType
     nothrow = false
