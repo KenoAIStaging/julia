@@ -31,6 +31,7 @@ unified/front
 unified/globals
 unified/import
 unified/mutable
+unified/optimize_ircode
 unified/passes
 unified/plan
 unified/roundtrip

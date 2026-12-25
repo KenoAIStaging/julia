@@ -8,7 +8,9 @@ The Julia compiler is not part of the public interface of Julia's `Core`, and ma
 
 `OptimizationParams` has the new option `unified::Bool`, a keyword and the last positional argument. If it is `true`, the optimizer works on [`UnifiedIR`](unifiedir.md) in place of `IRCode`. It is `false` by default, and then nothing changes.
 
-With the option on, `run_passes_ipo_safe` still returns an `IRCode`. But the passes on `IRCode` (`slot2reg`, `ssa_inlining_pass!`, `sroa_pass!`, `adce_pass!`) need not run, and `optimize_until` counts the passes on `UnifiedIR`, of which there are fewer: `Compiler.pass_names(interp)` has their names. The name of a pass on `IRCode` still works and stops after the pass that has done the same. There is no code before `slot2reg` any more to stop at. `Base.code_ircode(f, types; unified=true)` gives the `UnifiedIR` itself. An `AbstractInterpreter` that has methods of its own for them should set `unified=false`, also in case the default changes:
+With the option on, `run_passes_ipo_safe` still returns an `IRCode`. But the passes on `IRCode` (`slot2reg`, `ssa_inlining_pass!`, `sroa_pass!`, `adce_pass!`) need not run, and `optimize_until` counts the passes on `UnifiedIR`, of which there are fewer: `Compiler.pass_names(interp)` has their names. The name of a pass on `IRCode` still works and stops after the pass that has done the same. There is no code before `slot2reg` any more to stop at. `Base.code_ircode(f, types; unified=true)` gives the `UnifiedIR` itself.
+
+A package that called `ssa_inlining_pass!`, `sroa_pass!` and `adce_pass!` in turn on an `IRCode` of its own can call `Compiler.optimize_ircode(ir, inlining_state)`, which runs the passes that the interpreter uses, whichever these are. The passes on `IRCode` are still there for others. An `AbstractInterpreter` that has methods of its own for them should set `unified=false`, also in case the default changes:
 ```julia
 OptimizationParams(interp::MyInterpreter) = OptimizationParams(; unified=false)
 ```
