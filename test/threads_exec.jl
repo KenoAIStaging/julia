@@ -2103,3 +2103,48 @@ end
         end
     end
 end
+
+# Defining a method invalidates the callers of its callers, while other threads finish the
+# inference of more of them. The code of `caller` has many edges after the one to `middle`, so
+# that recording its backedges takes a while.
+threadpoolsize(:default) > 1 && @testset "defining methods while other threads infer their callers" begin
+    m = Module()
+    @eval m begin
+        base(x) = x
+        @noinline middle(x) = base(x)
+        callee(::Val) = nothing
+        const more_edges = [Base.method_instance(callee, (Val{i},)) for i in 1:1000]
+        function generator(world::UInt, source::Method, _...)
+            stub = Core.GeneratedFunctionStub(identity, Core.svec(:caller, :x, :i), Core.svec())
+            src = stub(world, source, :(return middle(x)))
+            src.edges = Any[Base.method_instance(middle, (Int,); world); more_edges]
+            return src
+        end
+        caller(x, i::Val) = $(Expr(:block, Expr(:meta, :generated, :generator), Expr(:meta, :generated_only)))
+    end
+    caller = invokelatest(getglobal, m, :caller)
+    ncalls = Atomic{Int}(0)
+    done = Atomic{Bool}(false)
+    @sync begin
+        for t in 2:threadpoolsize(:default)
+            Threads.@spawn begin
+                i = t
+                while !done[]
+                    invokelatest(caller, 0, Val(mod1(i += 7, 100)))
+                    atomic_add!(ncalls, 1)
+                    yield()
+                end
+            end
+        end
+        for n in 1:200
+            @eval m base(x::Int) = x + $n
+            # let the other threads infer `caller` for some of the `i` again
+            seen = ncalls[]
+            while ncalls[] < seen + 10
+                yield()
+            end
+        end
+        done[] = true
+    end
+    @test all(i -> invokelatest(caller, 0, Val(i)) == 200, 1:100)
+end
