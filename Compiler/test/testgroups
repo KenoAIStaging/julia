@@ -36,6 +36,7 @@ unified/mutable
 unified/optimize_ircode
 unified/passes
 unified/plan
+unified/reflection
 unified/roundtrip
 unified/run
 unified/semiconcrete
