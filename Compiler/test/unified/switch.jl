@@ -298,3 +298,20 @@ global counter::Int = 0
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 3
     @test allunique([stopped..., string(new)]) # or it would not show where it stopped
 end
+
+# The value is only known when the read of the field is gone. Then the branch must not get it as if it were code.
+mutable struct Holder
+    x::Any
+end
+const TRUE = true
+@testset "a condition that turns out to be $(repr(x))" for x in Any[:TRUE, GlobalRef(@__MODULE__, :TRUE), Core.SSAValue(1), Core.Argument(1), :(1 == 1), QuoteNode(true), 1]
+    f = @eval () -> Holder($(QuoteNode(x))).x ? 1 : 2
+    g = @eval () -> (Holder($(QuoteNode(x))).x ? nothing : nothing; 1) # both ways do the same
+    for h in (f, g)
+        ir = optimized(native(true), h, ())
+        Compiler.verify_ir(ir)
+        @test !any(stmt -> Base.isexpr(stmt, :new), ir.stmts.stmt)
+        ir.argtypes[1] = Tuple{}
+        @test outcome(Core.OpaqueClosure(ir)) == (TypeError, [])
+    end
+end
