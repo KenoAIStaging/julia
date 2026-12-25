@@ -355,6 +355,9 @@ module Finish
     @noinline writesin!(h::Holder) = (h.c.n = 7; nothing)
     writesputin(x::Int) = (h = Holder(Counted(1)); putin!(h, kept(x)); writesin!(h))
     writesnew(x::Int) = (h = Holder(Counted(x)); writesin!(h))
+    callskept(x::Int) = (writeskept(x); nothing)
+    callsputin(x::Int) = (writesputin(x); nothing)
+    callsgivenkept(x::Int) = (writesgivenkept(x); nothing)
     const OTHER = Counted(1)
     const KEPT = Counted(1)
     # In the first round this is an object that others see, in the next ones it is not. It is a parameter of the loop, not an argument.
@@ -413,16 +416,20 @@ const FUNCTIONS = Any[(Finish.localobject, (Int,)), (Finish.calleewrites, (Int,)
         @test effects(f, (Counted, Int)).effect_free === ALWAYS_FALSE
     end
     @test is_effect_free(effects(Finish.writesnew, (Int,)))
-    if Compiler.unified_enabled() # else what is stored about the callee comes from `IRCode` and says less, see above
-        @test is_effect_free(effects(Finish.writesmade, (Int,)))
-        @test is_effect_free(effects(Finish.writeseither, (Int,)))
+    for f in (Finish.writesmade, Finish.writeseither)
+        # The passes on `IRCode` store less about the callee: not that its result is a new object.
+        @test is_effect_free(effects(f, (Int,))) broken=!Compiler.unified_enabled()
     end
     @test !is_effect_free(effects(Finish.writesgiven, (Counted, Int)))
     @test !is_effect_free(effects(Finish.writesscoped, (Int,)))
-    for f in (Finish.writeskept, Finish.writesputin, Finish.writesgivenkept)
+    for (f, caller) in ((Finish.writeskept, Finish.callskept), (Finish.writesputin, Finish.callsputin),
+                        (Finish.writesgivenkept, Finish.callsgivenkept))
         @test effects(f, (Int,)).effect_free === ALWAYS_FALSE
-        # The analysis on `IRCode` finds no effect in `writeskept` and `writesputin`, and then such a call is lost.
-        Compiler.unified_enabled() && @test (Finish.KEPT.n = 1; f(7); Finish.KEPT.n == 7)
+        # The caller as this compiler makes it. The analysis on `IRCode` finds no effect in a function that writes to an
+        # object which a callee returns from a global, so the passes on `IRCode` lose the call: a wrong result.
+        ir = only(Base.code_ircode(caller, (Int,); interp=NativeInterpreter()))[1]
+        ir.argtypes[1] = Tuple{}
+        @test (Finish.KEPT.n = 1; Core.OpaqueClosure(ir)(7); Finish.KEPT.n == 7) broken=!Compiler.unified_enabled()
     end
     @test (Finish.firstkept(1); Finish.KEPT.n == 0)
     @test effects(Finish.picked, (NTuple{3,Int}, Int)).noub === NOUB_IF_NOINBOUNDS
