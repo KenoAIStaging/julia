@@ -68,6 +68,16 @@ end
     end
 end
 
+# The value of a call that recurs matters if a variable gets it, also if nobody reads that: otherwise it would be `Any`, and what follows be reached.
+@testset "a variable that nobody reads, unified=$unified" for unified in ENGINES
+    m = load(Any[:(struct W{T}; x::T; end), :(f1(x) = (y = f1(W(x)); x)), :(f2(x, c) = (c && return 1; y = f1(W(x)); "a"))])
+    s = Session(; unified)
+    Base.invokelatest() do
+        @test infer(s, m.f1, (Int,)).result.result === Union{}
+        @test Compiler.widenconst(infer(s, m.f2, (Int, Bool)).result.result) === Int
+    end
+end
+
 @testset "the caught exception is not consistent, unified=$unified" for unified in ENGINES
     m = load(only(c for c in CASES if c.name === :exception_not_consistent).defs)
     s = Session(; unified)

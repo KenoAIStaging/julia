@@ -130,7 +130,7 @@ function comparerows!(c::Comparison, a::Typing, b::Typing)
         pairs = [(pc, a.types[pc], b.types[pc], false) for pc in eachindex(a.types) if src.code[pc] isa Expr && src.code[pc].head in (:call, :new, :foreigncall, :(=))]
     else
         p = Program(ir, src, nothing)
-        unused(i) = b.regions !== nothing && isempty(b.regions.source.uses[i])
+        unused(i) = b.regions !== nothing && isempty(b.regions.source.uses[i]) && !b.regions.source.assigned[i]
         pick(t, i) = t.regions === nothing ? t.types[p.main[i]] : t.types[i]
         pairs = [(p.main[i], pick(a, i), pick(b, i), unused(i)) for i in eachindex(p.main) if p.main[i] != 0]
     end
@@ -142,7 +142,7 @@ function comparerows!(c::Comparison, a::Typing, b::Typing)
             how = compared(c.lattice, x, y)
         end
         better |= how === :better
-        # The type of a call whose result nobody uses is not asked for. A variable that nobody reads is a use for today's engine.
+        # The type of a call whose result nobody uses is not asked for. A variable that nobody reads is a use.
         how === :worse && unused && y === Any && (how = :unused)
         how === :same ? find!(c, :rows, how, a.mi, nothing, nothing) : find!(c, :rows, how, a.mi, x, y, "statement $pc: $(short(src.code[pc]))")
     end

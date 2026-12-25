@@ -127,6 +127,7 @@ struct Source
     src::CodeInfo          # one statement, flag and location per row, one slot per argument; see `rowstatement`
     cfg::CFG               # the segments, see `segments`
     uses::SSAUses          # the rows that name a row as an operand
+    assigned::Vector{Bool} # is the row a call whose value a variable gets?
     needed::Vector{Int32}  # up to which row the value of a row is needed, see `lastneeds`
     longer::Vector{Int32}  # for each entry of `uses.data`, see `longerneeds`
     trys::Vector{Int}      # the `try`s with their number in `HandlerInfo.handlers`
@@ -202,12 +203,8 @@ end
 """
     isassignedrow(regions::Union{Nothing,RegionState}, row::Int)::Bool
 
-Does the frame show variables, and does one get the value of this row? Then its type matters, even if nobody reads the variable.
+Is row `row` a call whose value a variable gets? Then its type matters, even if no row uses it because nobody reads the variable:
+`call_result_unused` is to say the same as for the lowered code, since a call that recurs and is unused gets the type `Any` at once, and
+then what follows it is inferred, even if it is never reached.
 """
-function isassignedrow(regions::Union{Nothing,RegionState}, row::Int)
-    regions === nothing && return false
-    variables = regions.variables
-    variables === nothing && return false
-    s = Int(UnifiedIR.location(regions.source.ir.body, row)[1])
-    return isexpr(variables.src.code[s], :(=)) && variables.trace.value[s] === UnifiedIR.rowval(row)
-end
+isassignedrow(regions::Union{Nothing,RegionState}, row::Int) = regions !== nothing && regions.source.assigned[row]

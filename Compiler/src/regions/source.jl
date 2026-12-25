@@ -29,7 +29,7 @@ function Source(src::CodeInfo, variables::Bool=false)
     stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg, trys, handler_at)
     uses = rowuses(b)
     needed = lastneeds(b, uses, nargs)
-    return Source(ir, rowcode(ir, src, nargs), cfg, uses, needed, longerneeds(uses, needed), trys, handler_at, stashes,
+    return Source(ir, rowcode(ir, src, nargs), cfg, uses, assignedcalls(b, src), needed, longerneeds(uses, needed), trys, handler_at, stashes,
         trace === nothing ? nothing : Variables(src, trace))
 end
 
@@ -206,7 +206,7 @@ end
     rowuses(b::UnifiedIR.Body)::SSAUses
 
 For each row the rows that name it as an operand, in order, the values of an `exit`, `continue`, `stash`, `try` or `loop`
-included. A `call` whose row has none is unused (`call_result_unused`).
+included.
 """
 function rowuses(b::Body)
     n = nrows(b)
@@ -227,6 +227,17 @@ function rowuses(b::Body)
         data[offsets[d]] = i
     end
     return SSAUses(offsets, data)
+end
+
+"For each row, whether it is a call whose value a variable gets: see `isassignedrow`."
+function assignedcalls(b::Body, src::CodeInfo)
+    assigned = zeros(Bool, nrows(b))
+    for i in 1:nrows(b)
+        kind(b, i) === UnifiedIR.K_CALL || continue
+        s = Int(location(b, i)[1])
+        assigned[i] = s != 0 && isexpr(src.code[s], :(=))
+    end
+    return assigned
 end
 
 """
