@@ -1307,6 +1307,10 @@ end
 
     @test Tuple{Tuple{Union{Int, String}}} <: (Tuple{X} where {T, X <: Tuple{Union{Nothing, T}}})
     @test Tuple{Ref{Union{Int, String}}} <: (Tuple{Ref{X}} where {R, T <: Union{Nothing, R}, X <: T})
+    # matching `T` once for each member of a union doesn't make it diagonal in an intersection either
+    @testintersect(Tuple{Vector{Union{Tuple{Integer}, Tuple{String}}}, Any},
+                   Tuple{Vector{<:Tuple{T}}, Int} where T,
+                   Tuple{Vector{Union{Tuple{Integer}, Tuple{String}}}, Int})
 end
 
 

@@ -3372,6 +3372,7 @@ static int is_existential_typevar(jl_value_t *x, jl_stenv_t *e)
     return vb && vb->existential;
 }
 
+static int forall_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se, jl_param_pos_t param) JL_CANSAFEPOINT;
 static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT;
 
 static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param, int limit_slow)
@@ -3398,26 +3399,8 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         pop_unionstate(&e->Runions, &oldRunions);
         return sub;
     }
-    if (is_existential_typevar(x, e) != is_existential_typevar(y, e)) {
-        int nvars = current_env_length(e);
-        int8_t *cov_entry = (int8_t*)alloca(2 * nvars);
-        int8_t *cov_max = cov_entry + nvars;
-        get_occurs_cov(e, cov_entry);
-        memcpy(cov_max, cov_entry, nvars);
-        e->Lunions.used = 0;
-        while (1) {
-            e->Lunions.more = 0;
-            e->Lunions.depth = 0;
-            set_occurs_cov(e, cov_entry);
-            sub = subtype(x, y, e, param);
-            max_occurs_cov(e, cov_max);
-            if (!sub || !next_union_state(e, 0))
-                break;
-        }
-        if (sub)
-            set_occurs_cov(e, cov_max);
-        return sub;
-    }
+    if (is_existential_typevar(x, e) != is_existential_typevar(y, e))
+        return forall_subtype(x, y, e, NULL, param);
     if (limit_slow == -1)
         limit_slow = kindx || kindy;
     jl_savedenv_t se;
@@ -3618,6 +3601,33 @@ static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savede
     }
 }
 
+// Check `x <: y` for each member of the unions in `x`. Each member is matched against the same
+// occurrences of the variables in `y`, so take the maximum of the counts, not the sum.
+// Without `se`, leave the choices for the unions in `y` to the caller.
+static int forall_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se, jl_param_pos_t param)
+{
+    int nvars = current_env_length(e);
+    int8_t *cov_entry = (int8_t*)alloca(2 * nvars);
+    int8_t *cov_max = cov_entry + nvars;
+    get_occurs_cov(e, cov_entry);
+    get_occurs_cov(e, cov_max);
+    e->Lunions.used = 0;
+    while (1) {
+        e->Lunions.more = 0;
+        e->Lunions.depth = 0;
+        if (!(se ? exists_subtype(x, y, e, se, param) : subtype(x, y, e, param)))
+            return 0;
+        max_occurs_cov(e, cov_max);
+        if (!next_union_state(e, 0))
+            break;
+        set_occurs_cov(e, cov_entry);
+        if (se)
+            re_save_env(e, se, 1);
+    }
+    set_occurs_cov(e, cov_max);
+    return 1;
+}
+
 static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
 {
     // The depth recursion has the following shape, after simplification:
@@ -3627,16 +3637,7 @@ static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl
     assert(e->Lunions.depth == 0);
     jl_savedenv_t se;
     save_env(e, &se, 1);
-
-    e->Lunions.used = 0;
-    int sub;
-    while (1) {
-        sub = exists_subtype(x, y, e, &se, param);
-        if (!sub || !next_union_state(e, 0))
-            break;
-        re_save_env(e, &se, 1);
-    }
-
+    int sub = forall_subtype(x, y, e, &se, param);
     free_env(&se);
     return sub;
 }
