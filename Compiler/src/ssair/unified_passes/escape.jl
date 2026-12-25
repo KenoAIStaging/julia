@@ -79,7 +79,8 @@ end
 """
     analyze_escapes(ir::UnifiedIR.IR, 𝕃ₒ, get_escape_cache) -> RowEscapes
 
-The same for a body of `UnifiedIR`; its arguments are the parameters of region 1. All numbers in the result are rows.
+Where the values of the body `ir` can get to, from the arguments on, which are the parameters of region 1. All numbers in the
+result are rows.
 """
 function analyze_escapes(ir::UnifiedIR.IR, 𝕃ₒ::AbstractLattice, get_escape_cache)
     b = ir.body
@@ -361,7 +362,7 @@ function beginningof(b::UnifiedIR.Body, x::Operand)
     return rowof(x)
 end
 
-# What is thrown in the body of a `try` with a handler escapes: as for `IRCode`.
+# What is thrown in the body of a `try` with a handler escapes: what the handler calls finds it with `current_exceptions`.
 function escape_exception!(a::RowAnalysis, caught::Vector{UnitRange{Int}})
     estate = a.estate
     for i in 1:length(estate.escapes)
@@ -607,7 +608,7 @@ end
 function escape_setfield!(a::RowAnalysis, i::Int, xs::Operands)
     x, y = xs[2], xs[4]
     if !isrow(x)
-        # Everybody sees it. Also for a value without identity, as for `IRCode`.
+        # Everybody sees it. That is recorded even for a value without identity, a `String` say: `EscapeAnalysis` does so too.
         escapes!(a, y, ⊤, true)
     else
         info = escapeinfo(rowof(x), a.estate)

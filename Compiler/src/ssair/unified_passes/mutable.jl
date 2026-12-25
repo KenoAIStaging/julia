@@ -607,7 +607,7 @@ function alluses!(uses::Vector{Int}, p::Plan, escapes::EscapeAnalysis.RowEscapes
     names = EscapeAnalysis.getaliases(o.row, escapes.state)
     if names !== nothing
         for d in names
-            # Can it be nothing else than the object?
+            # Can it be nothing else than the object? In a loop, it may be that of the round before.
             d = definition(p, rowval(d))
             d == o.row || d in o.names || return false
         end
@@ -650,7 +650,6 @@ function lastuse(p::Plan, state::PassState, o::MutableObject, i::Int, uses::Vect
         at = owner(b, regionof(b, at))
     end
     kind(b, at) === K_OUT && (at = outowner(b, at))
-    UnifiedIR.isterminator(kind(b, at)) && return 0
     next = last(outs(b, at)) + 1
     kind(b, next) === K_UNREACHABLE && return 0
     fatal = OptimizationParams((state.inlining::InliningState).interp).assume_fatal_throw

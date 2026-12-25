@@ -320,7 +320,7 @@ function foldbinders!(s::DeadCode, state::PassState, ds::UnitRange{Int}, X::Int)
         mayorder(p, x) && continue # the parameter will stay, and `simplify` would do this again and again
         (x === rowval(d) || !isvisible(p, x, X)) && continue
         # The join may say more than the value does. That may be true only where the join is used (see `Plan`), so it is no
-        # `refine`. Then the join stays, as a phi node does today.
+        # `refine`. Then the join stays.
         ⊑(state.lattice, argextype(x, p), rowtype(p, d)) || continue
         forward!(p, d, x)
     end
@@ -412,7 +412,7 @@ function foldcut!(p::Plan, i::Int)
     if k === K_THROW_UNDEF_IF_NOT
         x = operand(p, i, 1)
         argextype(x, p) === Const(false) && mayfold(p, x) || return nothing
-    elseif rowtype(p, i) !== Union{} || !hasvalue(k) || k === K_REFINE || isremovable(p, i)
+    elseif rowtype(p, i) !== Union{} || !hasvalue(k) || k === K_REFINE
         return nothing
     end
     kind(b, i + 1) === K_UNREACHABLE || action(p, i) !== COPY || cutafter!(p, i)
