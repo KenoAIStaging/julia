@@ -2282,6 +2282,22 @@
     (if (vararg? x)
         (error (string "\"...\" expression cannot be used as " name-str " value"))
         x))
+  ;; The name in `name => value` is only known at run time. Check it here, because
+  ;; `NamedTuple{(name,)}` cannot tell in its error what the name was meant for.
+  (define (check-name x)
+    (if (or (quoted-sym? x) (vararg? x))
+        x
+        (let ((temp (make-ssavalue)))
+          `(block (= ,temp ,x)
+                  (if (call (core isa) ,temp (core Symbol))
+                      (null)
+                      (call (core throw)
+                            (new (core TypeError)
+                                 (inert ,(symbol (string name-str " name")))
+                                 ""
+                                 (core Symbol)
+                                 ,temp)))
+                  ,temp))))
   (define (to-nt n v)
     (if (null? n)
         #f
@@ -2325,7 +2341,7 @@
                        '()
                        '()
                        (merge (merge expr (to-nt current-names current-vals))
-                              (named-tuple-expr (list (caddr el)) (list (not-vararg (cadddr el)))))))
+                              (named-tuple-expr (list (check-name (caddr el))) (list (not-vararg (cadddr el)))))))
                 ((vararg? el)
                  (loop (cdr L)
                        '()
