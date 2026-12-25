@@ -212,6 +212,25 @@ refused() = @atomic Compiler.UNIFIED_REFUSED.n
     end
 end
 
+# Above, the result of `f` in this build is what is expected. If the build itself is wrong, that shows only here.
+@testset "a handler sees what the body wrote" begin
+    writes = FUNCTIONS[findfirst(f -> nameof(f) === :writes, FUNCTIONS)]
+    @test outcome(writes, 1, -5) == (-5, Any[-5])
+    @test outcome(writes, 1, 5) == (6, [])
+    function reads(x)
+        r = Ref("a")
+        try
+            r[] = "b"
+            positive(x)
+            r[] = "c"
+        catch
+            return r[]
+        end
+        return r[]
+    end
+    @test reads(-1) == "b" && reads(1) == "c"
+end
+
 @testset "`optimize_until`" begin
     f = FUNCTIONS[findfirst(f -> nameof(f) === :catches, FUNCTIONS)]
     code(on, until) = string(optimized(native(on), f, (Int, Int), until))
