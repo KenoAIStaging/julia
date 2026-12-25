@@ -312,6 +312,23 @@ end
     @test sprint(Markdown.term, md"[x](@ref something)") == "  x"
     @test sprint(Markdown.term, md"![x](https://julialang.org)") == "  (Image: x)"
 
+    # the URL of a link that is not a terminal hyperlink is printed after its text
+    for url in ("docs/notes.md", "#section", "mailto:me@example.org", "ftp://example.org/x")
+        @test sprint(Markdown.term, Markdown.parse("a [*x* y]($url).")) == "  a x y ($url)."
+        color = sprint(Markdown.term, Markdown.parse("a [x]($url)."); context = :color => true)
+        @test endswith(color, " ($url).")
+        @test !occursin("\e]8;", color)
+    end
+    color = sprint(Markdown.term, md"[x](https://julialang.org)"; context = :color => true)
+    @test occursin("\e]8;;https://julialang.org\e\\", color)
+    @test !occursin("(", color)
+    # not if there is no URL, or if the text is the URL
+    @test sprint(Markdown.term, md"[x]()") == "  x"
+    @test sprint(Markdown.term, md"# [x](@id y)") == "  x\n  ≡"
+    @test sprint(Markdown.term, md"<ftp://example.org/x>") == "  ftp://example.org/x"
+    @test sprint(Markdown.term, md"<mailto:me@example.org>") == "  mailto:me@example.org"
+    @test sprint(Markdown.term, md"<me@example.org>") == "  me@example.org"
+
     # math (LaTeX)
     @test sprint(Markdown.term, md"""
     ```math

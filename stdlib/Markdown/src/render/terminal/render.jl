@@ -248,12 +248,23 @@ function terminline(io::IO, f::Footnote)
 end
 
 function terminline(io::AnnotIO, md::Link)
-    annots = if occursin(r"^(https?|file)://", md.url)
-        (:face => :markdown_link, :link => md.url)
+    if occursin(r"^(https?|file)://", md.url)
+        with_output_annotations(io -> terminline(io, md.text), io,
+                                :face => :markdown_link, :link => md.url)
     else
-        (:face => :markdown_link,)
+        with_output_annotations(io -> terminline(io, md.text), io, :face => :markdown_link)
+        # There is no hyperlink that leads to the target, so print it
+        _has_hidden_target(md) && terminline(io, " ($(md.url))")
     end
-    with_output_annotations(io -> terminline(io, md.text), io, annots...)
+end
+
+# Whether the text of a link does not tell its target. Documenter's `@ref`, `@id` etc. are not
+# targets, and the text of an autolink, such as `<me@example.org>`, is the target.
+function _has_hidden_target(md::Link)
+    (isempty(md.url) || Base.startswith(md.url, '@')) && return false
+    length(md.text) == 1 || return true
+    text = md.text[1]
+    return !(text isa String && (text == md.url || "mailto:" * text == md.url))
 end
 
 function terminline(io::IO, code::Code)
