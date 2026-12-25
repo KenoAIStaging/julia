@@ -2010,9 +2010,25 @@ function show_unquoted(io::IO, ex::QuoteNode, indent::Int, _prec::Int)
         # QuoteNode does not allows for interpolation, so if ex.value is an
         # Expr it should be shown with quote_level equal to zero.
         # Calling show(io, ex.value) like this implicitly enforce that.
-        show(io, ex.value)
+        show_quoted_value(io, ex.value)
         print(io, "))")
     end
+end
+
+# Show the argument of the call in `$(QuoteNode(x))`, `$(Expr(:quote, x))` or `$(Expr(:inert, x))`.
+# `show` prints these IR nodes as the code that they stand for, for example `:(Base.sin)`, which
+# evaluates to something else. A quoted node is a value, so call its constructor.
+show_quoted_value(io::IO, @nospecialize(x)) = show(io, x)
+function show_quoted_value(io::IO, @nospecialize(x::Union{GlobalRef, SlotNumber, SSAValue,
+                                                         GotoNode, GotoIfNot, ReturnNode, UpsilonNode}))
+    show(io, typeof(x))
+    print(io, '(')
+    for i in 1:(x isa GlobalRef ? 2 : nfields(x)) # without the binding of the GlobalRef
+        isdefined(x, i) || break # e.g. `ReturnNode()`
+        i > 1 && print(io, ", ")
+        show_quoted_value(io, getfield(x, i))
+    end
+    print(io, ')')
 end
 
 function show_quoted_sym(io::IO, sym::Symbol)
@@ -2129,7 +2145,7 @@ function show_unquoted_expr_fallback(io::IO, ex::Expr)
     show(io, ex.head)
     for arg in ex.args
         print(io, ", ")
-        show(io, arg)
+        is_quoted(ex) ? show_quoted_value(io, arg) : show(io, arg)
     end
     print(io, "))")
 end
