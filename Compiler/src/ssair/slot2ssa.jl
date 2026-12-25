@@ -1,5 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
-@ircode_file # out of the image if not the default, see `apart`
+@apart_from_here # out of the image if not the default, see `apart`
 
 mutable struct SlotInfo
     defs::Vector{Int}

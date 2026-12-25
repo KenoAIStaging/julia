@@ -158,3 +158,49 @@ function typeinf_unifiedir(interp::AbstractInterpreter, mi::MethodInstance, opti
     ir = run_unified_passes(opt.src, opt, stage, true)
     return ir, ir === nothing ? Any : widenconst(ignorelimited(frame.result.result))
 end
+
+"""
+    keepsregions(interp)::Bool
+
+May what the optimizer makes stay `UnifiedIR` until it is stored? Not for an interpreter of a package: it may have methods of
+`ipo_dataflow_analysis!`, `finishopt!` and `src_inlining_policy` that expect an `IRCode`, and read that of a `SemiConcreteResult`.
+"""
+keepsregions(::AbstractInterpreter) = false
+keepsregions(::NativeInterpreter) = true
+
+"""
+    run_passes_ipo_safe(ci::CodeInfo, sv::OptimizationState, optimize_until=nothing)::IRCode
+
+The inferred code `ci` after all passes of the optimizer, or after the pass `optimize_until`: its name or its number in
+`pass_names(sv.inlining.interp)`.
+"""
+run_passes_ipo_safe(ci::CodeInfo, sv::OptimizationState, optimize_until::Union{Nothing, Int, String} = nothing) =
+    run_passes(ci, sv, optimize_until, false)::IRCode
+
+# With `regions` the result is the `UnifiedIR` if the passes on that have made it.
+function run_passes(ci::CodeInfo, sv::OptimizationState, optimize_until::Union{Nothing, Int, String}, regions::Bool)
+    OptimizationParams(sv.inlining.interp).unified || return apart(run_ircode_passes)(ci, sv, optimize_until)::IRCode
+    stage = stagenumber(optimize_until)
+    ir = run_unified_passes(ci, sv, stage, regions)
+    ir === nothing && return apart(run_ircode_passes)(ci, sv, ircode_stage(stage))::IRCode
+    stage == STAGE_ALL && verify_passes(ir, sv)
+    return ir
+end
+
+"The names of the passes that the optimizer runs for `interp`, in their order."
+pass_names(interp::AbstractInterpreter) = OptimizationParams(interp).unified ? UNIFIED_PASS_NAMES : ALL_PASS_NAMES
+
+function verify_passes(ir::Union{IRCode,UnifiedIR.IR}, sv::OptimizationState)
+    is_asserts() || return nothing
+    @zone "CC: VERIFY_3" begin
+        isa(ir, UnifiedIR.IR) && (ir = export_ircode(ir))
+        verify_ir(ir, true, false, optimizer_lattice(sv.inlining.interp), sv.linfo)
+        verify_linetable(ir.debuginfo, length(ir.stmts))
+    end
+    return nothing
+end
+
+"May a `code_coverage_effect` stand before this statement? Not among phi nodes, and not between a call that throws and the `unreachable` behind it."
+maycover(@nospecialize(stmt)) =
+    !(isa(stmt, PhiNode) || isa(stmt, PhiCNode) || isunreachable(stmt))
+isunreachable(@nospecialize(stmt)) = isa(stmt, ReturnNode) && !isdefined(stmt, :val)

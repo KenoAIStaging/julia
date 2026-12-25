@@ -417,21 +417,32 @@ unified_enabled() = ccall(:jl_unified_ir_default, Int8, ()) >= 1
 unified_inference_enabled() = ccall(:jl_unified_ir_default, Int8, ()) >= 2
 
 # Where the passes on `UnifiedIR` are the default of the build, the compiler's image is made without the passes on `IRCode`:
-# `@ircode_file` names a file of these, and `infer_all_method_defs!` leaves its methods out. They are inferred when somebody
-# needs them. The passes on `UnifiedIR` call some small functions in these files too, as `concrete_eval_code`; inference
-# sees that and puts these into the image. All other calls into these files have to go through `apart`: one that does not
-# brings all it can reach back into the image. `Compiler/test/unified/image.jl` has the list of what may be there.
+# `@apart_from_here` and `@apart_until_here` (or the end of the file) mark the code that belongs to these, and
+# `infer_all_method_defs!` leaves its methods out. They are inferred when somebody needs them. The rest of the compiler calls
+# some functions there too, as `concrete_eval_code` or most of what decides about inlining; inference sees that and puts these
+# into the image. All other calls into this code have to go through `apart`: one that does not brings all it can reach back into
+# the image. `Compiler/test/unified/image.jl` has the list of what may be there.
 const IRCODE_PASSES_APART = unified_enabled()
-const IRCODE_FILES = Symbol[]
-macro ircode_file()
-    return :(push!(IRCODE_FILES, $(QuoteNode(__source__.file))))
+const IRCODE_PARTS = Tuple{Symbol,Int,Int}[] # file, first and last line
+macro apart_from_here()
+    return :(push!(IRCODE_PARTS, ($(QuoteNode(__source__.file)), $(__source__.line), typemax(Int))))
 end
-is_apart(m::Method) = IRCODE_PASSES_APART && m.module === @__MODULE__() && contains_is(IRCODE_FILES, m.file)
+macro apart_until_here()
+    return :(IRCODE_PARTS[end] = (IRCODE_PARTS[end][1], IRCODE_PARTS[end][2], $(__source__.line)))
+end
+function is_ircode_part(m::Method)
+    m.module === @__MODULE__() || return false
+    for (file, first, last) in IRCODE_PARTS
+        m.file === file && first < m.line < last && return true
+    end
+    return false
+end
+is_apart(m::Method) = IRCODE_PASSES_APART && is_ircode_part(m)
 
 """
     apart(f)
 
-`f`, a function in one of the files of the passes on `IRCode`, for a call that the compiler itself makes only if a body is
+`f`, one of the passes on `IRCode` or a part of them, for a call that the compiler itself makes only if a body is
 refused, or for the interpreter of a package that has `OptimizationParams.unified` off. If the passes are to stay out of the
 compiler's image, inference does not see what is called.
 """

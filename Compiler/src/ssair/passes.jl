@@ -1,5 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
-@ircode_file # out of the image if not the default, see `apart`
+@apart_from_here # out of the image if not the default, see `apart`
 
 function is_known_call(@nospecialize(x), @nospecialize(func), ir::Union{IRCode,IncrementalCompact})
     isexpr(x, :call) || return false
@@ -1291,6 +1291,20 @@ function update_scope_mapping!(scope_mapping, bb, val)
         return
     end
     scope_mapping[bb] = val
+end
+
+# Inference may have narrowed a field read further than the type `val_t` of the value `val`
+# that SROA forwards to it, e.g. after an `isa` check on the field. Return the `PiNode` that
+# keeps that type to replace the read with, and the type of the `PiNode`, or `nothing` if
+# `val` itself can replace the read.
+function narrow_forwarded_value(@nospecialize(val), @nospecialize(val_t), @nospecialize(read_t))
+    val_wt, read_wt = widenconst_split(val_t), widenconst_split(read_t)
+    val_wt <: read_wt && return nothing
+    read_wt <: val_wt && return Pair{PiNode,Any}(PiNode(val, read_t), read_t)
+    # Neither type contains the other: keep what both say.
+    meet_t = typeintersect(val_wt, read_wt)
+    meet_t === Union{} && return nothing # the read is unreachable
+    return Pair{PiNode,Any}(PiNode(val, meet_t), meet_t)
 end
 
 """

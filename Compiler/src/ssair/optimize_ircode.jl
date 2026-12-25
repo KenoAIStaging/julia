@@ -54,3 +54,16 @@ function optimize_regions(ir::IRCode, inlining::InliningState, opt::Union{Nothin
     new = checked(dropunused!(import_ircode(ir)))
     return inline ? unified_passes(new, state, STAGE_ALL) : simplify(new, state)
 end
+
+# The passes on `IRCode` from inlining on.
+function run_ircode_passes(ir::IRCode, inlining::InliningState, opt::Union{Nothing,OptimizationState},
+                           propagate_inbounds::Bool, inline::Bool)
+    if inline
+        ir = ssa_inlining_pass!(ir, inlining, propagate_inbounds)
+        ir = compact!(ir)
+    end
+    ir = sroa_pass!(ir, inlining)
+    opt === nothing || (ir = reformulate_globals_pass!(ir, opt))
+    ir, changed = adce_pass!(ir, inlining)
+    return changed ? compact!(ir, true) : ir
+end

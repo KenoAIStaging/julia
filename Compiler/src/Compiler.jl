@@ -174,9 +174,7 @@ include("validation.jl")
 
 include("ssair/basicblock.jl")
 include("ssair/domtree.jl")
-include("ssair/domtree_updates.jl")
 include("ssair/ir.jl")
-include("ssair/compact.jl")
 include("ssair/tarjan.jl")
 
 include("abstractlattice.jl")
@@ -201,6 +199,7 @@ include("regions/variables.jl")
 include("typeinfer.jl")
 include("optimize.jl")
 
+include("ssair/inline_shared.jl")
 include("ssair/unified.jl")
 include("ssair/unified_passes/front.jl")
 include("ssair/unified_passes/values.jl")
