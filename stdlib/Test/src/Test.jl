@@ -998,7 +998,8 @@ macro test_throws(args...)
         try
             Returned($testex, nothing, $source)
         catch _e
-            if $(esc(extype)) != InterruptException && _e isa InterruptException
+            # Let an interrupt stop the tests, unless it is expected, as a type or as a value
+            if !isa($(esc(extype)), Union{InterruptException, Type{InterruptException}}) && _e isa InterruptException
                 rethrow()
             end
             Threw(_e, Base.current_exceptions(), $source)
