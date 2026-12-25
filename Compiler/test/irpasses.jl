@@ -950,7 +950,7 @@ let # Test that CFG simplify doesn't try to merge every block in a loop into
 end
 
 # `cfg_simplify!` shouldn't error in a presence of `try/catch` block
-let ir = Base.code_ircode(; optimize_until="CC: SLOT2REG", interp=ircode_interp()) do
+let ir = Base.code_ircode(; optimize_until="CC: SLOT2REG", interp=ircode_interp(:slots)) do
         v = try
         catch
         end
@@ -962,6 +962,23 @@ let ir = Base.code_ircode(; optimize_until="CC: SLOT2REG", interp=ircode_interp(
     Compiler.verify_ir(ir)
     na = length(ir.cfg.blocks)
     @test na < nb
+end
+for form in (:slots, :regions) # the same if something throws, and with the blocks that inference on regions makes
+    ir = Base.code_ircode((Bool, Any); optimize_until="CC: SLOT2REG", interp=ircode_interp(form)) do c, x
+        v = try
+            c ? sin(x) : cos(x)
+        catch
+            c && nothing
+            -1
+        end
+        v
+    end |> only |> first
+    @test any(@nospecialize(stmt)->isa(stmt, EnterNode), ir.stmts.stmt)
+    ir = Compiler.cfg_simplify!(Compiler.compact!(ir))
+    Compiler.verify_ir(ir)
+    ir.argtypes[1] = Tuple{}
+    f = Core.OpaqueClosure(ir)
+    @test f(true, 0.0) === 0.0 && f(false, 0.0) === 1.0 && f(true, "") === f(false, "") === -1
 end
 
 # `cfg_simplify!` must keep the `PhiCNode` operand of an upsilon in a block that it merges
@@ -1206,7 +1223,7 @@ let ir = make_ircode(Any[ReturnNode(nothing)])
 end
 
 # allow branch folding to look at type information
-let ci = code_typed1(optimize=false) do
+let ci = code_typed1(; optimize=false, interp=inference_on(:slots)) do # inference on regions would fold it itself
         cond = 1 + 1 == 2
         if !cond
             gcd(24, 36)

@@ -858,12 +858,20 @@ for View in (:LookupView1, :LookupView2, :LookupView3)
 end
 let f = Compiler.find_union_split_method_matches
     body = Base.bodyfunction(only(methods(f)))
-    for (f, types, var) in (
-            (Compiler.find_simple_method_matches, (ViewInterp, Type, Int), :matches),
-            (body, (Nothing, typeof(f), ViewInterp, Vector{Any}, Int), :thismatches))
-        src = only(code_typed(f, types; optimize=false))[1]
-        matches = src.slottypes[findfirst(==(var), src.slotnames)]
-        @test Compiler.widenconst(matches) <: Union{Compiler.MethodLookupResult, Nothing}
+    for (f, types) in (
+            (Compiler.find_simple_method_matches, (ViewInterp, Type, Int)),
+            (body, (Nothing, typeof(f), ViewInterp, Vector{Any}, Int))), form in (:slots, :regions)
+        src = only(code_typed(f, types; optimize=false, interp=inference_on(form)))[1]
+        # the types of all values that may be the matches and are compared with `nothing`
+        matches = Any[]
+        for stmt in src.code
+            iscall((src, ===), stmt) || continue
+            x, y = map(@nospecialize(x)->argextype(x, src), stmt.args[2:3])
+            y === Core.Const(nothing) || continue
+            typeintersect(Compiler.widenconst(x), Compiler.MethodLookupResult) === Union{} || push!(matches, Compiler.widenconst(x))
+        end
+        @test !isempty(matches)
+        @test all(@nospecialize(x)->x <: Union{Compiler.MethodLookupResult, Nothing}, matches)
     end
 end
 

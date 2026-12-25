@@ -8,8 +8,8 @@ using Base.Meta: isexpr
 using InteractiveUtils: gen_call_with_extracted_types_and_kwargs
 
 argextype(@nospecialize args...) = Compiler.argextype(args..., VarState[])
-# For tests of the passes on `IRCode`, whatever Julia is built to use.
-ircode_interp() = Compiler.NativeInterpreter(; opt_params=Compiler.OptimizationParams(; unified=false))
+# For tests of the passes on `IRCode`, whatever Julia is built to use. `form` as in `inference_on`.
+ircode_interp(form::Symbol=:slots) = inference_on(form; opt_params=Compiler.OptimizationParams(; unified=false))
 code_typed1(args...; kwargs...) = first(only(code_typed(args...; kwargs...)))::CodeInfo
 macro code_typed1(ex0...)
     return gen_call_with_extracted_types_and_kwargs(__module__, :code_typed1, ex0)
@@ -17,6 +17,18 @@ end
 get_code(args...; kwargs...) = code_typed1(args...; kwargs...).code
 macro get_code(ex0...)
     return gen_call_with_extracted_types_and_kwargs(__module__, :get_code, ex0; is_source_reflection = false)
+end
+
+"""
+    inference_on(form::Symbol; kwargs...) -> interp::NativeInterpreter
+
+An interpreter that infers either on lowered code (`:slots`) or on `UnifiedIR` (`:regions`), whatever the default is. Code that is inferred and
+not optimized looks different: the first has all variables, all branches and `Core.Const(x)` for what is dead, the second is in SSA form
+and has only what control can get to. So a test that needs such code as an input should say which. `kwargs` are other `InferenceParams`.
+"""
+function inference_on(form::Symbol; opt_params=Compiler.OptimizationParams(), kwargs...)
+    @assert form in (:slots, :regions)
+    return Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified = form === :regions, kwargs...), opt_params)
 end
 
 # check if `x` is a statement with a given `head`
