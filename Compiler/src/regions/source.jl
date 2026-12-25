@@ -687,7 +687,7 @@ mutable struct SourceCache
 end
 const SOURCE_CACHE = SourceCache(nothing)
 const SOURCE_WAYS = 4
-const SOURCE_PLACES = 1024 # a power of two
+const SOURCE_PLACES = 4096 # a power of two
 const SOURCE_PLACES_OUTPUT = 8192 # for a process that writes an image: it infers much more, and soon ends
 
 "The table. A process that writes an image has one, too: `forgetsources!` takes it away before the image is written."
