@@ -3193,7 +3193,9 @@ void jl_method_table_activate(jl_typemap_entry_t *newentry)
             jl_value_t *entry = jl_genericmemory_ptr_ref(leafcache, i);
             if (entry) {
                 while (entry != jl_nothing) {
-                    jl_atomic_store_relaxed(&((jl_typemap_entry_t*)entry)->max_world, max_world);
+                    // `call_cache` may still hold this entry, so if it ended earlier, it must keep its max_world
+                    if (jl_atomic_load_relaxed(&((jl_typemap_entry_t*)entry)->max_world) == ~(size_t)0)
+                        jl_atomic_store_relaxed(&((jl_typemap_entry_t*)entry)->max_world, max_world);
                     entry = (jl_value_t*)jl_atomic_load_relaxed(&((jl_typemap_entry_t*)entry)->next);
                 }
             }

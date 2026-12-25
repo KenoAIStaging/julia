@@ -694,3 +694,16 @@ kindcallee_caller() = KindCalleeT(KindCalleeArg(), KindCalleeArg())
 # every type now has this constructor method, so remove it before later test files look at their methods
 Base.delete_method(which(KindCalleeT, Tuple{KindCalleeArg, KindCalleeArg}))
 @test_throws MethodError kindcallee_caller()
+
+# a definition must not extend a dispatch cache entry that ended at an earlier definition
+recapped() = 1
+call_recapped(fs) = fs[1]()
+const wc_recapped1 = get_world_counter()
+recapped() = 2
+const wc_recapped2 = get_world_counter()
+# the second call puts the entry, which ends before `recapped() = 2`, into the cache of the call site
+@test Base.invoke_in_world(wc_recapped1, call_recapped, Any[recapped]) === 1
+@test Base.invoke_in_world(wc_recapped1, call_recapped, Any[recapped]) === 1
+@test recapped() === 2 # makes the specialization that the next definition shadows
+recapped() = 3
+@test Base.invoke_in_world(wc_recapped2, call_recapped, Any[recapped]) === 2
