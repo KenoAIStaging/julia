@@ -3519,9 +3519,8 @@ end
 #     (t::Type{X{A,B}})() = new()
 function rewrite_ctor(ctx, ex, tname, global_tname, struct_typevars::Vector{SyntaxTree},
                       field_types::Vector{SyntaxTree})
-    is_leaf(ex) && return ex
+    (is_leaf(ex) || is_quoted(ex)) && return ex
     @stm ex begin
-        [:inert _] -> ex
         [:function call body] -> let (sig, wheres) = flatten_wheres(call)
             call2, ctor_self =
                 rewrite_ctor_sig(ctx, sig, tname, global_tname, struct_typevars, wheres)
@@ -3547,7 +3546,7 @@ end
 function _rewrite_ctor_new_calls(ctx, ex0, global_struct_name, ctor_sparams::Vector{SyntaxTree},
                                  struct_typevars::Vector{SyntaxTree}, ctor_self,
                                  field_types::Vector{SyntaxTree})
-    if is_leaf(ex0)
+    if is_leaf(ex0) || is_quoted(ex0)
         return ex0
     elseif !_is_new_call(ex0)
         return mapchildren(
@@ -3671,7 +3670,7 @@ function _constructor_min_initialized(ex::SyntaxTree)
             numchildren(ex) - 1
         end
         min(n, minimum(_constructor_min_initialized, ex[2:end], init=typemax(Int)))
-    elseif !is_leaf(ex)
+    elseif !(is_leaf(ex) || is_quoted(ex))
         minimum((_constructor_min_initialized(e) for e in children(ex)), init=typemax(Int))
     else
         typemax(Int)
