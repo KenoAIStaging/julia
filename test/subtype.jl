@@ -1406,6 +1406,26 @@ ftwoparams(::TwoParams{<:Real,<:Real}) = 3
 @testintersect(Tuple{Val{Val{0}}, Val{N}} where N, Tuple{Val{Val{N}}, Val{N}} where N, Tuple{Val{Val{0}},Val{0}})
 @testintersect(Tuple{Val{Val{N}}, Val{0}} where N, Tuple{Val{Val{N}}, Val{N}} where N, Tuple{Val{Val{0}},Val{0}})
 
+# a `Union` is a type, so it can't equal a type parameter that is not a type
+union_or_value(::Ref{<:Union{Nothing,Val{Union{M,K}}}}) where {M,K} = 1
+union_or_value(::Any) = 2
+let A = Union{Nothing,Val{2}},
+    B2 = Union{Nothing,Val{Union{M,K}}} where {M,K},
+    B3 = Union{Nothing,Val{Union{M,K,Int}}} where {M,K}
+    @test !(Val{2} <: (Val{Union{M,K}} where {M,K}))
+    @test !(Ref{Val{2}} <: (Ref{<:Val{Union{M,K}}} where {M,K}))
+    @test !(Union{Nothing,Ref{Tuple{2}}} <: (Union{Nothing,Ref{Tuple{Union{M,K}}}} where {M,K}))
+    @test !(A <: B2)
+    @test !(A <: B3)
+    @test Union{Nothing,Val{Union{Int,String}}} <: B2
+    @testintersect(A, B2, Nothing)
+    @testintersect(A, B3, Nothing)
+    @test Base.morespecific(A, B2)
+    @test Base.morespecific(A, B3)
+    @test union_or_value(Ref(Val(2))) == 2
+    @test union_or_value(Ref(Val(Int))) == 1
+end
+
 # a bunch of cases found by fuzzing
 let a = Tuple{Float64,T7} where T7,
     b = Tuple{S5,Tuple{S5}} where S5
