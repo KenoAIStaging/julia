@@ -300,6 +300,13 @@ dango() = "🍡"
     lines = helplines("dango")
     @test startswith(lines[1], "search: dango TestSuggestPublic.dango dingo")
 end
+@testset "only similar names are suggested" begin
+    candidates = map(REPL.AccessibleBinding, [:pointer, :print, :println, :findmax])
+    @test string.(REPL.levsort("prinnln", candidates)) == ["println", "print"]
+    @test string.(REPL.levsort("prinnln", candidates[2:3])) == ["println", "print"]
+    @test isempty(REPL.levsort("zzqqzzqqxxjj", candidates))
+    @test helplines("zzqqzzqqxxjj") == ["search:", "Couldn't find zzqqzzqqxxjj"]
+end
 
 @testset "readme of a module loaded from a bare file" begin
     mktempdir() do dir
