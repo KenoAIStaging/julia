@@ -844,6 +844,13 @@ end
 @testset "a `return` alone does not go behind the `try` that it leaves" begin
     ir = fromlowered(x -> try; x(); return nothing; catch; return 2; end)
     @test regionof(ir.body, row(ir, K_RETURN)) in regions(ir.body, row(ir, K_TRY))
+    # If it reads something first, that can throw, and the handler must not catch it.
+    for x in (GlobalRef(@__MODULE__, :nosuchglobal), SlotNumber(2), callof(:throw, UndefVarError(:x)))
+        ir = verified(withslots(Any[EnterNode(5), callhere(:t, 1), Expr(:leave, SSAValue(1)), ReturnNode(x),
+            Expr(:pop_exception, SSAValue(1)), ReturnNode(0)]))
+        @test_throws UndefVarError throwing(() -> run(ir, nothing), 0)
+        @test throwing(() -> run(ir, nothing), 1) == 0
+    end
 end
 
 "The `loopinfo` rows of `ir`, and what `mark` calls are in the same region: `:inner` or `:outer`."
