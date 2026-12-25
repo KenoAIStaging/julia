@@ -103,12 +103,32 @@ end
     @test runs(new, 5) === 5
 end
 
+"The `IRCode` with these statements and one argument of type `T`."
+function handmade_ircode(code::Vector{Any}, types::Vector{Any}, @nospecialize(T))
+    ir, opt = inferred_ircode(true, identity, (T,))
+    n, ci = length(code), opt.src
+    ci.code, ci.ssavaluetypes, ci.ssaflags, ci.debuginfo = code, types, zeros(UInt32, n), Core.DebugInfo(:none)
+    return Compiler.inflate_ir(ci, opt.linfo)
+end
+
+@testset "a block that ends with a call that throws" begin
+    # Mooncake makes that: only the `cfg` says that control does not go on from the third block to the last
+    code = Any[Core.GotoIfNot(Core.Argument(2), 4), Expr(:call, kept, 1), Core.GotoNode(5),
+        Expr(:call, error, "no"), Core.ReturnNode(Core.SSAValue(2))]
+    ir = handmade_ircode(code, Any[Any, Any, Any, Union{}, Any], Bool)
+    Compiler.kill_edge!(ir, 3, 4)
+    Compiler.verify_ir(ir)
+    n = @atomic Compiler.UNIFIED_REFUSED.n
+    new = optimize_ircode(ir, nativeinterpreter(true))
+    @test (@atomic Compiler.UNIFIED_REFUSED.n) == n
+    Compiler.verify_ir(new)
+    @test runs(new, true) === 1
+    @test_throws ErrorException("no") runs(new, false)
+end
+
 @testset "a body that is refused" begin
     code = Any[Core.EnterNode(4), nothing, Core.GotoNode(4), Core.ReturnNode(Core.Argument(2))]
-    ir, opt = inferred_ircode(true, identity, (Int,))
-    ci = opt.src
-    ci.code, ci.ssavaluetypes, ci.ssaflags, ci.debuginfo = code, Any[Any for _ in 1:4], zeros(UInt32, 4), Core.DebugInfo(:none)
-    ir = Compiler.inflate_ir(ci, opt.linfo)
+    ir = handmade_ircode(code, Any[Any for _ in 1:4], Int)
     n = @atomic Compiler.UNIFIED_REFUSED.n
     new = optimize_ircode(ir, nativeinterpreter(true))
     @test (@atomicswap Compiler.UNIFIED_REFUSED.n = n) == n + 1

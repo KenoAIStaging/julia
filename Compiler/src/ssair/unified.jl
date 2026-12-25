@@ -37,13 +37,24 @@ function import_ircode(ir::IRCode, argtypes::Vector{Any}, types::Vector{Any}, bl
     starts = Int[first(block.stmts) for block in ir.cfg.blocks]
     push!(starts, length(ir.stmts) + 1)
     new = UnifiedIR.importcode(UnifiedIR.Code(ir.stmts.stmt, types, ir.stmts.flag, infos, ir.stmts.line, starts,
-        blocklabels, nslots, slotnames, slottypes, ir.sptypes, states, world, UnifiedIR.NOMARKS), argtypes)
+        blocklabels, nslots, slotnames, slottypes, ir.sptypes, states, world, throwmarks(ir)), argtypes)
     if !isempty(ir.meta)
         new.meta = new.meta === nothing ? copy(ir.meta) : append!(copy(ir.meta), new.meta)
     end
     new.valid_worlds = ir.valid_worlds
     new.debuginfo = ir.debuginfo
     return new
+end
+
+"Only its `cfg` says of a block that it ends with a call that always throws: there need not be an `unreachable`."
+function throwmarks(ir::IRCode)
+    marks = UnifiedIR.NOMARKS
+    for block in ir.cfg.blocks
+        isempty(block.succs) && !isempty(block.stmts) && !isa(ir.stmts.stmt[last(block.stmts)], ReturnNode) || continue
+        isempty(marks) && (marks = zeros(UInt8, length(ir.stmts)))
+        marks[last(block.stmts)] = UnifiedIR.MARK_THROWS
+    end
+    return marks
 end
 
 "What `UnifiedIR` keeps: `nothing` in the place of `NoCallInfo()`, and an empty vector if there is nothing else."
