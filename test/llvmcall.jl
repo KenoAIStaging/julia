@@ -319,3 +319,36 @@ end
     @test host_ccall() === nothing
     @test host_ir() === nothing
 end
+
+# An LLVM fatal error handler written in Julia is called in the middle of a compilation. If it needs
+# the JIT itself (here because it was not called before), it must not wait for that compilation.
+@testset "compiling in an LLVM fatal error handler" begin
+    script = """
+        function handle_error(reason::Cstring)
+            ccall(:jl_safe_printf, Cvoid, (Cstring, Cstring), "handler: %s\\n", reason)
+            ccall(:_exit, Cvoid, (Cint,), 3)
+        end
+        const libllvm = Base.libllvm_path()
+        ccall((:LLVMInstallFatalErrorHandler, libllvm), Cvoid, (Ptr{Cvoid},),
+              @cfunction(handle_error, Cvoid, (Cstring,)))
+        @noinline f0() = Base.llvmcall((\"\"\"
+            declare i$(Sys.WORD_SIZE) @llvm.read_register.i$(Sys.WORD_SIZE)(metadata)
+            define i$(Sys.WORD_SIZE) @entry() {
+                %r = call i$(Sys.WORD_SIZE) @llvm.read_register.i$(Sys.WORD_SIZE)(metadata !0)
+                ret i$(Sys.WORD_SIZE) %r
+            }
+            !0 = !{!"nosuchregister"}\"\"\", "entry"), Int, Tuple{})
+        # some of these are compiled before f0, and cannot be linked without it
+        @noinline f1() = f0() + 1
+        @noinline f2() = f1() + f0()
+        @noinline f3() = f2() + f1()
+        f3()
+        """
+    err = IOBuffer()
+    p = run(pipeline(ignorestatus(`$(Base.julia_cmd()) --startup-file=no -e $script`); stderr=err); wait=false)
+    timeout = Timer(_ -> kill(p, Base.SIGKILL), 300)
+    wait(p)
+    close(timeout)
+    @test p.exitcode == 3
+    @test contains(String(take!(err)), "handler: Invalid register name")
+end

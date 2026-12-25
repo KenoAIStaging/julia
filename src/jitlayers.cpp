@@ -335,6 +335,8 @@ static jl_mutex_t jitlock;
 static std::mutex engine_lock;
 static std::condition_variable engine_wait;
 static int threads_in_compiler_phase;
+  // whether this thread is counted there
+static thread_local bool in_compiler_phase;
   // the TSM for each codeinst
 static SmallVector<orc::ThreadSafeModule,0> sharedmodules;
 static DenseMap<jl_code_instance_t*, orc::ThreadSafeModule> emittedmodules;
@@ -342,6 +344,8 @@ static DenseMap<jl_code_instance_t*, orc::ThreadSafeModule> emittedmodules;
 static DenseMap<jl_code_instance_t*, jl_llvm_functions_t> invokenames;
   // everything that any thread wants to compile right now
 static DenseSet<jl_code_instance_t*> compileready;
+  // everything that a thread is inside addModule for
+static DenseSet<jl_code_instance_t*> compiling;
   // everything that any thread has compiled recently
 static DenseSet<jl_code_instance_t*> linkready;
   // a map from a codeinst to the outgoing edges needed before linking it
@@ -606,7 +610,7 @@ static void prepare_compile(jl_code_instance_t *codeinst) JL_NOTSAFEPOINT_LEAVE 
             incompletemodules.erase(it);
         }
         // and then indicate this should be compiled now
-        if (!linkready.count(codeinst) && compileready.insert(codeinst).second) {
+        if (!compiling.count(codeinst) && !linkready.count(codeinst) && compileready.insert(codeinst).second) {
             auto edges = complete_graph.find(codeinst);
             if (edges != complete_graph.end()) {
                 workqueue.append(edges->second);
@@ -641,6 +645,42 @@ static void complete_emit(jl_code_instance_t *edge) JL_NOTSAFEPOINT_LEAVE JL_NOT
     }
 }
 
+// LLVM can call back into Julia from addModule (e.g. a fatal error handler), and this thread may
+// have to compile something for that. The outer jl_compile_codeinst_now cannot continue before the
+// inner one returns, so the inner one takes over its place in threads_in_compiler_phase, and the
+// outer one enters again if it does continue.
+static void enter_compiler_phase() JL_NOTSAFEPOINT
+{
+    if (!in_compiler_phase) {
+        in_compiler_phase = true;
+        threads_in_compiler_phase++;
+    }
+}
+
+// Remove everything from linkready that needs (directly or not) what is in compiling, and return it.
+// After the barrier, only an outer jl_compile_codeinst_now can have left something in there.
+static SmallVector<jl_code_instance_t*,0> take_unlinkable() JL_NOTSAFEPOINT
+{
+    SmallVector<jl_code_instance_t*,0> unlinkable;
+    if (compiling.empty())
+        return unlinkable;
+    DenseSet<jl_code_instance_t*> missing(compiling);
+    size_t found;
+    do {
+        found = unlinkable.size();
+        for (jl_code_instance_t *codeinst : linkready) {
+            auto edges = complete_graph.find(codeinst);
+            if (!missing.count(codeinst) && edges != complete_graph.end() &&
+                any_of(edges->second, [&missing] (jl_code_instance_t *edge) JL_NOTSAFEPOINT { return missing.count(edge); })) {
+                missing.insert(codeinst);
+                unlinkable.push_back(codeinst);
+            }
+        }
+    } while (found != unlinkable.size());
+    for (jl_code_instance_t *codeinst : unlinkable)
+        linkready.erase(codeinst);
+    return unlinkable;
+}
 
 // set the invoke field for codeinst (and all deps, and assist with other pending work from other threads) now
 static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
@@ -648,7 +688,8 @@ static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
     jl_unique_gcsafe_lock lock(engine_lock);
     if (!invokenames.count(codeinst))
         return;
-    threads_in_compiler_phase++;
+    jl_code_instance_t *requested = codeinst;
+    enter_compiler_phase();
     prepare_compile(codeinst); // may safepoint
     while (1) {
         // TODO: split up this work by ThreadSafeContext, so two threads don't need to get the same locks and stall
@@ -661,16 +702,17 @@ static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
             }
             jl_ExecutionEngine->addModule(std::move(TSM));
             lock.native.lock();
+            enter_compiler_phase();
         }
         else if (!compileready.empty()) {
-            // move a function from compileready to linkready then compile it
+            // move a function from compileready to compiling, compile it, then move it to linkready
             auto compilenext = compileready.begin();
             codeinst = *compilenext;
             compileready.erase(compilenext);
             auto TSMref = emittedmodules.find(codeinst);
             assert(TSMref != emittedmodules.end());
             auto TSM = std::move(TSMref->second);
-            linkready.insert(codeinst);
+            compiling.insert(codeinst);
             emittedmodules.erase(TSMref);
             lock.native.unlock();
             uint64_t start_time = jl_hrtime();
@@ -695,6 +737,9 @@ static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
                 julia_double_to_half(julia_half_to_float(jl_atomic_load_relaxed(&codeinst->time_compile))
                     + (end_time - start_time) * 1e-9));
             lock.native.lock();
+            enter_compiler_phase();
+            compiling.erase(codeinst);
+            linkready.insert(codeinst);
         }
         else {
             break;
@@ -702,10 +747,12 @@ static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
     }
     codeinst = nullptr;
     // barrier until all threads have finished calling addModule
+    in_compiler_phase = false;
     if (--threads_in_compiler_phase == 0) {
         // the last thread out will finish linking everything
         // then release all of the other threads
         // move the function pointers out from invokenames to the codeinst
+        auto unlinkable = take_unlinkable();
 
         // batch compile job for all new functions
         SmallVector<StringRef> NewDefs;
@@ -785,11 +832,11 @@ static void jl_compile_codeinst_now(jl_code_instance_t *codeinst)
             complete_graph.erase(this_code);
         }
         linkready.clear();
+        linkready.insert(unlinkable.begin(), unlinkable.end());
         engine_wait.notify_all();
     }
-    else while (threads_in_compiler_phase) {
+    while (invokenames.count(requested))
         lock.wait(engine_wait);
-    }
 }
 
 void jl_add_code_in_flight(StringRef name, jl_code_instance_t *codeinst, const DataLayout &DL) JL_NOTSAFEPOINT_LEAVE JL_NOTSAFEPOINT_ENTER;
