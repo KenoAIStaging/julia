@@ -268,10 +268,14 @@ function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
         info = 1 <= row <= length(ir.info) ? ir.info[row] : nothing
         infos[s] = info === nothing ? NoCallInfo() : info::CallInfo
     end
-    limited = findfirst(@nospecialize(t) -> isa(t, LimitedAccuracy), frame.ssavaluetypes)
-    if limited !== nothing && !any(@nospecialize(t) -> isa(t, LimitedAccuracy), types)
-        types[1] = frame.ssavaluetypes[limited] # the row is not in `code`, but the caller has to know
+    # A row that was limited may have no statement, but whoever decides whether the result can be kept has to know of all causes.
+    causes = nothing
+    for i in 1:length(frame.ssavaluetypes)
+        typ = frame.ssavaluetypes[i]
+        isa(typ, LimitedAccuracy) || continue
+        causes = causes === nothing ? copy(typ.causes) : union!(causes, typ.causes)
     end
+    causes === nothing || (types[1] = LimitedAccuracy(ignorelimited(types[1]), causes))
     for i in 1:nrows(ir.body)
         # The caller sees from `types` whether the result is limited. If it is, the optimizer gets nothing.
         ir.type[i] = ignorelimited(ir.type[i])

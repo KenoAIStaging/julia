@@ -288,6 +288,32 @@ end
     @test unionreads(x -> getfield(x, 1), Union{Tuple{Int},Tuple{Bool}}) == 1 # the count sees one
 end
 
+deadconst(x::Int) = x isa String ? 1 : x === 3 # needs no other frame
+@testset "limited accuracy of a row that has no statement" begin
+    interp = RegionInterp()
+    limitedframe() = Compiler.InferenceState(Compiler.InferenceResult(instance(deadconst, Int)), :no, interp)
+    a, b = limitedframe(), limitedframe()
+    other = framefor(deadconst, Int)
+    islimited(@nospecialize x) = x isa Compiler.LimitedAccuracy
+    # Two calls got a limited result, for different reasons. How many statements say so themselves?
+    function finished(rows...)
+        frame = limitedframe()
+        Compiler.typeinf_local(interp, frame, Compiler.CurrentState())
+        for (row, cause) in rows
+            frame.ssavaluetypes[row] = Compiler.LimitedAccuracy(frame.ssavaluetypes[row], push!(Compiler.IdSet{Compiler.InferenceState}(), cause))
+        end
+        Compiler.finish_regions!(interp, frame)
+        @test map(Compiler.ignorelimited, frame.ssavaluetypes) == other.ssavaluetypes
+        @test issetequal(frame.ssavaluetypes[1].causes, last.(rows))
+        return count(islimited, frame.ssavaluetypes[2:end])
+    end
+    n = nrows(other.regions.source.ir.body)
+    rows = filter(i -> rowtype(other.regions.source.ir, i) !== nothing && other.regions.env.types[i] isa Const, 1:n)
+    gone = filter(i -> finished(i => a) == 0, rows)
+    @test length(gone) >= 2
+    @test finished(gone[1] => a, gone[end] => b) == 0
+end
+
 @testset "the frame has jumps again" begin
     for (f, types...) in Any[(narrowarm, Any), (twotries, Vector{Int}), (gcd, Int, Int), (cannotthrow, Int), (sort, Vector{Int})]
         frame = framefor(f, types...)
