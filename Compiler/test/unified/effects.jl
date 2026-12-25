@@ -364,6 +364,9 @@ module Finish
     firstkept(x::Int) = (c = KEPT; i = 0; while i < x; store!(c, i); i += 1; c = Counted(i); end; nothing)
     madeineachround(x::Int) = (c = Counted(x); i = 0; while i < x; store!(c, i); i += 1; c = Counted(i); end; nothing)
     globalobject(x::Int) = store!(KEPT, x)
+    # The write itself is in the body, and is no `setfield!`.
+    writesmemory(v::Memory{Int}) = (@inbounds v[1] = 2; nothing)
+    writesmemoryat(v::Memory{Int}, i::Int) = (v[i] = 2; nothing)
     picked(t::NTuple{3,Int}, i::Int) = t[i]
     indexed(v::Vector{Int}, i::Int) = v[i]
     inboundsindexed(v::Vector{Int}, i::Int) = @inbounds v[i]
@@ -385,6 +388,7 @@ const FUNCTIONS = Any[(Finish.localobject, (Int,)), (Finish.calleewrites, (Int,)
     (Finish.storesin, (Counted, Int)), (Finish.storesinlater, (Counted, Int)),
     (Finish.storesfrom, (Counted, Int)), (Finish.storesfromlater, (Counted, Int)),
     (Finish.storestwice, (Counted, Int)), (Finish.storestwicelater, (Counted, Int)),
+    (Finish.writesmemory, (Memory{Int},)), (Finish.writesmemoryat, (Memory{Int}, Int)),
     (Base.push!, (Vector{Int}, Int)), (Base.sort!, (Vector{Int},)), (Base.hash, (String, UInt)), (Base.parse, (Type{Int}, String))]
 
 @testset "the other effects" begin
@@ -408,6 +412,7 @@ const FUNCTIONS = Any[(Finish.localobject, (Int,)), (Finish.calleewrites, (Int,)
     @test effects(Finish.argument, (Counted, Int)).effect_free === EFFECT_FREE_IF_INACCESSIBLEMEMONLY
     @test effects(Finish.globalobject, (Int,)).effect_free === ALWAYS_FALSE
     @test effects(Finish.returnsargument, (Counted, Int)).effect_free === ALWAYS_FALSE
+    @test effects(Finish.writesmemory, (Memory{Int},)).effect_free === effects(Finish.writesmemoryat, (Memory{Int}, Int)).effect_free === ALWAYS_FALSE
     @test effects(Finish.firstkept, (Int,)).effect_free === ALWAYS_FALSE
     for f in (Finish.storesin, Finish.storesfrom, Finish.storestwice)
         @test effects(f, (Counted, Int)).effect_free === EFFECT_FREE_IF_INACCESSIBLEMEMONLY
