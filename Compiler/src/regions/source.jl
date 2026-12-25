@@ -26,7 +26,9 @@ function Source(src::CodeInfo)
     cfg = segments(b)
     trys, handler_at = findhandlers(b)
     stashes = isempty(trys) ? NOSTASHES : stashstates(b, cfg, trys, handler_at)
-    return Source(ir, rowcode(ir, src, nargs), cfg, rowuses(b), trys, handler_at, stashes)
+    uses = rowuses(b)
+    needed = lastneeds(b, uses, nargs)
+    return Source(ir, rowcode(ir, src, nargs), cfg, uses, needed, longerneeds(uses, needed), trys, handler_at, stashes)
 end
 
 """
@@ -223,6 +225,63 @@ function rowuses(b::Body)
         data[offsets[d]] = i
     end
     return SSAUses(offsets, data)
+end
+
+"""
+    lastneeds(b::UnifiedIR.Body, uses::SSAUses, nargs::Int)::Vector{Int32}
+
+For each row the last one where its value can still be needed: its last user, or the end of the outermost loop that has this user but not the
+row, since the user comes again in the next round. 0 if there is no user. A `return` needs all arguments: `update_bestguess!` looks at
+what is known about them.
+"""
+function lastneeds(b::Body, uses::SSAUses, nargs::Int)
+    around = zeros(Int32, nregions(b)) # the innermost loop around a region, or 0
+    for r in 2:nregions(b)
+        X = owner(b, r)
+        around[r] = kind(b, X) === K_ANYLOOP ? X % Int32 : around[UnifiedIR.parent(b, r)]
+    end
+    needed = zeros(Int32, nrows(b))
+    for i in 1:nrows(b)
+        if i <= nargs
+            needed[i] = typemax(Int32)
+            continue
+        end
+        users = uses[i]
+        isempty(users) && continue
+        user = last(users)
+        X = Int(around[regionof(b, user)])
+        outermost = 0
+        while X > i
+            outermost = X
+            X = Int(around[regionof(b, X)])
+        end
+        needed[i] = (outermost == 0 ? user : lastrow(b, outermost)) % Int32
+    end
+    return needed
+end
+
+"""
+    longerneeds(uses::SSAUses, needed::Vector{Int32})::Vector{Int32}
+
+For each entry `k` of `uses.data` the last one before it whose row is `needed` for longer, or 0. Whoever looks for the users that are needed
+at some place steps over all that lies between if the row of `k` is not.
+"""
+function longerneeds(uses::SSAUses, needed::Vector{Int32})
+    data = uses.data
+    longer = Vector{Int32}(undef, length(data))
+    start = 1
+    for i in 1:length(needed)
+        final = uses.offsets[i+1] - 1
+        for k in start:final
+            j = k - 1
+            while j >= start && needed[data[j]] <= needed[data[k]]
+                j = Int(longer[j])
+            end
+            longer[k] = (j < start ? 0 : j) % Int32
+        end
+        start = final + 1
+    end
+    return longer
 end
 
 # Exceptions

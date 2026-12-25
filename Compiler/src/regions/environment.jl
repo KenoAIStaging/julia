@@ -133,7 +133,7 @@ end
 
 `env`, and the value of row `row` also has type `typ` (rule 3): a fact with the narrower of the two, one about the object of
 its `origin` with the field narrowed (`form_mustalias_refinement`), one about the row that it is the `same` as, and so on, at most
-8 steps. The other loads of that field that have been reached get the same fact: they are among the uses of the object.
+8 steps. The other loads of that field that have been reached and are still needed get the same fact: they are among the uses of the object.
 There is a fact even if it is no news (see `Environment`), but none that is wider than what is known. Registers the
 current segment as a reader of every row whose type it uses (rule 6). The type of a `LimitedAccuracy` keeps its causes.
 """
@@ -154,13 +154,7 @@ function refine(𝕃ᵢ::AbstractLattice, frame::InferenceState, env::Environmen
         (steps == 0 || old.slot == row) && return env
         return refine(𝕃ᵢ, frame, env, old.slot, side, steps - 1)
     end
-    wide = widenslotwrapper(old)
-    # `isa(x, DataType)` has `DataType` as the type of `x` where it holds, see `isa_condition`
-    if (iskindtype(typ) || ⊑(𝕃ᵢ, typ, wide)) && !⊑(𝕃ᵢ, wide, typ)
-        new = narrow_mustalias(𝕃ᵢ, typ, old)
-    else
-        new = old # nothing new, or a type that cannot be compared with what is known
-    end
+    new = narrower(𝕃ᵢ, typ, old)
     if new !== old || findfact(env, row) === nothing
         env = withfact(env, row, narrow_limited_typ(new, known))
     end
@@ -169,17 +163,70 @@ function refine(𝕃ᵢ::AbstractLattice, frame::InferenceState, env::Environmen
     alias = origin(frame, env, row)
     if alias !== nothing && alias.slot != row
         env = refine(𝕃ᵢ, frame, env, alias.slot, withfield(𝕃ᵢ, alias, new), steps - 1)
-        for r in frame.ssavalue_uses[alias.slot]
-            r < frame.currpc && r != row || continue
-            readrow!(frame, r)
-            other = ignorelimited(env.rows.types[r])
-            isa(other, MustAlias) && other.slot == alias.slot && other.fldidx == alias.fldidx || continue
-            env = refine(𝕃ᵢ, frame, env, r, new, 0)
-        end
+        env = refineloads(𝕃ᵢ, frame, env, alias, row, new)
     end
     source = Int(env.rows.same[row])
     if source > 0
         env = refine(𝕃ᵢ, frame, env, source, new, steps - 1)
+    end
+    return env
+end
+
+"The narrower one of `typ` and the type `old` that is known; `old` itself if they cannot be compared."
+function narrower(𝕃ᵢ::AbstractLattice, @nospecialize(typ), @nospecialize(old))
+    wide = widenslotwrapper(old)
+    # `isa(x, DataType)` has `DataType` as the type of `x` where it holds, see `isa_condition`
+    (iskindtype(typ) || ⊑(𝕃ᵢ, typ, wide)) && !⊑(𝕃ᵢ, wide, typ) || return old
+    return narrow_mustalias(𝕃ᵢ, typ, old)
+end
+
+"Row `row` is a load of the field `alias`, and that has type `typ`. So have the other loads of it that have been reached and are still needed."
+function refineloads(𝕃ᵢ::AbstractLattice, frame::InferenceState, env::Environment, alias::MustAlias, row::Int, @nospecialize(typ))
+    source = (frame.regions::RegionState).source
+    users = source.uses[alias.slot]
+    # the last user before the current row
+    lo, k = users.start, users.stop
+    while lo <= k
+        m = (lo + k) >>> 1
+        users.data[m] < frame.currpc ? (lo = m + 1) : (k = m - 1)
+    end
+    types = env.rows.types
+    loads = Int[]
+    while k >= users.start
+        r = users.data[k]
+        if !isneeded(frame, r, frame.currpc)
+            k = Int(source.longer[k])
+            continue
+        end
+        k -= 1
+        r == row && continue
+        readrow!(frame, r)
+        other = ignorelimited(types[r])
+        isa(other, MustAlias) && other.slot == alias.slot && other.fldidx == alias.fldidx && push!(loads, r)
+    end
+    isempty(loads) && return env
+    place = env.rows.place
+    lasts = Fact[]
+    f = env.facts
+    while f !== nothing
+        if place[f.row] == 0
+            push!(lasts, f)
+            place[f.row] = length(lasts) % Int32
+        end
+        f = f.next
+    end
+    old = new = nothing
+    for r in loads
+        f = place[r] == 0 ? nothing : lasts[place[r]]
+        known = f === nothing ? types[r] : f.typ
+        if ignorelimited(known) !== old # often they all have the same type
+            old = ignorelimited(known)
+            new = narrower(𝕃ᵢ, typ, old)
+        end
+        new === old && f !== nothing || (env = withfact(env, r, narrow_limited_typ(new, known)))
+    end
+    for f in lasts
+        place[f.row] = 0
     end
     return env
 end
@@ -354,23 +401,7 @@ function staysbefore(f::Fact, X::Int)
 end
 
 """
-Does a statement at row `to` or behind it use row `row`, or one that comes again in the next round of a loop around `to`? A `return` uses
-all arguments: `update_bestguess!` looks at what is known about them.
+Does a statement at row `to` or behind it use row `row`, or one that comes again in the next round of a loop around `to`? For any row
+before `to`; it is `false` only if nothing there reads what is known about the row, so that a fact about it is of no use.
 """
-function isneeded(frame::InferenceState, row::Int, to::Int)
-    row <= Int(frame.src.nargs) && return true
-    uses = frame.ssavalue_uses[row]
-    isempty(uses) && return false
-    user = last(uses)
-    user >= to && return true
-    # that is so if a loop has both `user` and `to`, but not `row`
-    body = (frame.regions::RegionState).source.ir.body
-    r = UnifiedIR.regionof(body, to)
-    while r != 0
-        X = UnifiedIR.owner(body, r)
-        X > row || return false
-        X < user && UnifiedIR.kind(body, X) === UnifiedIR.K_ANYLOOP && return true
-        r = UnifiedIR.parent(body, r)
-    end
-    return false
-end
+isneeded(frame::InferenceState, row::Int, to::Int) = Int((frame.regions::RegionState).source.needed[row]) >= to

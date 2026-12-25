@@ -114,6 +114,8 @@ struct Source
     src::CodeInfo          # one statement, flag and location per row, one slot per argument; see `rowstatement`
     cfg::CFG               # the segments, see `segments`
     uses::SSAUses          # the rows that name a row as an operand
+    needed::Vector{Int32}  # up to which row the value of a row is needed, see `lastneeds`
+    longer::Vector{Int32}  # for each entry of `uses.data`, see `longerneeds`
     trys::Vector{Int}      # the `try`s with their number in `HandlerInfo.handlers`
     handler_at::Vector{Tuple{Int,Int}} # for each row, as in `HandlerInfo`
     stashes::StashStates
