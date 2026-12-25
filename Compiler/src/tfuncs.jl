@@ -1943,29 +1943,33 @@ const TPARAM_UNUSED     = 0xff # the type variable does not occur
 # The classes of parameters for the type variable `v` that `apply_type` accepts where `v`
 # occurs in `t`, a part of the body of a `UnionAll` type. This is `0x00` if they are not
 # known, e.g. for an alias whose bounds are looser than those of the type that it names.
-# `walking` are the types whose supertypes `t` is a part of.
-function accepted_tparams(@nospecialize(t), v::TypeVar, walking::Vector{DataType}=DataType[])
+# `seen` are the types that were already visited for `v`. `inner` collects the `UnionAll` types
+# in `t` whose variable must be checked as well.
+function accepted_tparams(@nospecialize(t), v::TypeVar, seen::IdSet{Any}, inner::Vector{UnionAll})
     if isa(t, Union)
         # members of a `Union`, and bounds of a type variable, must be types
-        return accepted_tparams_in(t.a, v, TPARAM_BOTTOM | TPARAM_TYPE, walking) &
-               accepted_tparams_in(t.b, v, TPARAM_BOTTOM | TPARAM_TYPE, walking)
+        return accepted_tparams_in(t.a, v, TPARAM_BOTTOM | TPARAM_TYPE, seen, inner) &
+               accepted_tparams_in(t.b, v, TPARAM_BOTTOM | TPARAM_TYPE, seen, inner)
     elseif isa(t, UnionAll)
-        return accepted_tparams_in(t.var.lb, v, TPARAM_BOTTOM | TPARAM_TYPE, walking) &
-               accepted_tparams_in(t.var.ub, v, TPARAM_BOTTOM | TPARAM_TYPE, walking) &
-               accepted_tparams_in(t.body, v, 0x00, walking)
+        # New bounds can remove `t.var`: equal bounds replace it, the upper bound can replace it
+        # if it occurs once, and `Union{Int,S}` is `Int` for `S<:Union{}`. The result may not be
+        # valid. Assume that if the lower bound contains `v`. If the upper bound does, check
+        # where `t.var` occurs.
+        has_typevar(t.var.lb, v) && return 0x00
+        has_typevar(t.var.ub, v) && !contains_is(inner, t) && push!(inner, t)
+        return accepted_tparams_in(t.var.ub, v, TPARAM_BOTTOM | TPARAM_TYPE, seen, inner) &
+               accepted_tparams_in(t.body, v, 0x00, seen, inner)
     elseif isTypeEq(t)
-        return accepted_tparams_in(type_parameter(t), v, TPARAM_ANY, walking)
+        return accepted_tparams_in(type_parameter(t), v, TPARAM_ANY, seen, inner)
     elseif !isa(t, DataType)
         # e.g. `Core.TypeEgal{T}` takes no type variable
         return 0x00
-    elseif contains_is(walking, t)
-        # `t` occurs in its own supertype, e.g. `struct Tree{T} <: AbstractTree{Tree{T}} end`,
-        # and is checked already where it occurs first
+    elseif t in seen
+        # The result for the first occurrence of `t` is part of the final result, too. `t` can
+        # also occur in its own supertype, e.g. `struct Tree{T} <: AbstractTree{Tree{T}} end`.
         return TPARAM_UNUSED
-    elseif length(walking) > 8
-        # give up on other long chains of supertypes
-        return 0x00
     end
+    push!(seen, t)
     tn = t.name
     accepted = TPARAM_UNUSED
     if tn === Tuple.name
@@ -1976,15 +1980,17 @@ function accepted_tparams(@nospecialize(t), v::TypeVar, walking::Vector{DataType
                 if isdefined(p, :N)
                     # only a type variable that is the whole length (not e.g. in a `Union`)
                     N = p.N
+                    # `Vararg{Union{}, N}` in a tuple type is only valid for `N == 0`
+                    N === v && isdefined(p, :T) && p.T === Bottom && return 0x00
                     accepted &= (N !== v && has_typevar(N, v)) ? 0x00 :
-                        accepted_tparams_in(N, v, TPARAM_LENGTH, walking)
+                        accepted_tparams_in(N, v, TPARAM_LENGTH, seen, inner)
                 else
                     direct = TPARAM_ANY
                 end
                 isdefined(p, :T) || continue
                 p = p.T
             end
-            k = accepted_tparams_in(p, v, direct, walking)
+            k = accepted_tparams_in(p, v, direct, seen, inner)
             # a `Union` of type variables is `Union{}` if all of them are
             if direct & TPARAM_BOTTOM == 0x00 && isa(p, Union) &&
                all(@nospecialize(x) -> isa(x, TypeVar), uniontypes(p))
@@ -1998,14 +2004,18 @@ function accepted_tparams(@nospecialize(t), v::TypeVar, walking::Vector{DataType
         # those are a type variable, `apply_type_nothrow` checks the names together with them
         # (otherwise the number of names must match them, which is not known here)
         names, types = t.parameters[1], t.parameters[2]
-        accepted &= accepted_tparams_in(names, v, isa(types, TypeVar) ? TPARAM_ANY : 0x00, walking)
+        if has_typevar(names, v)
+            # a type that contains `v` is not a tuple of names
+            names === v && isa(types, TypeVar) || return 0x00
+            accepted &= TPARAM_ANY
+        end
         if has_typevar(types, v)
             if types === v
                 accepted &= TPARAM_FIELDTYPES
             elseif tparam_class(names) == TPARAM_NAMES && isa(types, DataType) &&
                    types.name === Tuple.name && !isvatuple(types) &&
                    length(types.parameters) == length(names)
-                accepted &= accepted_tparams(types, v, walking)
+                accepted &= accepted_tparams(types, v, seen, inner)
             else
                 return 0x00
             end
@@ -2029,6 +2039,7 @@ function accepted_tparams(@nospecialize(t), v::TypeVar, walking::Vector{DataType
         if !(wv.lb === Bottom && wv.ub === Any) && wv !== v
             p === v || return 0x00
             (has_free_typevars(wv.lb) || has_free_typevars(wv.ub)) && return 0x00
+            (has_free_typevars(v.lb) || has_free_typevars(v.ub)) && return 0x00
             (wv.lb <: v.lb && v.ub <: wv.ub) || return 0x00
         end
         # and so are the other parameters against bounds that depend on this one
@@ -2038,18 +2049,16 @@ function accepted_tparams(@nospecialize(t), v::TypeVar, walking::Vector{DataType
                 t.parameters[j] === wj || return 0x00
             end
         end
-        accepted &= accepted_tparams_in(p, v, TPARAM_ANY, walking)
+        accepted &= accepted_tparams_in(p, v, TPARAM_ANY, seen, inner)
     end
     # the supertype is instantiated with these parameters as well
-    push!(walking, t)
-    accepted &= accepted_tparams_in(t.super, v, 0x00, walking)
-    pop!(walking)
-    return accepted
+    return accepted & accepted_tparams_in(t.super, v, 0x00, seen, inner)
 end
 # the classes of parameters for `v` that are valid in `p`, a part of a type where the classes
 # `direct` are valid
-accepted_tparams_in(@nospecialize(p), v::TypeVar, direct::UInt8, walking::Vector{DataType}) =
-    p === v ? direct : has_typevar(p, v) ? accepted_tparams(p, v, walking) : TPARAM_UNUSED
+accepted_tparams_in(@nospecialize(p), v::TypeVar, direct::UInt8, seen::IdSet{Any},
+                    inner::Vector{UnionAll}) =
+    p === v ? direct : has_typevar(p, v) ? accepted_tparams(p, v, seen, inner) : TPARAM_UNUSED
 
 # the class of the parameter `x` (see `accepted_tparams`), or `0x00` if it is not valid
 function tparam_class(@nospecialize x)
@@ -2129,7 +2138,8 @@ function apply_type_nothrow(𝕃::AbstractLattice, argtypes::Vector{Any}, @nospe
     headtype === TypeEq && return typeeq_apply_type_nothrow(𝕃, argtypes)
     headtype === Core.TypeEgal && return typeegal_apply_type_nothrow(𝕃, argtypes)
     # If every parameter is known (or known up to `==`), `apply_type_tfunc` instantiated the
-    # type with them, so that `rt` would have been `Bottom` if that had thrown.
+    # type with them, so that `rt` would have been `Bottom` if that had thrown. (This is not exact
+    # for the length of a `Vararg`: it can be a `Union`, but not a tuple type that is `==` to it.)
     allexact = true
     for i = 2:length(argtypes)
         ai = widenslotwrapper(argtypes[i])
@@ -2146,7 +2156,6 @@ function apply_type_nothrow(𝕃::AbstractLattice, argtypes::Vector{Any}, @nospe
     isa(headtype, UnionAll) || return false
     allexact && return true
     uw = unwrap_unionall(headtype)
-    walking = DataType[]
     u = headtype
     for i = 2:length(argtypes)
         isa(u, UnionAll) || return false
@@ -2154,7 +2163,11 @@ function apply_type_nothrow(𝕃::AbstractLattice, argtypes::Vector{Any}, @nospe
         v = u.var
         # the classes of parameters that `apply_type` accepts where `v` occurs, including the
         # bounds of the type variables that follow it
-        accepted = accepted_tparams_in(u.body, v, 0x00, walking)
+        inner = UnionAll[]
+        accepted = accepted_tparams_in(u.body, v, 0x00, IdSet{Any}(), inner)
+        for t in inner # this can add to `inner`
+            accepted &= accepted_tparams_in(t.body, t.var, 0x00, IdSet{Any}(), inner)
+        end
         accepted == 0x00 && return false
         unconstrained = v.lb === Bottom && v.ub === Any
         if ⊑(𝕃, ai, TypeVar)

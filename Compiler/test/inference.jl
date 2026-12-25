@@ -7276,6 +7276,12 @@ struct ApplyTypeNothrowDep{S, T<:S} end
 const ApplyTypeNothrowAlias{X} = ApplyTypeNothrowInt{X}
 const ApplyTypeNothrowMaybe{T} = Union{T, Nothing}
 const ApplyTypeNothrowNT{N, Y} = Tuple{NamedTuple{N, Tuple{Int}}, Y}
+const ApplyTypeNothrowVa{X, N} = Tuple{X, Vararg{Union{}, N}}
+const ApplyTypeNothrowEqual{A, B} = Ref{Vector{Tuple{S}} where Union{A,B}<:S<:Union{A,B}}
+const ApplyTypeNothrowBound{X, Z<:X} = Rational{Z}
+const ApplyTypeNothrowNames{X} = NamedTuple{Vector{X}, Tuple{Int}}
+const ApplyTypeNothrowUpper{N, A} = Tuple{Tuple{S, Vararg{Vector{S}, N}} where S<:A}
+const ApplyTypeNothrowNested = foldl((t, _) -> Vector{t}, 1:20; init=T) where T
 abstract type ApplyTypeNothrowAbsTree{T} end
 struct ApplyTypeNothrowTree{T} <: ApplyTypeNothrowAbsTree{ApplyTypeNothrowTree{T}} end
 applytypenothrow_kw(; a) = a
@@ -7294,12 +7300,17 @@ applytypenothrow_typeofslot(x) = (T = typeof((x,)); NamedTuple{(:a,), T}; x)
             (a -> GenericMemory{:not_atomic,Int,a}, Int),
             (T -> NamedTuple{(:a,:b),T}, Type{<:Tuple{Union{Int,String},Int}}),
             (Y -> ApplyTypeNothrowNT{(:a,:b),Y}, DataType),
+            (X -> ApplyTypeNothrowNames{X}, Type),
+            (X -> ApplyTypeNothrowVa{X,1}, DataType),
+            (T -> ApplyTypeNothrowEqual{T,T}, Type),
+            (A -> ApplyTypeNothrowUpper{0,A}, Type),
             # a `Const` result of union splitting, where another split throws
             (c -> ApplyTypeNothrowInt{c ? Int : String}, Bool),
             (c -> NamedTuple{(:a,), c ? Tuple{Int} : Tuple{Int,Int}}, Bool),
             (T -> Tuple{Vararg{Int, Union{T, Nothing}}}, DataType)]
         @test !Compiler.is_nothrow(Base.infer_effects(f, (argtype,)))
     end
+    @test !Compiler.is_nothrow(Base.infer_effects((X, Z) -> ApplyTypeNothrowBound{X,Z}, (Type, Type)))
     @test_throws TypeError (c -> ApplyTypeNothrowInt{c ? Int : String})(Base.inferencebarrier(false))
     @test Compiler.is_nothrow(Base.infer_effects(c -> ApplyTypeNothrowInt{c ? Int : Int8}, (Bool,)))
     # an `apply_type` call that always throws must keep its exception handler
@@ -7314,6 +7325,7 @@ applytypenothrow_typeofslot(x) = (T = typeof((x,)); NamedTuple{(:a,), T}; x)
     @test Compiler.is_nothrow(Base.infer_effects(x -> GenericMemory{:not_atomic,eltype(x),Core.CPU}, (Vector{<:Real},)))
     @test Compiler.is_nothrow(Base.infer_effects(T -> NTuple{3,T}, (DataType,)))
     @test Compiler.is_nothrow(Base.infer_effects(T -> ApplyTypeNothrowTree{T}, (DataType,)))
+    @test Compiler.is_nothrow(Base.infer_effects(T -> ApplyTypeNothrowNested{T}, (DataType,)))
 end
 
 # `getindex(::SimpleVector, ::Int)` should be concrete-evaluated
