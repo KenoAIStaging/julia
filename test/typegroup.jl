@@ -697,16 +697,46 @@ using Test
         end))
 
         # sizeof on outer incomplete type from nested struct — errors because
-        # the inner struct constructor has free type variables (the outer TypeVar)
+        # the inner struct has a field with a free type variable (the outer TypeVar)
         @test_throws ArgumentError eval(:(struct TG_60919_C
             x::(struct TG_60919_C_Inner; y::TG_60919_C; end; Core.sizeof(TG_60919_C); TG_60919_C_Inner)
         end))
 
         # nested struct referencing incomplete outer type — errors because
-        # the inner struct constructor has free type variables
+        # the inner struct has a field with a free type variable
         @test_throws ArgumentError eval(:(struct TG_60919_D
             x::(struct TG_60919_D_Inner; y::TG_60919_D; end; TG_60919_D_Inner)
         end))
+    end
+
+    # A type defined inside of a struct's definition would keep the TypeVars that stand for
+    # the outer struct and its parameters, also if it has no default constructor
+    @testset "nested definition that refers to the outer struct" begin
+        for (inner, part, ref) in (
+                (:(struct TG_NestInner; x::TG_NestOuter; TG_NestInner() = new(); end), "type of x", "TG_NestOuter"),
+                (:(struct TG_NestInner; x::Vector{TG_NestOuter}; TG_NestInner() = new(); end), "type of x", "TG_NestOuter"),
+                (:(struct TG_NestInner; x::TG_NestOuter{Int}; TG_NestInner() = new(); end), "type of x", "TG_NestOuter"),
+                (:(struct TG_NestInner; x::Int; y::P; TG_NestInner() = new(); end), "type of y", "P"),
+                (:(struct TG_NestInner <: Ref{TG_NestOuter}; TG_NestInner() = new(); end), "supertype", "TG_NestOuter"),
+                (:(struct TG_NestInner{T<:TG_NestOuter}; TG_NestInner{T}() where {T} = new(); end), "bound of T", "TG_NestOuter"),
+                (:(abstract type TG_NestInner <: Ref{TG_NestOuter} end), "supertype", "TG_NestOuter"),
+                (:(abstract type TG_NestInner{T>:P} end), "bound of T", "P"),
+                (:(primitive type TG_NestInner <: Ref{TG_NestOuter} 8 end), "supertype", "TG_NestOuter"))
+            @test_throws "$part references $ref, which is neither" @eval struct TG_NestOuter{P}
+                x::($inner; TG_NestInner)
+            end
+            @test !isdefined(@__MODULE__, :TG_NestInner)
+            @test !isdefined(@__MODULE__, :TG_NestOuter)
+        end
+        # its own parameters and other bound variables are allowed
+        @eval struct TG_NestOkOuter{P}
+            x::(struct TG_NestOkInner{P,Q<:Ref{P}} <: Ref{P}
+                    x::P
+                    y::Vector{<:Vector{S} where S<:Q}
+                    TG_NestOkInner{P,Q}(x) where {P,Q} = new(x, Vector{Q}[])
+                end; TG_NestOkInner{P,Ref{P}})
+        end
+        @test TG_NestOkOuter{Int}(TG_NestOkInner{Int,Ref{Int}}(1)).x.x === 1
     end
 
     # Constructing a typegroup type while types are still being defined should error, not crash
