@@ -206,11 +206,11 @@ end
 # A handler may use any value from before its `try`. Code generation then keeps the object that the
 # value refers to alive until the function returns. But it clears the slot of a `PhiCNode` when the
 # `try` is left (JuliaLang/julia#52533). So a value that neither the body nor what follows it uses goes
-# through a `PhiCNode`, as in `needs_phic` of `slot2reg`. One that they use too stays alive anyway.
+# through a `PhiCNode`. One that they use too stays alive anyway.
 #
-# `slot2reg` does it in a loop too, for a value from before the loop, if the body always leaves the
-# loop. That takes a phi node at the start of the loop, for the value from the handler. Not done here:
-# such an object lives until the function returns.
+# `slot2reg` does it for each variable that a handler reads, also if the variable is set before a loop
+# that repeats the `try`. That takes a phi node at the start of the loop, for the value from the
+# handler. Not done here: such an object lives until the function returns.
 #
 # The body itself does not say this: to a pass, a part of the state that is always the same is that
 # value. So it is decided here, by the uses that are left.
