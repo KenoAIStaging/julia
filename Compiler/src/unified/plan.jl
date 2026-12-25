@@ -1107,6 +1107,20 @@ function givesundef(w::Rewrite, i::Int, base::Int, j::Int)
     end
     return anyadded(c -> isundef(p, newfeed(p, c, i)), p, nrows(b) + j)
 end
+"""
+Is the type of one of the rows after `base` news about the value that row `i` gives it? Then the join stays for that type,
+though it has one source only: it is no promise, so no `refine` can say it.
+"""
+function givesless(p::Plan, i::Int, base::Int)
+    b = p.ir.body
+    for k in 1:noperands(b, i)
+        d = base + k
+        (isdropped(p, d) || !isempty(p.to) && p.to[d] !== NOVALUE) && continue
+        x = resolve(p, operand(b, i, k))
+        isrow(x) && saysmore(rowtype(p, d), rowtype(p, rowof(x))) && return true
+    end
+    return false
+end
 startsundef(w::Rewrite, X::Int, r::Int) = givesundef(w, X, first(params(w.old.body, r)) - 1, r)
 
 # Can the rows of region `r` of `X` stand in the region around it?
@@ -1118,6 +1132,7 @@ function canflatten!(w::Rewrite, X::Int, r::Int)
         i = terminator(b, r)
         w.exits[r] == 1 && kind(b, i) === K_EXIT && aux(b, i) == X && !isdropped(w.plan, i) || return false
         givesundef(w, i, lastrow(b, X), outjoin(b, X)) && return false
+        givesless(w.plan, i, lastrow(b, X)) && return false
     end
     return isempty(w.old.columns) || columnsflatten(w.plan, X, r)
 end

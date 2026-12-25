@@ -584,7 +584,7 @@ function joinvariables!(c::Import, v::Int, X::Int)
     for k in 1:n
         i = w.variables[k]
         if j <= last(range) && w.params[j].variable == i
-            bindvariable!(c, K_OUT, v, w.params[j])
+            bindvariable!(c, K_OUT, v, w.params[j], w.common[k].value)
             j += 1
         else
             change!(c, Int(i), w.common[k])
@@ -612,9 +612,17 @@ function comparejumps!(c::Import, j::Int32)
     end
     return nothing
 end
-"Append the `param` or `out` rows for a variable of node `v`, and give it their value."
-function bindvariable!(c::Import, k::Kind, v::Int, p::Param)
+"""
+Append the `param` or `out` rows for a variable of node `v`, and give it their value. If that is always the row
+`x`, they have the type of `x`, and `readvariable!` makes a `refine` of what inference knows more at this place. For
+the type of a join is no promise, while this holds wherever control gets.
+"""
+function bindvariable!(c::Import, k::Kind, v::Int, p::Param, x::Operand=KEEP)
     type, _ = variabletype(c, v, Int(p.variable))
+    if isrow(x) && c.src.states !== nothing && p.variable <= c.src.nslots
+        S = c.b.ir.type[rowof(x)]
+        type !== Union{} && narrows(c.src.states, S, type) && (type = S)
+    end
     loc = nodeloc(c, v)
     x = rowval(row!(c.b, k, 0, type, FLAGS_VALUE, nothing, loc))
     defined = !p.both ? DEFINED : rowval(row!(c.b, k, 0, isinferred(c) ? Bool : Any, FLAGS_VALUE, nothing, loc))
@@ -946,38 +954,39 @@ function takeedge!(c::Import, u::Int, side::Int)
 end
 
 """
-The phis of node `v`, to which only node `u` leads, are what they receive. The type of a phi can say
-more, but it holds only where the value is used: an optimizer narrows it to what the uses need. A
-`refine` is a promise that it holds wherever control gets, so there is none.
+The phis of node `v`, to which only node `u` leads, are what they receive. If the type of a phi says
+more, it is still a join, with one `exit`. For that type holds only where the value is used: an
+optimizer narrows it to what the uses need. A `refine` is a promise that it holds wherever control
+gets, so there is none.
 """
 function onlyedge!(c::Import, v::Int, u::Int)
-    undefined = 0
+    start, n = noperands(c), 0
+    joins = empty!(c.walk.phis)
     for i in phisof(c, v)
         s = Int(c.nodes.phis[i])
         mergesedges(c, v, s) || continue
         x = phioperand!(c, v, i, u)
-        if x === UNDEF
-            undefined += 1
-            continue
+        if x === UNDEF || isrow(x) && saysmore(stmttype(c, s), c.b.ir.type[rowof(x)])
+            start = pushoperand!(c, start, n, x)
+            n += 1
+            push!(joins, s % Int32)
+        else
+            setvalue!(c, s, x)
         end
-        setvalue!(c, s, x)
     end
-    undefined == 0 && return nothing
-    undefinedvalues!(c, undefined, nodeloc(c, v))
-    for i in phisof(c, v)
-        s = Int(c.nodes.phis[i])
-        mergesedges(c, v, s) && phivalue(c, v, i, u).x === UNSET && bindphi!(c, s, K_OUT)
+    n == 0 && return nothing
+    joinofone!(c, start, n, nodeloc(c, v))
+    for s in joins
+        bindphi!(c, Int(s), K_OUT)
     end
     return nothing
 end
-"A `block` whose results are never defined. The `out` rows have to follow."
-function undefinedvalues!(c::Import, n::Int, loc::NTuple{3,Int32})
+"A `block` that gives the `n` operands after the first `start` in the table to the `out` rows, which have to follow."
+function joinofone!(c::Import, start::Int, n::Int, loc::NTuple{3,Int32})
+    xs = Operands(c.b.ir.body.operands, start, n)
     X, rs = operation!(c.b, K_BLOCK, 1, 0, UInt32(0), loc)
     open!(c.b, first(rs))
-    row!(c.b, K_EXIT, X, Any, UInt32(0), nothing, loc)
-    for _ in 1:n
-        operand!(c.b, UNDEF)
-    end
+    row!(c.b, K_EXIT, xs, X, Any, UInt32(0), nothing, loc)
     close!(c.b)
     return nothing
 end
@@ -1187,7 +1196,8 @@ function otherstatement!(c::Import, s::Int, @nospecialize(x))
     elseif isa(x, PhiCNode)
         c.walk.value[c.src.nslots+s] === NOVALUE || return nothing
         # Not in a handler, so there is nothing that could set it.
-        undefinedvalues!(c, 1, stmtloc(c, s))
+        push!(c.b.ir.body.operands, UNDEF)
+        joinofone!(c, noperands(c) - 1, 1, stmtloc(c, s))
         return bindphi!(c, s, K_OUT)
     elseif isa(x, GotoIfNot) # both targets are the same, or one of them is never reached: this only checks the condition
         if ismarked(c, s, MARK_THROWS)

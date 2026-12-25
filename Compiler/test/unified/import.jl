@@ -658,10 +658,42 @@ end
     @test literal(ir.body, x) === Int
     @test rowtype(ir, rowof(y)) === rowtype(ir, rowof(z)) === DataType
     @test rowflag(ir, rowof(y)) & UnifiedIR.FLAG_NOTHROW != 0 && rowflag(ir, rowof(z)) & UnifiedIR.FLAG_NOTHROW == 0
-    # A phi node of one edge can have a narrower type than its value, but that is no promise.
-    code = Any[callof(:identity, Argument(2)), GotoNode(3), PhiNode(Int32[2], Any[SSAValue(1)]), ReturnNode(SSAValue(3))]
-    ir = verified(import_ssa(codeinfo(code; types=Any[Any, Any, Int, Any]), Any[Any, Any], Core.svec()))
-    @test nkind(ir, K_REFINE) == 0 && operands(ir.body, row(ir, K_RETURN)) == [rowval(row(ir, K_CALL))]
+    # A phi node of one edge can have a narrower type than its value. That is no promise, so it is still a join, and no `refine`.
+    x = SSAValue
+    phis(vals, types) = (code = Any[callof(:identity, Argument(2)), GotoNode(3), (PhiNode(Int32[2], Any[y]) for y in vals)..., callof(:tuple, x.(3:2+length(vals))...),
+        ReturnNode(x(3+length(vals)))]; verified(import_ssa(codeinfo(code; types=Any[Any, Any, types..., Any, Any]), Any[Any, Any], Core.svec())))
+    ir = phis(Any[x(1), x(1), 5, Argument(2)], Any[Int, Any, Integer, String])
+    @test nkind(ir, K_REFINE) == 0 && nkind(ir, K_BLOCK) == 1
+    os = outs(ir.body, row(ir, K_BLOCK))
+    @test rowtype.((ir,), os) == [Int, String]
+    @test operands(ir.body, row(ir, K_EXIT)) == [rowval(3), rowval(2)]
+    xs = operands(ir.body, last(findall(i -> kind(ir.body, i) === K_CALL, 1:nrows(ir.body))))
+    @test [xs[2], xs[3], xs[5]] == [rowval(os[1]), rowval(3), rowval(os[2])] && literal(ir.body, xs[4]) == 5
+    @test nkind(phis(Any[x(1), 5], Any[Any, Integer]), K_BLOCK) == 0
+    # The export makes such a phi node, so that nothing is lost on the way through the stored code.
+    code = Compiler.export_ircode(ir).stmts
+    @test count(x -> x isa PhiNode && length(x.edges) == 1, code.stmt) == 2 && !any(x -> x isa PiNode, code.stmt)
+    @test [code.type[i] for i in 1:length(code) if code.stmt[i] isa PhiNode] == [Int, String]
+end
+
+struct Pair2
+    a::Int
+    b::Int
+end
+@noinline maybepair(i)::Union{Nothing,Pair2} = i > 100 ? nothing : Pair2(i, 1)
+"Only a `Pair2` leaves the loop, and what inference knows of `m` there has to get to the read of its field."
+firstpair(i) = (while true; m = maybepair(i); if m === nothing; i -= 200; else; return m.a; end; end)
+"The same with two ways out of the loop."
+firstpair2(i) = (local m; while true; m = maybepair(i); if m === nothing; i -= 200; else; i > 50 && break; i < 7 && break; end; i += 1; end; m.a + i)
+@testset "a variable that inference has narrowed" begin
+    # Always the same value leaves the loop, so the `out` row has its type, and what is known behind the loop is a promise.
+    for f in (firstpair, firstpair2)
+        ir = frominferred(f, (Int,))
+        o = only(i for i in 1:nrows(ir.body) if kind(ir.body, i) === K_REFINE && rowtype(ir, i) === Pair2 &&
+            kind(ir.body, rowof(operand(ir.body, i, 1))) === K_OUT)
+        @test rowtype(ir, rowof(operand(ir.body, o, 1))) === Union{Nothing,Pair2}
+        @test f(150) == run(ir, f, 150) && f(3) == run(ir, f, 3)
+    end
 end
 
 @testset "the type of a phi node is no promise" begin

@@ -7,7 +7,7 @@
 # everything, because each value but that of a loop parameter is seen before its uses. In others the driver repeats `dead!`.
 
 using .UnifiedIR: COPY, CUT, DROP, NOHANDLER, NOINTS, NOOPERANDS, PUT1, PUT2, action,
-    anyadded, columnsflatten, eachadded, lastrow, newfeed
+    anyadded, columnsflatten, eachadded, lastrow, newfeed, saysmore
 
 # What is known of a row ...
 const ROW_REACHED = 0x01 # Control may get here. A row that the plan drops counts: others may be inserted before it.
@@ -701,7 +701,8 @@ end
 """
 Is there no need for the operation in row `X`, which stays? A `block` can go, as the walk of `rebuild` will decide, if one
 `exit` at most leaves it, at the end, with values. A `loop` that is never restarted is at most a `block`, unless a
-parameter starts without a value.
+parameter starts without a value. A `block` whose result has a type that says more than its value stays for this type,
+which is no promise.
 """
 function dissolves(s::DeadCode, X::Int)
     p = s.p
@@ -716,7 +717,7 @@ function dissolves(s::DeadCode, X::Int)
         return s.region[r] & OP_CONTINUED === 0x00 && !givesundef(s, X, i) && !waitsforstart(p, X)
     end
     isunordered(b, r) === isunordered(b, regionof(b, X)) || return false
-    e == 0 || atend && !givesundef(s, e, lastrow(b, X)) || return false
+    e == 0 || atend && !givesundef(s, e, lastrow(b, X)) && !givesless(s, e, lastrow(b, X)) || return false
     return isempty(p.ir.columns) || columnsflatten(p, X, r)
 end
 "Does row `i`, whose operands go to the rows after `base`, give no value to one that is used?"
@@ -724,6 +725,16 @@ function givesundef(s::DeadCode, i::Int, base::Int)
     xs = operands(s.p, i)
     for q in 1:length(xs)
         isused(s, base + q) && resolve(s.p, xs[q]) === UNDEF && return true
+    end
+    return false
+end
+"Is the type of one of the rows after `base` that are used news about the value that row `i` gives it?"
+function givesless(s::DeadCode, i::Int, base::Int)
+    xs = operands(s.p, i)
+    for q in 1:length(xs)
+        isused(s, base + q) || continue
+        x = resolve(s.p, xs[q])
+        isrow(x) && saysmore(rowtype(s.p, base + q), rowtype(s.p, rowof(x))) && return true
     end
     return false
 end

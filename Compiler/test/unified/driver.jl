@@ -72,6 +72,42 @@ dispatched(a::Tuple) = nothing
     @test calls(Compiler.unified_passes(Compiler.convert_to_ircode!(opt.src, opt), opt.src, opt)) == [0, 0]
 end
 
+struct Fields
+    a::Int
+    b::Int
+end
+@noinline maybefields(i)::Union{Nothing,Fields} = i > 100 ? nothing : Fields(i, 1)
+"Only a `Fields` leaves the loop."
+@inline leavesloop(i) = (while true; m = maybefields(i); if m === nothing; i -= 200; else; return m.a; end; end)
+"The passes find out that `c` holds `true`. Then one source of the join is left, and that alone says less than the join."
+@inline function onesource(i)
+    m = maybefields(i)
+    c = Ref(true)
+    if c[]
+        m isa Fields || return 0
+        note(1)
+    else
+        m = Fields(i, 2)
+        note(2)
+    end
+    return m.a
+end
+fromloop(i) = leavesloop(i) + 1
+fromsource(i) = onesource(i) + 1
+@testset "a type that only a join says is not lost" begin
+    getfield_(ir, x) = Meta.isexpr(x, :call) && Compiler.singleton_type(Compiler.argextype(x.args[1], ir)) === getfield
+    for f in (leavesloop, onesource, fromloop, fromsource)
+        # in the code that is stored, and that others inline
+        ir, T = only(Base.code_ircode(f, (Int,)))
+        reads = Any[x for x in ir.stmts.stmt if getfield_(ir, x)]
+        @test length(reads) == 1 && T === Int
+        @test all(x -> Compiler.widenconst(Compiler.argextype(x.args[2], ir)) === Fields, reads)
+        ir.argtypes[1] = Tuple{}
+        @test f(150) == Core.OpaqueClosure(ir)(150)
+    end
+    @test leavesloop(150) == -50 && fromloop(3) == 4 && onesource(150) == 0 && fromsource(3) == 4
+end
+
 @testset "where to stop" begin
     code(on, until) = sprint(show, Compiler.typeinf_ircode(nativeinterpreter(on), calledinstance(finalizes, (Int,)), until)[1])
     names, others = map(on -> Compiler.pass_names(nativeinterpreter(on)), (true, false))

@@ -106,7 +106,7 @@ end
 
 @testset "a region takes the place of its operation" begin
     flat(p) = putregion!(p, row(p, K_IF), 1)
-    # its rows stand there, and the values it leaves with are used directly, also where the type of the join says more: that is no promise
+    # its rows stand there, and the values it leaves with are used directly
     @test gives(flat, """
         func(%c::Bool, %x) {
           if ^X %c {
@@ -115,13 +115,17 @@ end
           } else {
             exit ^X (1, 2, 3)
           }
-          out %p::Int, %q::Int, %r::Int
+          out %p::Int, %q, %r::Int
           return %q
         }""", """
         func(%c::Bool, %x) {
           %a = call +(%x, 1)::Int
           return %x
         }""")
+    # The type of the join says more than the value does. That is no promise, so no `refine` says it: a `block` with one source.
+    narrower(change!, after) = gives(p -> (flat(p); change!(p)), "func(%c::Bool, %x) {\n if %c {\n exit (%x, %x)\n } else {\n exit (1, 2)\n }\n out %p, %q::Int\n %r = call tuple(%p, %q)\n return %r\n}", after)
+    @test narrower(p -> nothing, "func(%c::Bool, %x) {\n block [flag=0x478] {\n exit (%x, %x)\n }\n out %p, %q::Int\n %r = call tuple(%p, %q)\n return %r\n}")
+    @test narrower(p -> (forward!(p, row(p, K_OUT, 2), rowval(2)); drop!(p, row(p, K_OUT, 2))), "func(%c::Bool, %x) {\n %r = call tuple(%x, %x)\n return %r\n}")
     # an earlier exit: a `block`
     twoexits = """
         func(%c::Bool, %d::Bool) {

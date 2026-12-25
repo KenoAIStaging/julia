@@ -321,6 +321,18 @@ Column(name::Symbol, @nospecialize(default); @nospecialize(remap=nothing), @nosp
 "The same column without values."
 emptycolumn(c::Column) = Column(c.name, Any[], c.default, c.remap, c.derive, c.canreplace, c.uses)
 
+"""
+Is the type `T` of a join news about a value of type `S` that comes in? What only the lattice knows does not count: no
+stored code can say it.
+"""
+function saysmore(@nospecialize(T), @nospecialize(S))
+    T, S = typeonly(T), typeonly(S)
+    return T !== Any && T !== Union{} && T !== S && !(S <: T)
+end
+"`Any` also stands for lattice elements of the inference that this module does not know."
+typeonly(@nospecialize(T)) = T isa Type ? T : T isa Core.Const ? typeof(T.val) :
+    T isa Core.PartialStruct ? T.typ : T isa Core.PartialOpaque ? T.typ : Any
+
 const NOCOLUMNS = Column[] # shared by all bodies without columns
 const NOINTS = Int32[]    # the same for vectors that are often not needed
 const NOOPERANDS = Operand[]

@@ -754,7 +754,7 @@ function join!(x::Layout, os::UnitRange{Int}, list::Int)
     phis = false
     for k in 1:length(os)
         v = agreed(x, list, k)
-        if v === VARIES || x.edges[list].next != 0 && losestype(x, os[k], operand(b, Int(x.edges[list].row), k))
+        if v === VARIES || losestype(x, os[k], operand(b, Int(x.edges[list].row), k))
             phis || startblock!(x, v !== VARIES)
             phis = true
             phi!(x, os[k], k, 0)
@@ -780,17 +780,11 @@ function agreed(x::Layout, e::Int, k::Int)
 end
 
 """
-Does the join `i` say more than the value `y` that all give it? If there are several, it stays then, as a phi node of the
-narrower type. That type may hold only where the join is used, because optimizers narrow it to what the uses need, so it
-cannot be a `PiNode`.
+Does the join `i` say more than the value `y` that all give it? Then it stays, as a phi node of the narrower type, also if
+it has one edge only. That type may hold only where the join is used, because optimizers narrow it to what the uses need, so
+it cannot be a `PiNode`.
 """
-function losestype(x::Layout, i::Int, y::Operand)
-    T = rowtype(x.ir, i)
-    (T === Any || !isrow(y)) && return false
-    S = rowtype(x.ir, rowof(y))
-    return T !== S && !(typeonly(S) <: typeonly(T))
-end
-typeonly(@nospecialize(T)) = T isa Type ? T : T isa Core.Const ? typeof(T.val) : T isa Core.PartialStruct ? T.typ : Any
+losestype(x::Layout, i::Int, y::Operand) = isrow(y) && saysmore(rowtype(x.ir, i), rowtype(x.ir, rowof(y)))
 
 "A phi node for the binder `i`: the `k`-th operands of the rows of `x.incoming`, or of `row` if it is not 0."
 phi!(x::Layout, i::Int, k::Int, row::Int) = valuestmt!(x, i, phinode(x, k, row))

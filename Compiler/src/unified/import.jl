@@ -228,6 +228,7 @@ struct Walk
     undefined::Vector{Bool}
     before::Vector{Int32}         # the number of parameters of a handler before those of a variable
     operands::Vector{Operand}
+    phis::Vector{Int32}           # those that stay a join though only one edge leads to them
 end
 
 """
