@@ -544,7 +544,12 @@
                                         ""
                                         "#")
                                     (or und '_) "#"
-                                    (string (current-julia-module-counter '())))))))
+                                    (string (current-julia-module-counter '()))))))
+         ;; an overlay definition returns the new method, not the function. of the methods
+         ;; defined here, choose the one for calls with no keyword args.
+         (overlay-method (and (overlay? name) (make-ssavalue)))
+         (save-overlay-method (lambda (def)
+                                (if overlay-method `(= ,overlay-method ,def) def))))
       ;; this is a hack: nest these statements inside a call so they get closure
       ;; converted together, allowing all needed types to be defined before any methods.
       `(call (core ifelse) (false) (false) (block
@@ -565,7 +570,7 @@
           rett)
 
         ;; call with no keyword args
-        ,(method-def-expr-
+        ,(save-overlay-method (method-def-expr-
           name positional-sparams pargl-all
           `(block
             ,@(keep-first linenum? (without-generated prologue))
@@ -577,7 +582,7 @@
                                        ,@splatted-vararg))))
                (if ordered-defaults
                    (scopenest keynames vals ret)
-                   ret))))
+                   ret)))))
 
         ;; call with unsorted keyword args. this sorts and re-dispatches.
         ,(method-def-expr-
@@ -654,9 +659,10 @@
                               ,@(if (null? restkw) '() (list rkw))
                               ,@(map arg-name pargl)
                               ,@splatted-vararg))))))
-        ;; return primary function
-        ,(if (not (symbol? name))
-             '(null) name)))))
+        ;; return primary function, or method if this is an overlay
+        ,(cond (overlay-method overlay-method)
+               ((symbol? name) name)
+               (else '(null)))))))
 
 ;; prologue includes line number node and eventual meta nodes
 (define (extract-method-prologue body)
