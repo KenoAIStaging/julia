@@ -190,6 +190,35 @@ end
         @test all(at[d] < at[i] || reach[d, i] for i in 1:n for d in needs[i])
     end
     @test ndiffer > 1000
+
+    # In an unordered region what feeds the parameters of a handler may be a later row: here row 10 for parameter 7, which
+    # row 2 needs through the `out` row 9.
+    b = Builder(; unordered=true)
+    n = emit!(b, K_PARAM; type=Int)
+    o, z = standin!(b), standin!(b)
+    x = emit!(b, K_CALL, literalval!(b, -), o)
+    op!(b, K_TRY, (UNDEF, n), function (T, _)
+        emit!(b, K_STASH, columnval(1), z; aux=T)
+        emit!(b, K_EXIT, n; aux=T)
+    end, function (T, _)
+        emit!(b, K_PARAM)
+        emit!(b, K_EXIT, emit!(b, K_PARAM; type=Int); aux=T)
+    end)
+    fulfill!(b, o, emit!(b, K_OUT; type=Int))
+    fulfill!(b, z, emit!(b, K_CALL, literalval!(b, -), n; type=Int))
+    emit!(b, K_RETURN, x)
+    ir = finish!(b)
+    at = invperm(collect(defsfirst(ir.body)))
+    @test isempty(verify(ir)) && at[10] < at[7] < at[9] < at[2]
+end
+
+@testset "what the type of a join says" begin
+    says = UnifiedIR.saysmore
+    @test says(Int, Any) && says(Int, Integer) && says(Tuple{Int}, Core.PartialStruct(Tuple{Any}, Any[Core.Const(1)]))
+    @test !says(Any, Int) && !says(Union{}, Int) && !says(Int, Int) && !says(Integer, Int)
+    # no stored code can say what only the lattice knows
+    @test !says(Core.Const(1), Int) && says(Core.Const(1), Integer)
+    @test !says(Core.PartialStruct(Tuple{Any}, Any[Core.Const(1)]), Tuple{Any}) && says(Core.PartialStruct(Tuple{Int}, Any[Core.Const(1)]), Tuple{Any})
 end
 
 @testset "a row with its operands" begin
@@ -374,7 +403,7 @@ end
     @test isempty(verify(copied))
     setoperand!(copied, 4, 2, UNDEF)
     deleterow!(copied, 11)
-    @test kind(copied.body, 11) === K_NOP
+    @test kind(copied.body, 11) === K_NOP && rowtype(copied, 11) === Any && rowflag(copied, 11) == 0 && rowinfo(copied, 11) === nothing
     @test [p.row for p in verify(copied)] == [12] # which uses it
     @test exact_text(ir) == before # nothing was shared
     for i in (1, 4, 8, 9, 12, 13, 14)
@@ -382,7 +411,7 @@ end
         @test_throws AssertionError replacerow!(copied, i, K_REFINE, (rowval(1),))
     end
     @test_throws AssertionError replacerow!(copied, 7, K_RETURN, (rowval(1),))
-    @test_throws BoundsError setoperand!(copied, 7, 4, UNDEF)
+    @test_throws BoundsError setoperand!(copied, 9, 2, UNDEF) # where the operands of the next row are
 
     b = Builder() # info that comes late, and then more rows
     emit!(b, K_PARAM)

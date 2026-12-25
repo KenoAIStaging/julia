@@ -92,6 +92,12 @@ end
     p = Plan(ir)
     drop!(p, 2)
     @test_throws PlanError rebuild(p)
+    # behind one of several parameters or `out` rows is behind all of them
+    @test gives("func(%x, %y) {\n block ^B {\n exit ^B (%x, %y)\n }\n out %a, %b\n return %b\n}",
+        "func(%x, %y) {\n call sin(%x)\n block ^B {\n exit ^B (%x, %y)\n }\n out %a, %b\n call cos(%a)\n return %b\n}") do p
+        insertafter!(p, 1, K_CALL, (literalval!(p, sin), rowval(1)))
+        insertafter!(p, 5, K_CALL, (literalval!(p, cos), rowval(5)))
+    end
     # a long chain, made from its end
     n = 100_000
     ir = body((b, c, x) -> (foreach(_ -> (x = emit!(b, K_REFINE, x)), 1:n); emit!(b, K_RETURN, x)))
@@ -1132,6 +1138,8 @@ end
         insertrow!(p, 3, K_CALL, (literalval!(p, println),))
     end
     @test n == 4
+    # so does one for an operation, which is not copied then
+    @test gives(p -> callback!(p, 3), text, "func(%f, %c::Bool) {\n unreachable::Union{} [flag=0x478]\n}"; f = (w, i) -> cut!(w))
     # not in an unordered region
     ir = parse_ir("func unordered {\n param %x\n %a = call error(%x)\n return %x\n}")
     p = Plan(ir)
