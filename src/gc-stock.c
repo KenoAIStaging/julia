@@ -3705,6 +3705,9 @@ static void _report_gc_finished(uint64_t pause, uint64_t freed, int full, int re
 static int _jl_gc_collect(jl_ptls_t ptls, jl_gc_collection_t collection) JL_NOTSAFEPOINT
 {
     consume_thread_gc_counts();
+    // Include what `jl_gc_collect` deferred while the GC was disabled. Do this here and not when
+    // the GC is enabled, since other threads could be deferring or reading the counts then.
+    gc_num.allocd += jl_atomic_exchange_relaxed((_Atomic(int64_t)*)&gc_num.deferred_alloc, 0);
 
     // We separate the update of the graph from the update of live_bytes here
     // so that the sweep shows a downward trend in memory usage.
@@ -4202,10 +4205,7 @@ JL_DLLEXPORT int jl_gc_enable(int on)
     ptls->disable_gc = (on == 0);
     if (on && !prev) {
         // disable -> enable
-        if (jl_atomic_fetch_add(&jl_gc_disable_counter, -1) == 1) {
-            gc_num.allocd += gc_num.deferred_alloc;
-            gc_num.deferred_alloc = 0;
-        }
+        jl_atomic_fetch_add(&jl_gc_disable_counter, -1);
     }
     else if (prev && !on) {
         // enable -> disable
