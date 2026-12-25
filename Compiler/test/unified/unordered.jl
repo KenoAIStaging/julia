@@ -13,7 +13,6 @@ include("schedule.jl")
 include("dataflow.jl")
 include("unorderedprograms.jl")
 include("unorderedrandom.jl")
-
 include("unorderedpasses.jl")
 
 #############
@@ -141,6 +140,10 @@ const NOTTAKEN = inputs([(false, true, 1, 2), (false, true, 4, 5)])
     end
     # a program that has more than one result is no test
     @test isopen(run(program(HEADER * read * w * "return %s\n}"), EVEN))
+    # so has one where that value only decides whether something runs, or throws; and one where nobody needs it has not
+    @test isopen(run(program(HEADER * read * w * "%q = call test(%s)\nif %q {\ncall tick(:a, 1)\nexit\n} else {\nexit\n}\nreturn %n\n}"), EVEN))
+    @test isopen(run(program(HEADER * read * w * "%q = call strict(%s)\nreturn %n\n}"), EVEN))
+    @test !isopen(run(program(HEADER * read * w * "%q = call mix(%s, 1)\nreturn %n\n}"), EVEN))
     @test isopen(run(program(HEADER * "%o = new Plain(1, nothing)\n%s = call getfield(%o, :a)\n%w = call setfield!(%o, :a, 2)\nreturn %s\n}"), EVEN))
 end
 

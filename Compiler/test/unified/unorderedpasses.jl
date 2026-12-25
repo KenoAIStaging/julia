@@ -10,6 +10,7 @@ function counted(ir::IR, i::Int)
     return f isa Core.Const ? f.val : k in (K_EXT, K_EXTOP) ? auxvalue(b, i) : kindinfo(k).name
 end
 
+const CALLED = compiled() # what a `foreigncall` does
 const OPEN = "the program has more than one result"
 "Does the scheduler find a circle?"
 iscyclic(ir::IR) = try
@@ -33,11 +34,11 @@ function broken(pass, before::IR, ticks; seeds=1:3, want=(), native::Bool=true)
     isempty(problems) || return "not a valid body: " * join(problems, "; ")
     native &= !any(i -> kind(before.body, i) === K_EXTOP, 1:nrows(before.body))
     for t in ticks, seed in seeds
-        x = run(before, t; clock=clockof, ext=operate, seed)
+        x = run(before, t; clock=clockof, ext=operate, foreign=CALLED, seed)
         w = findfirst(o -> !(o.kind in (:returned, :threw)), x.outcomes)
         w === nothing || return "the program is wrong: $(x.outcomes[w])"
         isopen(x) && return OPEN
-        y = run(after, t; clock=clockof, ext=operate, seed=seed + 1)
+        y = run(after, t; clock=clockof, ext=operate, foreign=CALLED, seed=seed + 1)
         e = lost(x, y)
         e === nothing || return e
         native && seed == first(seeds) || continue

@@ -255,7 +255,15 @@ end
 
 function write!(s::Scheduler, p::Piece)
     if p.kind === :name
-        s.values[p.row] = newoperand(s, p.operands[1])
+        if p.operands[1] === UNDEF # no row but an `exit` may name that
+            j, news = operation!(s.new, K_BLOCK, 1)
+            open!(s.new, news[1])
+            emit!(s.new, K_EXIT, UNDEF; aux=j)
+            close!(s.new)
+            s.values[p.row] = emit!(s.new, K_OUT; type=s.types[p.row])
+        else
+            s.values[p.row] = newoperand(s, p.operands[1])
+        end
     elseif p.kind === :arm
         X = owner(s.old.body, p.row)
         j, news = operation!(s.new, K_BLOCK, 1, 0, UInt32(0), location(s.old.body, X))

@@ -62,21 +62,25 @@ function Order(r::Run; dead::Bool, also=())
         push!(names, (x.tick, loc, k))
         numbers[names[n]] = n
     end
-    private = map(x -> x.kind !== :throw && !isempty(x.memory) && all(p -> get(r.record.private, p[1], false), x.memory), xs)
+    private = areprivate(r)
     counts = .!private .& (dead ? trues(length(xs)) : needed(r, private))
     for name in also
         haskey(numbers, name) && (counts[numbers[name]] = true)
     end
     return Order(numbers, names, closure(xs, counts), counts)
 end
-"All but the reads whose value nobody needs."
-function needed(r::Run, skip=falses(length(r.record.accesses)))
+"Which accesses are only to objects that nobody else sees? They keep their order among each other, but order nothing else."
+areprivate(r::Run) =
+    map(x -> x.kind !== :throw && !isempty(x.memory) && all(p -> get(r.record.private, p[1], false), x.memory), r.record.accesses)
+"All but the reads whose value nobody needs. Those that `skip` marks order nothing, so what only they use is not needed."
+function needed(r::Run, skip=falses(length(r.record.accesses)); start=r.record.returned)
     xs = r.record.accesses
-    all = copy(r.record.returned)
+    all = copy(start)
     foreach(n -> xs[n].kind === :read || skip[n] || union!(all, xs[n].uses), eachindex(xs))
     more = filter!(>(0), collect(all)) # and what a read depends on that is needed itself
     while !isempty(more)
         n = pop!(more)
+        skip[n] && continue
         for d in xs[n].uses
             d < 0 || d in all || (push!(all, d); push!(more, d))
         end
@@ -107,18 +111,23 @@ end
 function isopen(r::Run)
     r.record.open && return true
     xs = r.record.accesses
-    # a read that nobody needs decides nothing, and an order through it need not last (rule 4)
-    counts = needed(r)
-    waits = closure(xs, counts)
+    # A read that nobody needs decides nothing, and an order through it need not last (rule 4). One that decided that
+    # something does not run counts: with another value it may run.
+    counts = needed(r; start=union(r.record.returned, r.record.decided))
+    private = areprivate(r)
+    among = closure(xs, counts)
+    # what a step needs only for such an object, the others in it need not wait for
+    others = closure(xs, counts .& .!private)
     memory = IdDict{Any,Vector{Tuple{Int,Int}}}()
     for (n, x) in enumerate(xs), (object, field) in x.memory
         counts[n] || continue
-        others = get!(Vector{Tuple{Int,Int}}, memory, object)
-        for (k, f) in others
+        waits = private[n] ? among[n] : others[n]
+        before = get!(Vector{Tuple{Int,Int}}, memory, object)
+        for (k, f) in before
             x.tick == xs[k].tick && (f == field || f == 0 || field == 0) && !(x.kind === xs[k].kind === :read) &&
-                !(k in waits[n]) && return true
+                !(k in waits) && return true
         end
-        push!(others, (n, field))
+        push!(before, (n, field))
     end
     return false
 end
@@ -193,7 +202,7 @@ function lost(x::Run, outcomes::Vector{Outcome})
         a.kind === b.kind || return "tick $t: $(a.kind) $(repr(a.value)), and as native code $(b.kind) $(repr(b.value))"
         mine = [n for n in eachindex(xs) if xs[n].tick == t && xs[n].kind === :effect]
         # if a `try` caught something, the rows beside the one that threw may have run or not
-        caught = a.kind === :returned && any(n -> xs[n].tick == t && xs[n].kind === :throw, eachindex(xs))
+        caught = any(x -> x.tick == t && x.kind === :throw && !(a.kind === :threw && x.value === a.value), xs)
         if a.kind === :returned
             samevalue(a.value, b.value) || return "tick $t returns $(repr(a.value)), and as native code $(repr(b.value))"
             total = sum(n -> length(xs[n].value), mine; init=0)

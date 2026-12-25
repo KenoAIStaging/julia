@@ -12,13 +12,13 @@ Who does the work of each part: `:new`, the pass on `UnifiedIR`; `:today`, the p
 """
 const NOPARTS = (; inline=:none, sroa=:none, mutable=:none, globals=:none, dead=:none)
 const NEWPARTS = map(_ -> :new, NOPARTS)
-const TODAYPARTS = merge(map(_ -> :today, NOPARTS), (; mutable=:none))
+const TODAYPARTS = Base.merge(map(_ -> :today, NOPARTS), (; mutable=:none))
 const PARTS = Ref{NamedTuple}(NEWPARTS)
 
 "Calls `f()` while `optimized` uses these parts of the optimizer."
 function withpasses(f; parts...)
     old = PARTS[]
-    PARTS[] = merge(NOPARTS, values(parts))
+    PARTS[] = Base.merge(NOPARTS, values(parts))
     try
         return f()
     finally

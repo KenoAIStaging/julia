@@ -72,12 +72,13 @@ mutable struct Record
     const private::IdDict{Any,Bool}          # is this object, made by the body, still unknown outside?
     const stored::IdDict{Any,Dict{Int,Deps}} # by object and field
     const returned::BitSet
+    const decided::BitSet            # what decides what runs: the conditions of `if`s and clocks, and what a row that may throw uses
     const maybe::Set{Tuple{Int,Int}} # (tick, row): rows that a rule lets run although this run was stopped before them
     open::Bool             # may another order give another result?
     steps::Int
     tick::Int
 end
-Record() = Record(Access[], IdDict{Any,Bool}(), IdDict{Any,Dict{Int,Deps}}(), BitSet(), Set{Tuple{Int,Int}}(), false, 0, 0)
+Record() = Record(Access[], IdDict{Any,Bool}(), IdDict{Any,Dict{Int,Deps}}(), BitSet(), BitSet(), Set{Tuple{Int,Int}}(), false, 0, 0)
 "What all rows of the region that runs wait for."
 mutable struct Context
     conditions::BitSet
@@ -369,6 +370,7 @@ newactivation(m::Machine) = Machine(m.ir, copy(m.values), copy(m.deps), Dict{Int
 
 function arm(m::Machine, i::Int)
     c = usevalue(m, i, operand(m.ir.body, i, 1))
+    m.options.record === nothing || union!(m.options.record.decided, flat(only(depsof(m, i))))
     c isa Bool || return keeping(() -> throw(TypeError(:if, Bool, c)), m, i, Any[c])
     return regions(m.ir.body, i)[c ? 1 : 2]
 end
@@ -448,6 +450,8 @@ function runrow!(m::Machine, i::Int)
     end
     xs = usevalues(m, i)
     v = nothing
+    # with other values it might throw
+    m.options.record === nothing || hasflag(m, i, NOTHROW) || foreach(q -> union!(m.options.record.decided, flat(q)), depsof(m, i))
     deps = recorded(m, i, xs) do
         v = keeping(() -> evaluate(m, i, k, xs), m, i, xs)
     end
@@ -535,7 +539,8 @@ function compiled()
     functions = IdDict{Any,Any}()
     return function (k::Kind, @nospecialize(d), xs::Vector{Any})
         k === K_NEW_OPAQUE_CLOSURE && throw(Stop(:unsupported, 0, "no function can make an opaque closure"))
-        f = get!(functions, d) do
+        # what is kept alive is not in the descriptor
+        f = get!(get!(Dict{Int,Any}, functions, d), length(xs)) do
             names = [Symbol(:x, j) for j in eachindex(xs)]
             rest = copy(names)
             put(x) = x === HOLE ? popfirst!(rest) : x isa Expr ? Expr(x.head, map(put, x.args)...) : x
@@ -594,13 +599,16 @@ function access(m::Machine, i::Int, xs::Vector{Any})
         k === K_GETGLOBAL && isconst(g) && return nothing
         return k === K_GETGLOBAL ? :read : :write, Any[convert(Core.Binding, g) => 0]
     elseif k in (K_CALL, K_INVOKE, K_INVOKE_MODIFY, K_FOREIGNCALL, K_EXT)
-        memory = Any[x => 0 for x in xs if ismutable(x) && !(x isa Union{Module,Type,Function,String,Symbol})]
+        memory = Any[x => 0 for x in passed(m, i, xs) if ismutable(x) && !(x isa Union{Module,Type,Function,String,Symbol})]
         hasflag(m, i, EFFECT_FREE) || return :effect, memory
         # a package flags an operation that reads as one that has an effect
         k === K_EXT || hasflag(m, i, CONSISTENT) || return :read, memory
     end
     return nothing
 end
+"The operands that the callee gets, not those that a `foreigncall` only keeps alive."
+passed(m::Machine, i::Int, xs::Vector{Any}) = kind(m.ir.body, i) === K_FOREIGNCALL ? xs[1:argcount(auxvalue(m.ir.body, i))] : xs
+argcount(ex::Expr) = UnifiedIR.countholes(ex) + length(ex.args[3]::Core.SimpleVector)
 fieldnumber(xs::Vector{Any}) = xs[3] isa Int ? xs[3] : Base.fieldindex(typeof(xs[2]), xs[3], false)
 "The memory orders that row `i` names, if it calls a builtin function that reads or writes a field."
 function memoryorders(m::Machine, i::Int, xs::Vector{Any})
@@ -660,7 +668,7 @@ function recorded(f, m::Machine, i::Int, xs::Vector{Any})
     elseif k === K_NEW
         return Deps(flat(deps[1]), deps[2:end])
     end
-    foreach(x -> escape!(rec, x), g isa Core.Builtin && g in (===, isa, isdefined) ? () : xs)
+    foreach(x -> escape!(rec, x), g isa Core.Builtin && g in (===, isa, isdefined) ? () : passed(m, i, xs))
     return Deps(union(all, self), nothing)
 end
 "An object that a `new` made: until it escapes, reads and writes of it order nothing."
@@ -790,6 +798,7 @@ function guarded!(add, m::Machine, tasks::Vector{Pending}, i::Int, clock, c::Con
     isempty(clock) && return add(c)
     (x, wanted), rest = clock[1], clock[2:end]
     push!(tasks, Pending(i, rowsin((x,)), c, function ()
+        m.options.record === nothing || union!(m.options.record.decided, flat(depsof(m, x)))
         usevalue(m, i, x) === wanted || return
         guarded!(add, m, tasks, i, rest, Context(union(c.conditions, flat(depsof(m, x))), nothing, c.steps))
     end))
@@ -939,7 +948,11 @@ function needed(m::Machine, is::UnitRange{Int})
             push!(todo, (rowof(operand(b, d, 2)), j))
         elseif k === K_REFINE || isbinder(k)
             append!(todo, ((e, n) for e in (k === K_REFINE ? usesof(m, d) : get(given, d, Int[]))))
-            k === K_OUT && append!(todo, ((e, 0) for e in usesof(m, UnifiedIR.outowner(b, d))))
+            k === K_OUT || continue
+            X = UnifiedIR.outowner(b, d)
+            # of what a loop starts with, only what comes through its parameters, and what decides when it ends
+            ds = kind(b, X) === K_ANYLOOP ? (e for i in extent(b, X) if kind(b, i) === K_IF for e in usesof(m, i)) : usesof(m, X)
+            append!(todo, ((e, 0) for e in ds))
         else
             append!(todo, ((e, 0) for e in usesof(m, d)))
         end
