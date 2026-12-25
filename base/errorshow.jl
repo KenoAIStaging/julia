@@ -1695,7 +1695,7 @@ function _UndefVarError_warnfor(io::IO, modules, var::Symbol)
             continue
         end
 
-        binding_m = Base.binding_module(m, var)
+        binding_m = something(Base.binding_module(m, var), m)
         if !haskey(to_warn_about, binding_m)
             to_warn_about[binding_m] = [m]
         else

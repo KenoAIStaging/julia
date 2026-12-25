@@ -1000,7 +1000,8 @@ JL_DLLEXPORT jl_binding_t *jl_get_binding_wr(jl_module_t *m JL_PROPAGATES_ROOT, 
     return b;
 }
 
-// return module of binding
+// Return the module of the binding that `var` resolves to in `m`, or NULL if `var` is a constant
+// that was implicitly imported from several bindings, so that no single module owns it.
 JL_DLLEXPORT jl_module_t *jl_get_module_of_binding(jl_module_t *m, jl_sym_t *var) JL_CANSAFEPOINT
 {
     size_t world = jl_current_task->world_age;
@@ -1010,7 +1011,7 @@ JL_DLLEXPORT jl_module_t *jl_get_module_of_binding(jl_module_t *m, jl_sym_t *var
     if (jl_binding_kind(bpart) == PARTITION_KIND_IMPLICIT_CONST) {
         struct implicit_search_resolution resolution = jl_resolve_implicit_import(b, NULL, world, 0);
         if (!resolution.debug_only_ultimate_binding)
-            jl_error("Constant binding was imported from multiple modules");
+            return NULL;
         b = resolution.debug_only_ultimate_binding;
     }
     return b ? b->globalref->mod : m;
