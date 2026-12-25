@@ -29,7 +29,7 @@ InlineCallee(mi::MethodInstance, ir::UnifiedIR.IR, nargs::Int, isva::Bool, debug
 
 The body of the callee `mi`, whose code is `src`: a `CodeInfo`, an `IRCode`, an `OptimizationState`, the string that
 is stored in `code`, or something of a package for which it has a method of `retrieve_ir_for_inlining`. `src` is not changed.
-As today, an `IRCode` with nodes that still wait for their place has to go through `compact!` first.
+An `IRCode` with nodes that still wait for their place has to go through `compact!` first.
 """
 inlinecallee(mi::MethodInstance, @nospecialize(src)) =
     inlinecallee(mi, apart(retrieve_ir_for_inlining)(mi, src, true)::Tuple{IRCode,SpecInfo,DebugInfo}...)
@@ -42,7 +42,7 @@ function inlinecallee(mi::MethodInstance, src::CodeInfo)
     return InlineCallee(mi, ir, Int(src.nargs), src.isva, src.debuginfo)
 end
 function inlinecallee(mi::MethodInstance, opt::OptimizationState)
-    # Today's inliner simplifies the control flow of a result first. The import drops empty blocks anyway.
+    # `retrieve_ir_for_inlining` simplifies the control flow of a result first. The import drops empty blocks anyway.
     result = opt.optresult
     result === nothing && return inlinecallee(mi, opt.src)
     ir = result.ir
@@ -362,7 +362,7 @@ function inlinesplit!(w::Rewrite, d::Int, split::UnionSplit, args::Vector{Operan
         close!(b)
     end
     if rest && !split.handled_all_cases
-        # As today, the call has no info and only those flags that follow from what it is.
+        # As in `ir_inline_unionsplit!`, the call has no info. Its flags are only those that follow from what it is.
         k = kind(w.plan, d)
         i = row!(b, k, aux(w.plan, d), T)
         for x in args

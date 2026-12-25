@@ -1,7 +1,7 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
 # What it costs to inline a function: `inline_cost_model` for `UnifiedIR`. The costs of the rows are those that
-# `statement_or_branch_cost` has for the statements that stand for them. Jumps have no rows. Today a jump back costs 40, and
+# `statement_or_branch_cost` has for the statements that stand for them. Jumps have no rows. There a jump back costs 40, and
 # nearly all loops have one. Here each region of a `loop` to which control goes back costs 40, however many `continue`s do that.
 # One from a region that comes before is no jump back; there are such only in a loop with several regions.
 

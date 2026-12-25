@@ -228,7 +228,7 @@ function flattenarguments!(p::Plan, state::PassState, i::Int, flag::UInt32, argt
         iteration = Operand[xs[2], x] # and the state, from the second one on
         for j in 1:length(arginfo.each)
             call = arginfo.each[j]
-            # As today, the new row has neither the flags of the whole call nor the info.
+            # As in `rewrite_apply_exprargs!`, the new row has no info, nor the flags, which are those of the whole call.
             y = insertrow!(p, i, K_CALL, iteration, call.rt)
             d = rowof(y)
             item = call_item(call.info, flag, callsignature(p, d)::Signature, state.inlining)

@@ -813,7 +813,7 @@ end
 """
     semiconcrete_ircode(result::SemiConcreteResult)::IRCode
 
-The body of the callee with what is known in this call, for today's inliner and for packages. A new one if the result comes
+The body of the callee with what is known in this call, for the inliner on `IRCode` and for packages. A new one if the result comes
 from `evaluatebody`, whose bodies are shared.
 """
 function semiconcrete_ircode(result::SemiConcreteResult)

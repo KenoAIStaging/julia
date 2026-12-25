@@ -80,7 +80,8 @@ function readflags!(s::OptimizedEffects)
         end
         doesnothing(k) && continue
         if has_flag(flag, IR_FLAGS_NEEDS_EA)
-            # HACK, as today: escape analysis takes long, so only for code that works with the fields of objects
+            # HACK: escape analysis takes long, so only for code that works with the fields of objects. (For a `setfield!` the
+            # answer is always no, see `pushmade!`. But callers want what the analysis finds out about the arguments.)
             if k === K_INVOKE || k === K_NEW || k === K_CALL && calledvalue(ir, i) === setfield!
                 push!(s.pending, i)
             else
@@ -296,7 +297,8 @@ end
 Do the rows in `s.pending` get only objects that are made here and stay here, or that cannot change? Then nobody can see what the
 rows do to them. If the first thing that is neither is an argument, the best to say is `effect_free_if_argmem_only`: each row
 has no effect if it only gets at memory that nobody else sees, so the function has none if that is so of it. What is asked first
-decides that, so the order is that of today: row after row, and each operand with all that it is made of before the next one.
+decides that. For the same answer as on `IRCode` the order is that of `check_all_args_noescape!`: row after row, and each operand
+with all that it is made of before the next one.
 """
 function arelocal!(s::OptimizedEffects, escapes::EscapeAnalysis.RowEscapes)
     ir = s.ir
