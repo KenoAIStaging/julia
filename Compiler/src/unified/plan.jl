@@ -1016,12 +1016,13 @@ function walk!(w::Rewrite, @nospecialize(f), i::Int)
             continue
         end
         ends = isterminator(k)
-        if a === CALLBACK || a === COPY && w.context !== nothing && iscontextual(k)
+        stays = a === COPY || a === CUT
+        if a === CALLBACK || stays && w.context !== nothing && iscontextual(k)
             ends = called!(w, a === CALLBACK ? f : w.context, i)
-        elseif a === COPY && k !== K_NOP
+        elseif stays && k !== K_NOP
             copyrow!(w, i)
-        elseif a === CUT || a === DROP && ends
-            a === CUT && copyrow!(w, i)
+        end
+        if a === CUT ? !ends : a === DROP && ends
             w.b.loc = rowloc(w, b.stmts[i])
             cut!(w)
             note!(w, i)
@@ -1297,8 +1298,8 @@ parameters, one for each. The result is what it returns, or `NOVALUE` if it neve
 - `sparams`: the values of its static parameters, for operands that name one
 - `context`: a function `(x::Rewrite, i)` that is called, like a callback, for each row whose meaning depends on the
   call (`iscontextual`). Within it, `x` is the walk over the callee. `nothing`: they are copied.
-- `action`: that of a `Plan` for `callee` which adds nothing and forwards nothing; empty if all is copied. `replace` is
-  called like `context` for each row that it marks with `CALLBACK`.
+- `action`: that of a `Plan` for `callee` which adds nothing, forwards nothing and drops no `param` or `out` row of an
+  operation that stays; empty if all is copied. `replace` is called like `context` for each row that it marks with `CALLBACK`.
 """
 function splicebody!(w::Rewrite, callee::IR, args::Vector{Operand}; @nospecialize(type=Any), target::Int=0,
                      loc::NTuple{3,Int32}=w.b.loc, sparams::Vector{Operand}=NOOPERANDS, @nospecialize(context=nothing),
@@ -1330,9 +1331,10 @@ function splicebody!(w::Rewrite, callee::IR, args::Vector{Operand}; @nospecializ
     b.loc = around
     if block != 0
         close!(b)
-        return rowval(row!(b, K_OUT, 0, type, FLAGS_VALUE))
+        x.returned === NOVALUE || return rowval(row!(b, K_OUT, 0, type, FLAGS_VALUE))
+        cut!(w) # `action` has left no `return` that control gets to
     end
-    return n == 0 ? NOVALUE : target == 0 ? x.returned : UNDEF
+    return target == 0 || x.returned === NOVALUE ? x.returned : UNDEF
 end
 function countreturns(b::Body, action::Vector{UInt8})
     n = 0
@@ -1365,6 +1367,10 @@ function calleewalk!(w::Rewrite, callee::IR)
     if length(x.region) < nregions(b)
         x.region = regionints(b)
         x.state = regionstates(b)
+    else
+        for r in 1:nregions(b)
+            x.region[r] = Int32(0)
+        end
     end
     return x
 end

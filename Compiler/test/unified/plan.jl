@@ -541,6 +541,94 @@ end
     @test difference(applied(Returns(nothing), p)[1], ir2) === nothing
 end
 
+@testset "callees with plans of their own" begin
+    # the callees one after the other, each with what a function writes into its plan
+    function spliced(callees...; kws...)
+        p = Plan(parse_ir("func(%x::Int) {\n %a = call abs(%x)::Int\n return %a\n}"))
+        callback!(p, 2)
+        new, _ = applied(p) do w, i
+            v = w[rowval(1)]
+            for (text, change!) in callees
+                q = Plan(parse_ir(text))
+                change!(q)
+                v = splicebody!(w, q.ir, [v]; type=Int, q.action, kws...)
+                v === NOVALUE && return
+            end
+            replacewith!(w, v)
+        end
+        return new
+    end
+    first!(p) = putregion!(p, row(p, K_IF), 1)
+    second!(p) = putregion!(p, row(p, K_IF), 2)
+    # The second arm that stays has two exits, not one as in the callee before.
+    one = """
+        func(%x::Int) {
+          %c = call <(%x, 3)::Bool
+          if ^A %c {
+            exit ^A (%x)
+          } else {
+            exit ^A (2)
+          }
+          out %o::Int
+          return %o
+        }"""
+    two = """
+        func(%x::Int) {
+          %c = call <(%x, 3)::Bool
+          if ^A %c {
+            if ^B %c {
+              exit ^A (%x)
+            } else {
+              exit ^B
+            }
+            exit ^A (5)
+          } else {
+            exit ^A (2)
+          }
+          out %o::Int
+          return %o
+        }"""
+    new = spliced((one, first!), (two, first!))
+    @test [interpret(new, Any[x]).value for x in (1, 7)] == [1, 5]
+    # Without its handler a `try` has no state, whatever was in the callee before.
+    handler = """
+        func(%x::Int) {
+          try ^T (undef, %x) {
+            %a = call +(%x, 1)::Int
+            stash ^T (1: %a)
+            exit ^T (%a)
+          } catch {
+            param %e, %s::Int
+            exit ^T (%s)
+          }
+          out %o::Int
+          return %o
+        }"""
+    new = spliced((two, Returns(nothing)), (handler, p -> drophandler!(p, row(p, K_TRY))))
+    @test isempty([i for i in 1:nrows(new.body) if kind(new.body, i) === K_STASH]) && interpret(new, Any[1]).value == 2
+    # The only `return` goes with an arm, or is behind a call that never returns.
+    arm = """
+        func(%x::Int) {
+          %c = call <(%x, 3)::Bool
+          if ^A %c {
+            return %x
+          } else {
+            exit ^A
+          }
+          call error(1)::Union{}
+          unreachable
+        }"""
+    behind = "func(%x::Int) {\n call error(1)::Union{}\n block ^B {\n return %x\n }\n unreachable\n}"
+    for callee in ((arm, second!), (behind, p -> cutafter!(p, 2)))
+        new = spliced(callee)
+        @test kind(new.body, nrows(new.body)) === K_UNREACHABLE && interpret(new, Any[1]).kind === :threw
+    end
+    # What a row means that control does not get past depends on the call, too.
+    context(w, i) = replacewith!(w, emit!(w.b, K_CALL, literalval!(w.b, error), literalval!(w.b, "no")))
+    new = spliced(("func(%x::Int) {\n %p = sparam 1\n return %x\n}", p -> cutafter!(p, 2)); context)
+    @test [kind(new.body, i) for i in 1:nrows(new.body)] == [K_PARAM, K_CALL, K_UNREACHABLE]
+end
+
 @testset "unordered regions" begin
     text = """
         func(%x::Int) unordered {
