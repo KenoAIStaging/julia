@@ -591,7 +591,7 @@ function compute_inlining_cost(interp::AbstractInterpreter, result::InferenceRes
 end
 
 function inline_cost_model(interp::AbstractInterpreter, result::InferenceResult,
-        inline_flag::UInt8, ir::IRCode)
+        inline_flag::UInt8, ir#=::Union{IRCode,UnifiedIR.IR}=#)
 
     inline_flag === SRC_FLAG_DECLARED_NOINLINE && return MAX_INLINE_COST
 

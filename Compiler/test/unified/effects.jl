@@ -1,6 +1,6 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# What optimized code shows of the effects of a function.
+# What optimized code shows of the effects of a function, and what it costs to inline it.
 
 include("effectslib.jl")
 
@@ -455,4 +455,54 @@ const FUNCTIONS = Any[(Finish.localobject, (Int,)), (Finish.calleewrites, (Int,)
     @test shows(allflags(parse_ir(region("unordered")))) === TERMINATES
     @test shows(allflags(parse_ir(package))) === TERMINATES
     @test shows(allflags(parse_ir("func(%f, %x::Int) {\n %y = ext :none(%x)::Int\n return %x\n }"))) === TERMINATES
+end
+
+@testset "cost" begin
+    params = Compiler.OptimizationParams()
+    cost(ir, threshold=1000) = Int(Compiler.inline_cost_model(ir, params, threshold))
+    for (f, types) in FUNCTIONS
+        ir = optimized(f, types)
+        code = export_ircode(ir)
+        back = count(i -> kind(ir.body, i) === K_CONTINUE, 1:nrows(ir.body))
+        for threshold in (100, 1000)
+            if back <= 1
+                @test cost(ir, threshold) == cost(code, threshold)
+            else
+                @test cost(ir, threshold) <= cost(code, threshold)
+            end
+        end
+    end
+    @test cost(optimized(Finish.caught, (Vector{Int},))) == Int(Compiler.MAX_INLINE_COST)
+    # Each region to which control goes back costs 40, however often it does.
+    @test cost(parse_ir("""
+        func(%f, %x::Int, %c::Bool) {
+            loop ^l (%x) {
+                param %i::Int
+                if ^i %c {
+                    continue ^l (%i)
+                } else {
+                    continue ^l (%x)
+                }
+                unreachable
+            }
+            unreachable
+        }""")) == 40
+    regions(back) = parse_ir("""
+        func(%f, %x::Int, %c::Bool) {
+            loop ^l {
+                continue ^l.2
+            } also {
+                if ^i %c {
+                    continue ^l.2
+                } else {
+                    $back
+                }
+                unreachable
+            }
+            unreachable
+        }""")
+    @test cost(parse_ir("func(%f) {\n loop ^l {\n continue ^l.2\n } also {\n return 1\n }\n unreachable\n }")) == 10 # the least there is
+    @test cost(regions("return 1")) == 40
+    @test cost(regions("continue ^l")) == 80
+    @test cost(regions("continue ^l"), 79) == Int(Compiler.MAX_INLINE_COST)
 end
