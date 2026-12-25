@@ -598,7 +598,7 @@ else
             "assets/julia-manual.css",
             "assets/julia.ico",
         ],
-        analytics = "UA-28835595-6",
+        analytics = ("deploy" in ARGS) ? "UA-28835595-6" : "",
         collapselevel = 1,
         sidebar_sitename = false,
         ansicolor = true,
