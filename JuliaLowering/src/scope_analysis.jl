@@ -76,6 +76,10 @@ mutable struct ScopeResolutionContext <: AbstractLoweringContext
     # hack: if `thisfunction` appears in a lambda's body, generate a local `f`,
     # store it here, and assign `f = slot1` in lambda body resolution
     const thisfunction_var::Dict{ScopeId, IdTag}
+    # For lambdas with a `@nospecialize` or `@specialize` without arguments in
+    # the body: whether the last one was `@nospecialize`.  Entry 0 is for the
+    # module, which is what these annotations apply to at top level.
+    const nospecialize::Dict{ScopeId, Bool}
 end
 
 function contains_softscope_marker(ex)
@@ -411,6 +415,12 @@ function _resolve_scopes(ctx::ScopeResolutionContext, ex::SyntaxTree,
         ex
     elseif k == :softscope
         newleaf(ex, :tombstone)
+    elseif is_argwide_nospecialize_meta(ex)
+        let lam = enclosing_lambda(ctx, scope)
+            key = head(lam.node_id) === :toplevel_lambda ? 0 : lam.id
+            ctx.nospecialize[key] = syntax_name(ex[1]) == "nospecialize"
+        end
+        ex
     elseif !needs_resolution(ex)
         ex
     elseif k == :local
@@ -477,7 +487,9 @@ function _resolve_scopes(ctx::ScopeResolutionContext, ex::SyntaxTree,
             _resolve_scopes(ctx, ex[4], newscope) : nothing
         pop!(ctx.scope_stack)
         @ast ctx ex [k
-            LambdaBindings(self_id, newscope.id, newscope.locals_capt)::lambdabindings
+            LambdaBindings(self_id, newscope.id, newscope.locals_capt,
+                           get(ctx.nospecialize, newscope.id, ctx.nospecialize[0])
+                           )::lambdabindings
             arg_bindings
             [:block sparam_bindings...]
             [:block body_stmts...]
@@ -956,7 +968,8 @@ enclosing lambda form and information about variables captured by closures.
                                   Dict(), Dict{IdTag, IdTag}(),
                                   Dict{IdTag, Vector{IdTag}}(),
                                   enable_soft_scopes,
-                                  world, Dict{ScopeId, IdTag}())
+                                  world, Dict{ScopeId, IdTag}(),
+                                  Dict{ScopeId, Bool}(0 => module_nospecialize(ctx.layer.mod)))
     ex2 = resolve_scopes(ctx2, ex)
     warn && !enable_soft_scopes && (Base.JLOptions().warn_scope == 1) &&
         for b in ctx2.bindings.info
