@@ -36,7 +36,10 @@ yes(tag::Symbol, x::Int) = (event(tag, x); true)
 typeof_token(tag::Symbol, x::Int) = (event(tag, x); Int)
 pairtype_token(tag::Symbol, x::Int) = (event(tag, x); Tuple{Int,Nothing})
 part_token(tag::Symbol, x::Int) = (event(tag, x); Part)
+plain_token(tag::Symbol, x::Int) = (event(tag, x); Plain)
 getter_token(tag::Symbol, x::Int) = (event(tag, x); getfield)
+tuple_token(tag::Symbol, x::Int) = (event(tag, x); tuple)
+one_token(tag::Symbol, x::Int) = (event(tag, x); 1)
 risky(tag::Symbol, x::Int) = (event(tag, x); x % 3 == 0 ? throw(Failure(x)) : 2x + 1)
 # and without: this one may throw, these read memory, this one is what only the package knows
 @noinline strict(x::Int) = x % 3 == 0 ? throw(Failure(x)) : x
@@ -45,6 +48,9 @@ risky(tag::Symbol, x::Int) = (event(tag, x); x % 3 == 0 ? throw(Failure(x)) : 2x
 const READS = Any[look, looked] # they read memory, which their effects say no more when the compiler is done with them
 "As the first row of an ordered block it makes the block wait."
 hold(@nospecialize(xs...)) = nothing
+
+"For a `foreigncall` that does nothing: here it matters what it keeps alive."
+const SAFEPOINT = Expr(:foreigncall, Expr(:tuple, QuoteNode(:jl_gc_safepoint)), Nothing, Core.svec(), 0, QuoteNode(:ccall))
 
 # Operations with a region, which is an activation of its own and ends with `return`.
 struct Once end  # runs it once, and its value is what that returns

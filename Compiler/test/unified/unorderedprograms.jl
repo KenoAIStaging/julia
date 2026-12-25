@@ -246,10 +246,100 @@ example("which type is made", token("""
     %T = call part_token(:y, %k)::Core.Const(Part)
     %p = new %T(%k, 1)::Part [flag=0x478]
     %v = call getfield(%p, 1)"""), SECOND)
+example("which field of a mutable object it is", HEADER * """
+    %y = call yes(:y, 1)::Core.Const(true)
+    %i = call Core.ifelse(%y, 1, 2)
+    %o = new Plain(%n, nothing)
+    %v = call getfield(%o, %i)::Int
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, yes => 1, getfield => 1)
+example("which type a mutable object has", HEADER * """
+    %T = call plain_token(:y, 1)::Core.Const(Plain)
+    %o = new %T(%n, nothing)
+    %v = call getfield(%o, :a)
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, plain_token => 1, :new => 1)
+example("whether a read of a mutable object checks its bounds", HEADER * """
+    %y = call yes(:y, 1)
+    %o = new Plain(%n, nothing)
+    %v = call getfield(%o, :a, %y)
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, yes => 1, getfield => 1)
+example("which function reads a mutable object", HEADER * """
+    %f = call getter_token(:y, 1)::Core.Const(getfield)
+    %o = new Plain(%n, nothing)
+    %v = call %f(%o, :a)::Int [flag=0x478]
+    call tick(:b, %v)
+    return %n
+  }""", tick => 1, getter_token => 1, :new => 1)
+example("a check of a token that holds", HEADER * """
+    %a = call tick(:a, %n)
+    %t = call typeassert(%a, Nothing) [flag=0x1]
+    call tick(:b, %t)
+    return %n
+  }""", tick => 2, typeassert => 0)
+example("a `foreigncall` waits for a token that it keeps", HEADER * """
+    %a = call tick(:a, %n)
+    %o = new Plain(%n, %a)
+    %r = foreigncall SAFEPOINT (%o)::Nothing
+    call tick(:b, %r)
+    return %n
+  }""", tick => 2, :new => 0)
+example("the same in an ordered block that writes it", HEADER * """
+    %a = call tick(:a, %n)
+    block {
+      %o = new Plain(%n, nothing)
+      call setfield!(%o, :b, %a)
+      %r = foreigncall SAFEPOINT (%o)::Nothing
+      exit
+    }
+    return %n
+  }""", tick => 1, :new => 0, setfield! => 0)
 example("which function it is", token("""
     %f = call getter_token(:y, %k)::Core.Const(getfield)
     %p = call tuple(%n, %k)
     %v = call %f(%p, 1)::Int [flag=0x478]"""), SECOND)
+example("which function made what is read", token("""
+    %f = call tuple_token(:y, %k)::Core.Const(tuple)
+    %p = call %f(%n, %k)::Tuple{Int,Int} [flag=0x478]
+    %v = call getfield(%p, 1)"""), SECOND, getfield => 1)
+example("which element of an `svec`", token("""
+    %i = call one_token(:y, %k)::Core.Const(1)
+    %p = call Core.svec(%n, %k)
+    %v = call Core._svec_ref(%p, %i)::Int"""), SECOND, Core._svec_ref => 1)
+example("which side of an `ifelse` it is, where the type says it", token("""
+    %y = call yes(:y, %k)::Core.Const(true)
+    %p = call tuple(%n, %k)
+    %i = call Core.ifelse(%y, %p, 3)::Tuple{Int,Int}
+    %v = call getfield(%i, 1)"""), SECOND, getfield => 1)
+example("which type a value has that comes through a join", token("""
+    if %c unordered {
+      %u = call tick(:u, %k)
+      exit (%u)
+    } else unordered {
+      exit (3)
+    }
+    out %o
+    %v = call isa(%o, Nothing)"""), tick => 3, isa => 1)
+example("which type an object has that a `foreigncall` keeps", HEADER * """
+    %a = call tick(:a, %n)
+    %T = call part_token(:T, %k)::Core.Const(Part)
+    %o = new %T(%n, %a)
+    %r = foreigncall SAFEPOINT (%o)::Nothing
+    call tick(:b, %r)
+    return %n
+  }""", tick => 2, :new => 1)
+example("an object that may fail and that a `foreigncall` keeps", HEADER * """
+    %a = call tick(:a, %n)
+    %v = call Core.ifelse(%c, %n, :no)::Union{Int,Symbol}
+    %o = new Pair{Int,Nothing}(%v, %a)
+    %r = foreigncall SAFEPOINT (%o)::Nothing
+    call tick(:b, %r)
+    return %n
+  }""", tick => 2, :new => 1)
 example("which type `isa` asks for", token("""
     %T = call typeof_token(:y, %k)::Core.Const(Int)
     if %c unordered {

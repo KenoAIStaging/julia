@@ -46,6 +46,7 @@ function mutableobjects(p::Plan)
         T = unwrap_unionall(widenconst(rowtype(p, d)))
         # `new` of an immutable type stands here too, and of an unknown one.
         isa(T, DataType) && ismutabletype(T) && T.name.atomicfields == C_NULL || continue # TODO: atomic fields
+        mayfold(p, operand(p, d, 1)) || continue # who reads a field waits for the type
         push!(objects, MutableObject(d, T, Int32[], ObjectUse[]))
     end
     isempty(objects) && return objects
@@ -188,6 +189,9 @@ function objectuse(p::Plan, o::MutableObject, i::Int, k::Int)
         what = USE_ISDEFINED
     else
         return other
+    end
+    for q in 1:n # What is known of these by their types makes the row wait in an unordered body, and so do they.
+        q == 2 || q == 4 && what === USE_WRITE || mayfold(p, xs[q]) || return other
     end
     name = argextype(xs[3], p)
     isa(name, Const) || return other
@@ -416,7 +420,8 @@ function replacefields!(p::Plan, state::PassState, v::FieldColumns, o::MutableOb
     for field in 1:fieldcount(o.type)
         choosefield!(v, o, field)
         nold = length(v.joins)
-        bits = isbitstype(fieldtype(o.type, field))
+        # What has no reference in it need not be preserved, unless the `foreigncall` may wait for it.
+        bits = isbitstype(fieldtype(o.type, field)) && !hasunordered(b)
         nvalues = length(values)
         for u in o.uses
             u.what === USE_READ && u.field == field || u.what === USE_PRESERVE && !bits || continue
@@ -493,7 +498,7 @@ function preservevalues!(p::Plan, i::Int, o::MutableObject, values::Vector{Pair{
     end
     length(xs) == noperands(p, i) && return nothing # it stood there twice, and this is the second time
     for (j, x) in values
-        j == i && !isbitstype(widenconst(argextype(x, p))) && push!(xs, x)
+        j == i && iskept(p, x) && push!(xs, x)
     end
     replacerow!(p, i, K_FOREIGNCALL, xs, aux(p, i))
     return nothing

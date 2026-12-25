@@ -344,7 +344,7 @@ function foldrow!(s::DeadCode, state::PassState, d::Int)
         if isexact && ⊑(state.lattice, argextype(x, p), T) && mayfold(p, y) && mayfold(p, operand(p, d, 1)) &&
            (!isadded(p, d) || isforwarded(p, d) || ⊑(state.lattice, argextype(x, p), rowtype(p, d)))
             isforwarded(p, d) && return drop!(p, d)
-            c = constoperand!(p, rowtype(p, d))
+            c = mayfold(p, x) ? constoperand!(p, rowtype(p, d)) : NOVALUE
             (c === NOVALUE ? forwardvalue!(p, d, x) : forward!(p, d, c)) && drop!(p, d)
             return nothing
         end
