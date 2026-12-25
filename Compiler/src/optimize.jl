@@ -225,15 +225,18 @@ mutable struct OptimizationState{Interp<:AbstractInterpreter}
     unreachable::BitSet
     bb_states::Vector{Union{Nothing,BBEntryState}}
     insert_coverage::Bool
-    inferred::Union{Nothing,UnifiedIR.IR} # what `src` was made of, if inference worked on `UnifiedIR`; the passes start here
+    # The inferred body if inference worked on `UnifiedIR`, until the passes have run: they start here. Unless `iscoderead`, all that
+    # is said of statements above is about the rows of the `Source`, and `src` is no code before `ir_to_codeinf!`.
+    inferred::Union{Nothing,UnifiedIR.IR}
 end
 function OptimizationState(sv::InferenceState, interp::AbstractInterpreter,
                            opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
     inlining = InliningState(sv, interp, opt_cache)
+    inferred = sv.regions === nothing ? nothing : sv.regions.inferred
+    hascode(sv) || (inferred = inferred_ir(interp, sv))
     return OptimizationState(sv.linfo, sv.src, nothing, sv.stmt_info, sv.mod,
                              sv.sptypes, sv.slottypes, inlining, sv.cfg,
-                             sv.unreachable, sv.bb_states, sv.insert_coverage,
-                             sv.regions === nothing ? nothing : sv.regions.inferred)
+                             sv.unreachable, sv.bb_states, sv.insert_coverage, inferred)
 end
 function OptimizationState(mi::MethodInstance, src::CodeInfo, interp::AbstractInterpreter,
                            opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
@@ -697,6 +700,7 @@ keepsregions(::NativeInterpreter) = true
 # run the optimization work
 function optimize(interp::AbstractInterpreter, opt::OptimizationState{I}, caller::InferenceResult) where {I<:AbstractInterpreter}
     @zone "CC: OPTIMIZER" ir = run_passes(opt.src, opt, nothing, keepsregions(interp))
+    opt.inferred = nothing # a local result keeps `opt`
     if isa(ir, UnifiedIR.IR) || !keepsregions(interp)
         ipo_dataflow_analysis!(interp, opt, ir, caller)
         finishopt!(interp, opt, ir)

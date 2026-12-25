@@ -298,29 +298,33 @@ end
 end
 
 deadconst(x::Int) = x isa String ? 1 : x === 3 # needs no other frame
-@testset "limited accuracy of a row that has no statement" begin
+@testset "a row with limited accuracy" begin
     interp = RegionInterp()
-    limitedframe() = Compiler.InferenceState(Compiler.InferenceResult(instance(deadconst, Int)), :no, interp)
-    a, b = limitedframe(), limitedframe()
-    other = framefor(deadconst, Int)
-    islimited(@nospecialize x) = x isa Compiler.LimitedAccuracy
-    # Two calls got a limited result, for different reasons. How many statements say so themselves?
-    function finished(rows...)
-        frame = limitedframe()
+    newframe() = Compiler.InferenceState(Compiler.InferenceResult(instance(deadconst, Int)), :no, interp)
+    other, cause = framefor(deadconst, Int), newframe()
+    # The frame at its end if a call in `rows` got a limited result, because of `cause` or of the frame itself
+    function finished(rows, own::Bool)
+        frame = newframe()
         Compiler.typeinf_local(interp, frame, Compiler.CurrentState())
-        for (row, cause) in rows
-            frame.ssavaluetypes[row] = Compiler.LimitedAccuracy(frame.ssavaluetypes[row], push!(Compiler.IdSet{Compiler.InferenceState}(), cause))
+        for row in rows
+            frame.ssavaluetypes[row] = Compiler.LimitedAccuracy(frame.ssavaluetypes[row], push!(Compiler.IdSet{Compiler.InferenceState}(), own ? frame : cause))
         end
-        Compiler.finish_regions!(interp, frame)
-        @test map(Compiler.ignorelimited, frame.ssavaluetypes) == other.ssavaluetypes
-        @test issetequal(frame.ssavaluetypes[1].causes, last.(rows))
-        return count(islimited, frame.ssavaluetypes[2:end])
+        isempty(frame.callstack) && push!(frame.callstack, frame)
+        frame.parentid = 1 # as if there were a caller, else nothing can be limited
+        Compiler.finishinfer!(frame, interp, 1, IdDict{Core.MethodInstance,Core.CodeInstance}())
+        return frame
     end
-    n = nrows(other.regions.source.ir.body)
-    rows = filter(i -> rowtype(other.regions.source.ir, i) !== nothing && other.regions.env.types[i] isa Const, 1:n)
-    gone = filter(i -> finished(i => a) == 0, rows)
-    @test length(gone) >= 2
-    @test finished(gone[1] => a, gone[end] => b) == 0
+    regions = other.regions
+    rows = filter(i -> rowtype(regions.source.ir, i) !== nothing && regions.env.types[i] isa Const, 1:nrows(regions.source.ir.body))
+    @test length(rows) == 4 # one of them, the function itself, has no statement
+    for limited in Any[rows..., rows]
+        frame = finished(limited, false)
+        @test frame.result.tombstone && frame.result.src === nothing
+    end
+    for limited in Any[(), rows..., rows] # when its own cycle has ended, no type is limited any more
+        frame = finished(limited, true)
+        @test !frame.result.tombstone && frame.ssavaluetypes == other.ssavaluetypes && frame.src.code == other.src.code
+    end
 end
 
 @testset "the frame has jumps again" begin

@@ -130,7 +130,10 @@ function Compiler.finishinfer!(me::InferenceState, interp::Watched, cycleid::Int
             r.ipo_effects, collect(Any, me.edges), r.overridden_by_const !== nothing, !(r.result isa Compiler.LimitedAccuracy)))
         count!(s, regions === nothing ? :frames_today : :frames_regions)
         regions === nothing || names!(s, m, last(s.typings[m]))
-        regions === nothing || readable!(s, m, last(s.typings[m]), me.src)
+        if regions !== nothing && !r.tombstone
+            regions.inferred === nothing && Compiler.finish_regions!(interp, me) # nobody reads it, but it has to be right
+            readable!(s, m, last(s.typings[m]), me.src)
+        end
     end
     return x
 end

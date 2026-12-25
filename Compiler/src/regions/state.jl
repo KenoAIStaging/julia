@@ -135,7 +135,7 @@ mutable struct RegionState
     env::Environment
     saw_latestworld::Bool
     after::Vector{Union{Fact,Nothing}} # for each row, what is known behind it if it has brought a fact; empty if no row has
-    inferred::Union{Nothing,UnifiedIR.IR} # for the optimizer, from `finish_regions!` on
+    inferred::Union{Nothing,UnifiedIR.IR} # the body that `src` of the frame was made of, if `finish_regions!` has made it
 end
 function RegionState(source::Source, types::Vector{Any})
     same = zeros(Int32, length(types))

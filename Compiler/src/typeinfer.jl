@@ -833,7 +833,6 @@ function finishinfer!(me::InferenceState, interp::AbstractInterpreter, cycleid::
                       opt_cache::IdDict{MethodInstance, CodeInstance})
     # prepare to run optimization passes on fulltree
     @assert isempty(me.ip)
-    finish_regions!(interp, me)
     # inspect whether our inference had a limited result accuracy,
     # else it may be suitable to cache
     bestguess = me.bestguess = cycle_fix_limited(me.bestguess, me, cycleid)
@@ -891,14 +890,20 @@ function finishinfer!(me::InferenceState, interp::AbstractInterpreter, cycleid::
                 me.cache_mode != CACHE_MODE_NULL &&
                 # disable optimization if we've already obtained very accurate result
                 !result_is_constabi(interp, result)
+        if me.regions !== nothing && iscoderead(interp, me)
+            finish_regions!(interp, me)
+            src = me.src
+        end
         if doopt
             result.src = OptimizationState(me, interp, opt_cache)
-        else
+        elseif hascode(me)
             result.src = src # for reflection etc.
+        else
+            result.src = nothing
         end
     end
 
-    maybe_validate_code(me.linfo, src, "inferred")
+    hascode(me) && maybe_validate_code(me.linfo, src, "inferred")
 
     # check global cache again for :invoke use, and put in the opt_cache if it wasn't there at this time
     if isdefined(result, :ci)
@@ -1163,6 +1168,11 @@ function type_annotate!(::AbstractInterpreter, sv::InferenceState)
     slottypes = sv.slottypes
     for i = 1:length(slottypes)
         slottypes[i] = widenslotwrapper(slottypes[i])
+    end
+
+    if !hascode(sv)
+        sv.src.slottypes = slottypes # nothing is assigned to a slot, and `inferred_ir` widens the types of the rows
+        return nothing
     end
 
     # compute the required type for each slot

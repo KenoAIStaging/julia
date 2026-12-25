@@ -563,6 +563,8 @@ is_inferred(sv::InferenceState) = is_inferred(sv.result)
 is_inferred(result::InferenceResult) = result.result !== nothing
 
 was_reached(sv::InferenceState, pc::Int) = sv.ssavaluetypes[pc] !== NOT_FOUND
+"Is `sv.src` code? Else it has one statement per row of a `Source`, and so it stays if nobody reads it, see `iscoderead`."
+hascode(sv::InferenceState) = sv.regions === nothing || sv.regions.inferred !== nothing
 
 struct ComputeTryCatch{T<:Handler} end
 
@@ -779,7 +781,7 @@ end
     InferenceState(result::InferenceResult, source::Source, cache_mode::UInt8, interp)
 
 A frame for inference on `UnifiedIR`, see `region_frame`. Its `CodeInfo` is its own, but for the statements and locations of a
-`NativeInterpreter`'s frame, which belong to `source`: nobody may change them before `finish_regions!` has replaced them.
+`NativeInterpreter`'s frame, which belong to `source`: nobody may change them, see `hascode`.
 
 Other interpreters may have methods that change `src.code` of a new frame, as was possible with lowered code. They get a copy, so that what
 they write does not reach the other frames of the method, with which the code of another interpreter would be wrong. It also has no

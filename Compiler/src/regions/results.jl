@@ -125,12 +125,6 @@ function narrowed!(x::Narrowing, v::Operand)
     return known.value
 end
 
-"A type without `Conditional` and `MustAlias` that still says which frames have limited it."
-function widenwrapped(@nospecialize(typ))
-    isa(typ, LimitedAccuracy) || return widenslotwrapper(typ)
-    return LimitedAccuracy(widenslotwrapper(typ.typ), typ.causes)
-end
-
 "The body of `frame` with its types, flags and infos. It owns all but the infos and what the literals are."
 function typedbody(frame::InferenceState)
     source = (frame.regions::RegionState).source
@@ -141,7 +135,7 @@ function typedbody(frame::InferenceState)
     for i in 1:n
         typ = frame.ssavaluetypes[i]
         k = kind(b, i)
-        types[i] = UnifiedIR.isterminator(k) || isoperation(k) || k === K_STASH ? Any : typ === NOT_FOUND ? Bottom : widenwrapped(typ)
+        types[i] = UnifiedIR.isterminator(k) || isoperation(k) || k === K_STASH ? Any : typ === NOT_FOUND ? Bottom : widenslotwrapper(typ)
         info = frame.stmt_info[i]
         if info !== NoCallInfo()
             infos === UnifiedIR.NOTYPES && (infos = fill!(Vector{Any}(undef, n), nothing))
@@ -156,10 +150,11 @@ end
 """
     inferred_ir(interp, frame::InferenceState)::UnifiedIR.IR
 
-A body of its own for the optimizer: types without `Conditional` and `MustAlias`, flags and infos per row. Where a fact is narrower than
-the type of its row, at the start of a segment or behind the row that brought it, a `refine` stands there if a later row uses it. Control ends with an `unreachable` after a row
+A body of its own for the optimizer, once `finishinfer!` knows that no type is limited: types without `Conditional` and `MustAlias`, flags
+and infos per row. Nothing in `frame` changes. Where a fact is narrower than the type of its row, at the start of a segment or behind the
+row that brought it, a `refine` stands there if a later row uses it. Control ends with an `unreachable` after a row
 of type `Union{}` and where no edge got to; an `if` that cannot throw and has one live arm is that arm, one that always throws
-is a `typeassert`; a handler that nothing reaches is gone. If a call goes with that, its edges are added to those of the frame.
+is a `typeassert`; a handler that nothing reaches is gone.
 """
 function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
     regions = frame.regions::RegionState
@@ -218,13 +213,7 @@ function inferred_ir(interp::AbstractInterpreter, frame::InferenceState)
             i += 1
         end
     end
-    new, to = UnifiedIR.rebuild(p)
-    if !isempty(to) && !isempty(ir.info)
-        for i in 1:nrows(b)
-            info = ir.info[i]
-            info === nothing || to[i] !== NOVALUE || add_edges!(frame.edges, info::CallInfo)
-        end
-    end
+    new, _ = UnifiedIR.rebuild(p)
     return checked(new)
 end
 
@@ -243,16 +232,29 @@ hasnovalue(@nospecialize(stmt)) =
     isa(stmt, UpsilonNode) || isa(stmt, PhiCNode) || isa(stmt, PhiNode) || isexpr(stmt, :the_exception)
 
 """
+    iscoderead(interp, frame::InferenceState)::Bool
+
+Can somebody read `frame.src` or `frame.result.src` as code when the frame has ended, the optimizer of `keepsregions` aside?
+Only then `finish_regions!` is worth its time. `frame` has a result that is not limited.
+"""
+function iscoderead(interp::AbstractInterpreter, frame::InferenceState)
+    frame.cache_mode === CACHE_MODE_NULL && return true # it is not cached, so whoever made it reads it
+    result_is_constabi(interp, frame.result) && return false
+    may_optimize(interp) && return !keepsregions(interp) # the optimizer of a package may be another one
+    return !may_discard_trees(interp) || codegen_cache(interp) !== nothing
+end
+
+"""
     finish_regions!(interp, frame::InferenceState)
 
-Called first in `finishinfer!`, and for a frame without `regions` it does nothing. Puts the inferred body into `regions.inferred`,
-where the optimizer takes it, and back into the goto form in `frame`: `src`, `cfg`, `ssavaluetypes`, `ssaflags`, `stmt_info`,
-`handler_info`, `ssavalue_uses` and `bb_states` then describe the same new code, whose only slots are the arguments. So
-everything behind this point, and every reader of `code_typed` without the optimizer, is as for the other engine.
+Puts the inferred body into `regions.inferred`, where the optimizer takes it, and back into the goto form in `frame`: `src`, `cfg`,
+`ssavaluetypes`, `ssaflags`, `stmt_info`, `handler_info`, `ssavalue_uses` and `bb_states` then describe the same new code, whose only
+slots are the arguments. So every reader of `code_typed` without the optimizer, and every package that asks for inference on
+`UnifiedIR`, finds what the other engine leaves. `finishinfer!` calls this if `iscoderead`. Without it `src` keeps one
+statement per row of the `Source`, which is no code.
 """
 function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
-    regions = frame.regions
-    regions === nothing && return nothing
+    regions = frame.regions::RegionState
     ir = inferred_ir(interp, frame)
     x = UnifiedIR.layout(ir, false)
     src = UnifiedIR.export_codeinfo(x, frame.src)
@@ -267,18 +269,6 @@ function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)
         row = s <= length(x.row) ? Int(x.row[s]) : 0 # 0 if it is for no row; the layout has rows of its own, too
         info = 1 <= row <= length(ir.info) ? ir.info[row] : nothing
         infos[s] = info === nothing ? NoCallInfo() : info::CallInfo
-    end
-    # A row that was limited may have no statement, but whoever decides whether the result can be kept has to know of all causes.
-    causes = nothing
-    for i in 1:length(frame.ssavaluetypes)
-        typ = frame.ssavaluetypes[i]
-        isa(typ, LimitedAccuracy) || continue
-        causes = causes === nothing ? copy(typ.causes) : union!(causes, typ.causes)
-    end
-    causes === nothing || (types[1] = LimitedAccuracy(ignorelimited(types[1]), causes))
-    for i in 1:nrows(ir.body)
-        # The caller sees from `types` whether the result is limited. If it is, the optimizer gets nothing.
-        ir.type[i] = ignorelimited(ir.type[i])
     end
     regions.inferred = ir
     frame.src = src
