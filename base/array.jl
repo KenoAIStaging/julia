@@ -890,13 +890,24 @@ function setindex_widen_up_to(dest::AbstractArray{T}, el, i) where T
     return new
 end
 
+# Whether `itr` surely returns `length(itr)` elements, so that `collect_to!` need not check.
+# Only for integer ranges: the check keeps LLVM from vectorizing loops like `[i^2 for i in 1:n]`,
+# but not those that load their elements from an array.
+has_exact_length(itr) = false
+has_exact_length(::Union{OneTo{<:BitInteger}, UnitRange{<:BitInteger}}) = true
+has_exact_length(itr::Generator) = has_exact_length(itr.iter)
+
 function collect_to!(dest::AbstractArray{T}, itr, offs, st) where T
     # collect to dest array, checking the type of each result. if a result does not
     # match, widen the result type and re-dispatch.
     i = offs
+    ilast = last(LinearIndices(dest))
+    check = !has_exact_length(itr)
     while true
         y = iterate(itr, st)
         y === nothing && break
+        # `itr` may return more elements than its `length` or `axes` promised
+        check && i > ilast && throw_boundserror(dest, i)
         el, st = y
         if el isa T
             @inbounds dest[i] = el
