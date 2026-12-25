@@ -216,7 +216,11 @@ mutable struct PrecompileJob
     # notified when the job is done, or earlier for a circular dependency or if the run is stopped
     const done::Base.Event
     const packages::RequestedPackages
-    PrecompileJob(packages) = new(JOB_PENDING, 0.0, "", IOBuffer(), Int32(0), false, "", false, "", UInt64(0), nothing, Base.Event(), packages)
+    const keep_old_builds::Threads.Atomic{Bool}  # see `compilecache`; the jobs for the same package and flags share it
+    const replaces::Union{Nothing, PrecompileJob}  # the finished job of an earlier request for the same version
+    PrecompileJob(packages, keep_old_builds=Threads.Atomic{Bool}(false), replaces=nothing) =
+        new(JOB_PENDING, 0.0, "", IOBuffer(), Int32(0), false, "", false, "", UInt64(0), nothing, Base.Event(), packages,
+            keep_old_builds, replaces)
 end
 
 is_pending(j::PrecompileJob)    = j.status == JOB_PENDING
@@ -2853,8 +2857,12 @@ cachefile_candidates(pkg::PkgId, sourcespec::Base.PkgLoadSpec) =
 function add_cachefile!(s::PrecompileSession, pkg::PkgId, job::PrecompileJob, cachefile::String)
     @lock s.cache_lock begin
         job.cachefile = cachefile
-        # the latest one first, since `preresolved_closure` takes that one
-        pushfirst!(filter!(!=(cachefile), job.packages.cachepath_cache[pkg]), cachefile)
+        # the unfinished jobs of the earlier requests for this version have to use this file, too
+        while job !== nothing
+            # the latest one first, since `preresolved_closure` takes that one
+            pushfirst!(filter!(!=(cachefile), job.packages.cachepath_cache[pkg]), cachefile)
+            job = job.replaces
+        end
     end
 end
 
@@ -3011,7 +3019,8 @@ function spawn_precompile_tasks!(s::PrecompileSession, packages::RequestedPackag
                             Base.compilecache(pkg, sourcespec, std_wr, std_wr, !s.ignore_loaded;
                                               flags=flags_, cacheflags, loadable_exts, signal_channel=make_signal_channel(),
                                               pid_channel=pid_ch, report_timing=true,
-                                              preresolved=preresolved_closure(s, packages, pkg))
+                                              preresolved=preresolved_closure(s, packages, pkg),
+                                              job.keep_old_builds)
                         end
                         if ret isa Exception
                             mark_soft_error!(job)
@@ -3165,13 +3174,18 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                 @lock s.print_lock for pkgid in keys(new_dd), config in request.configs
                     pkg_config = (pkgid, config)
                     job = get(s.jobs, pkg_config, nothing)
-                    if job === nothing || (@atomic job.done.set) ||
-                            !is_same_package(job.packages, packages, pkgid, get!(Dict{PkgId, Bool}, known, job.packages))
-                        job = s.jobs[pkg_config] = new_jobs[pkg_config] = PrecompileJob(packages)
-                        push!(s.all_jobs, pkg_config => job)
-                    else
+                    same = job !== nothing &&
+                        is_same_package(job.packages, packages, pkgid, get!(Dict{PkgId, Bool}, known, job.packages))
+                    if same && !(@atomic job.done.set)
                         # the jobs that depend on this one use the cache files that it makes
                         @lock s.cache_lock packages.cachepath_cache[pkgid] = job.packages.cachepath_cache[pkgid]
+                    else
+                        keep_old_builds = job === nothing ? Threads.Atomic{Bool}(false) : job.keep_old_builds
+                        # the cache files of two versions can have the same slot, and other jobs can need either
+                        job === nothing || same || (keep_old_builds[] = true)
+                        job = PrecompileJob(packages, keep_old_builds, same ? job : nothing)
+                        s.jobs[pkg_config] = new_jobs[pkg_config] = job
+                        push!(s.all_jobs, pkg_config => job)
                     end
                     jobs[pkg_config] = job
                 end
