@@ -161,6 +161,29 @@ end
     @test length(@atomic Compiler.SOURCE_CACHE.table) == Compiler.SOURCE_PLACES # it does not grow
 end
 
+@testset "the places of a set" begin
+    table = Core.AtomicMemory{Any}(undef, 4 * Compiler.SOURCE_WAYS)
+    foreach(i -> Base.setindex_atomic!(table, :monotonic, nothing, i), eachindex(table))
+    s = source(gcd, Int, Int) # which one it is does not matter here
+    keep!(m) = Compiler.keepsource!(table, Compiler.CachedSource(m, m.source, s))
+    kept(m) = Compiler.keptsource(table, m, m.source) === s
+    sets = Dict{Int,Vector{Method}}()
+    foreach(m -> push!(get!(Vector{Method}, sets, Compiler.sourceset(table, m)), m), methods(Many.f))
+    @test all(set -> set in 0:Compiler.SOURCE_WAYS:length(table) - Compiler.SOURCE_WAYS, keys(sets))
+    set, ms = argmax(set -> length(set[2]), sets)
+    @test length(ms) > Compiler.SOURCE_WAYS # 50 methods, 4 sets
+    full, new = ms[1:Compiler.SOURCE_WAYS], ms[Compiler.SOURCE_WAYS+1]
+    foreach(keep!, full)
+    @test all(kept, full) && !kept(new)
+    @test kept(full[1]) # now `full[2]` is the one that was not used for the longest time
+    keep!(new)
+    @test !kept(full[2]) && all(kept, full[3:end]) && kept(full[1]) && kept(new)
+    @test all(i -> (Base.getindex_atomic(table, :monotonic, i) === nothing) == !(i in set+1:set+Compiler.SOURCE_WAYS), eachindex(table))
+    replaced = Compiler.CachedSource(new, "another code", s)
+    Compiler.keepsource!(table, replaced)
+    @test Compiler.keptsource(table, new, "a third code") === nothing
+end
+
 @testset "while an image is written" begin
     # In processes of their own, with the compiler of the build. Nothing may be inferred between the last two lines that look at the table.
     program = """

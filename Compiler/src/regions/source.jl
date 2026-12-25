@@ -599,26 +599,56 @@ mutable struct CachedSource # mutable, so that it is one object and the table ha
 end
 
 """
-The `Source`s that are kept. Each method has one place in the table, found by its `objectid`, and takes it from the one that was there.
-So nobody waits and nothing has to be emptied: a thread that finds another method there makes its own `Source`, and of two that
-write the last one wins. What is kept is bounded by the number of places. The table is made when it is first needed.
+The `Source`s that are kept. The `objectid` of a method says in which set of `SOURCE_WAYS` places it can stand, and the one that was used
+last stands first in its set. So nobody waits and nothing has to be emptied: a new `Source` goes to the first place, the others move on by one,
+and the last one is gone. A thread that does not find its method makes its own `Source`, and where two write at once a set can
+lose one or have it twice. What is kept is bounded by the number of places. The table is made when it is first needed.
 """
 mutable struct SourceCache
     @atomic table::Union{Nothing,AtomicMemory{Any}}
 end
 const SOURCE_CACHE = SourceCache(nothing)
+const SOURCE_WAYS = 4
 const SOURCE_PLACES = 1024 # a power of two
+const SOURCE_PLACES_OUTPUT = 8192 # for a process that writes an image: it infers much more, and soon ends
 
 "The table. A process that writes an image has one, too: `forgetsources!` takes it away before the image is written."
 function sourcetable()
     table = @atomic :acquire SOURCE_CACHE.table
     table === nothing || return table
-    table = AtomicMemory{Any}(undef, SOURCE_PLACES)
-    for i in 1:SOURCE_PLACES
+    n = generating_output() ? SOURCE_PLACES_OUTPUT : SOURCE_PLACES
+    table = AtomicMemory{Any}(undef, n)
+    for i in 1:n
         Base.setindex_atomic!(table, :monotonic, nothing, i)
     end
     old, success = @atomicreplace :acquire_release :acquire SOURCE_CACHE.table nothing => table
     return success ? table : old
+end
+
+"The place before the set of `def`"
+sourceset(table::AtomicMemory{Any}, def::Method) = Int(objectid(def) & UInt(length(table) ÷ SOURCE_WAYS - 1)) * SOURCE_WAYS
+
+"The `Source` that `table` has for `def`, made of `code`, or `nothing`"
+function keptsource(table::AtomicMemory{Any}, def::Method, @nospecialize(code))
+    set = sourceset(table, def)
+    for k in 1:SOURCE_WAYS
+        cached = Base.getindex_atomic(table, :acquire, set + k)
+        if isa(cached, CachedSource) && cached.method === def && cached.code === code
+            k == 1 || keepsource!(table, cached, k)
+            return cached.source
+        end
+    end
+    return nothing
+end
+
+"Put `new` first in its set. Those before place `k` move on by one, and what was there is gone."
+function keepsource!(table::AtomicMemory{Any}, new::CachedSource, k::Int=SOURCE_WAYS)
+    set = sourceset(table, new.method)
+    for i in set+k:-1:set+2
+        Base.setindex_atomic!(table, :release, Base.getindex_atomic(table, :acquire, i - 1), i)
+    end
+    Base.setindex_atomic!(table, :release, new, set + 1)
+    return nothing
 end
 
 "Drop all that is kept. An image that has the compiler in it would hold on to it."
@@ -639,14 +669,11 @@ function getsource(mi::MethodInstance, world::UInt)
     end
     def = def::Method
     code = def.source # before the import: if somebody replaces it meanwhile, the entry is not valid
-    place = Int(objectid(def) & UInt(SOURCE_PLACES - 1)) + 1
-    cached = Base.getindex_atomic(table, :acquire, place)
-    if isa(cached, CachedSource) && cached.method === def && cached.code === code
-        return cached.source
-    end
+    source = keptsource(table, def, code)
+    source === nothing || return source
     src = retrieve_code_info(mi, world)
     src === nothing && return nothing
     source = Source(src)
-    Base.setindex_atomic!(table, :release, CachedSource(def, code, source), place)
+    keepsource!(table, CachedSource(def, code, source))
     return source
 end
