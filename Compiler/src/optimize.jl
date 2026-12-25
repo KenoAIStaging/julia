@@ -212,11 +212,6 @@ mutable struct OptimizationResult
     simplified::Bool # indicates whether the IR was processed with `cfg_simplify!`
 end
 
-function simplify_ir!(result::OptimizationResult)
-    result.ir = cfg_simplify!(result.ir)
-    result.simplified = true
-end
-
 mutable struct OptimizationState{Interp<:AbstractInterpreter}
     linfo::MethodInstance
     src::CodeInfo

@@ -658,6 +658,54 @@ function has_coverage_effect(ir::IRCode)
     return false
 end
 
+function simplify_ir!(result::OptimizationResult)
+    result.ir = cfg_simplify!(result.ir)
+    result.simplified = true
+end
+
+function retrieve_ir_for_inlining(cached_result::CodeInstance, src::String)
+    src = _uncompressed_ir(cached_result, src)
+    mi = get_ci_mi(cached_result)
+    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
+    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
+end
+function retrieve_ir_for_inlining(cached_result::CodeInstance, src::CodeInfo)
+    mi = get_ci_mi(cached_result)
+    src = copy(src)
+    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
+    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
+end
+function retrieve_ir_for_inlining(mi::MethodInstance, src::CodeInfo, preserve_local_sources::Bool)
+    if preserve_local_sources
+        src = copy(src)
+    end
+    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
+    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
+end
+function retrieve_ir_for_inlining(mi::MethodInstance, ir::IRCode, preserve_local_sources::Bool)
+    if preserve_local_sources
+        ir = copy(ir)
+    end
+    ir.debuginfo.def = mi
+    debuginfo = DebugInfo(ir.debuginfo, length(ir.stmts))
+    strip_untracked_coverage_effects!(mi, ir, debuginfo)
+    # COMBAK this is not correct, we should make `InferenceResult` propagate `SpecInfo`
+    spec_info = let m = mi.def::Method
+        SpecInfo(Int(m.nargs), m.isva, false, nothing)
+    end
+    return ir, spec_info, debuginfo
+end
+function retrieve_ir_for_inlining(mi::MethodInstance, opt::OptimizationState, preserve_local_sources::Bool)
+    result = opt.optresult
+    if result !== nothing
+        ir = result.ir
+        isa(ir, UnifiedIR.IR) && return retrieve_ir_for_inlining(mi, export_ircode(ir), false)
+        !result.simplified && simplify_ir!(result)
+        return retrieve_ir_for_inlining(mi, result.ir::IRCode, preserve_local_sources)
+    end
+    retrieve_ir_for_inlining(mi, opt.src, preserve_local_sources)
+end
+
 # What `resolve_todo` and `semiconcrete_result_item` have to inline.
 function inliningtodo(mi::MethodInstance, @nospecialize(src), effects::Effects)
     ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, true)

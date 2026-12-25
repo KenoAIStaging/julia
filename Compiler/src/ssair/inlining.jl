@@ -309,49 +309,6 @@ function analyze_method!(
     return resolve_todo(mi, call_result, call_edge, info, flag, state)
 end
 
-function retrieve_ir_for_inlining(cached_result::CodeInstance, src::String)
-    src = _uncompressed_ir(cached_result, src)
-    mi = get_ci_mi(cached_result)
-    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
-    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
-end
-function retrieve_ir_for_inlining(cached_result::CodeInstance, src::CodeInfo)
-    mi = get_ci_mi(cached_result)
-    src = copy(src)
-    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
-    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
-end
-function retrieve_ir_for_inlining(mi::MethodInstance, src::CodeInfo, preserve_local_sources::Bool)
-    if preserve_local_sources
-        src = copy(src)
-    end
-    strip_untracked_coverage_effects!(mi, src, src.debuginfo)
-    return inflate_ir!(src, mi), SpecInfo(src), src.debuginfo
-end
-function retrieve_ir_for_inlining(mi::MethodInstance, ir::IRCode, preserve_local_sources::Bool)
-    if preserve_local_sources
-        ir = copy(ir)
-    end
-    ir.debuginfo.def = mi
-    debuginfo = DebugInfo(ir.debuginfo, length(ir.stmts))
-    strip_untracked_coverage_effects!(mi, ir, debuginfo)
-    # COMBAK this is not correct, we should make `InferenceResult` propagate `SpecInfo`
-    spec_info = let m = mi.def::Method
-        SpecInfo(Int(m.nargs), m.isva, false, nothing)
-    end
-    return ir, spec_info, debuginfo
-end
-function retrieve_ir_for_inlining(mi::MethodInstance, opt::OptimizationState, preserve_local_sources::Bool)
-    result = opt.optresult
-    if result !== nothing
-        ir = result.ir
-        isa(ir, UnifiedIR.IR) && return retrieve_ir_for_inlining(mi, export_ircode(ir), false)
-        !result.simplified && simplify_ir!(result)
-        return retrieve_ir_for_inlining(mi, result.ir::IRCode, preserve_local_sources)
-    end
-    retrieve_ir_for_inlining(mi, opt.src, preserve_local_sources)
-end
-
 function is_valid_type_for_apply_rewrite(@nospecialize(typ), params::OptimizationParams)
     if isa(typ, Const) && (v = typ.val; isa(v, SimpleVector))
         length(v) > params.max_tuple_splat && return false
