@@ -888,7 +888,7 @@ const ÷ = div
 """
     mod1(x, y)
 
-Equivalent to `rem(x, y, RoundUp) + x*sign(y)`. Returns a value in the range
+Equivalent to `rem(x, y, RoundUp) + y`. Returns a value in the range
 ``(0, y]`` for positive `y` and ``[-|y|,0)`` for negative `y`.
 
 With integer arguments and positive `y`, this is equal to `mod(x, 1:y)`, and hence natural for
