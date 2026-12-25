@@ -824,14 +824,63 @@ int simple_subtype(jl_value_t *a, jl_value_t *b, int hasfree, int isUnion)
     return 0;
 }
 
-// merge Union{Tuple{}, Tuple{T}, Tuple{T, T, Vararg{T}}} into Tuple{Vararg{T}}
-// assumes temp is already sorted by number of type parameters
-STATIC_INLINE void merge_vararg_unions(jl_value_t **temp, size_t nt) JL_CANSAFEPOINT
+// Return `Tuple{t, ..., t}` with `n` times `t`, followed by the `Vararg` `va` if it isn't NULL,
+// in the same `UnionAll`s as `u`.
+static jl_value_t *make_uniform_tuple(jl_value_t *t, size_t n, jl_value_t *va, jl_value_t *u) JL_CANSAFEPOINT
 {
-    for (size_t i = nt-1; i > 0; i--) {
+    jl_value_t **params;
+    JL_GC_PUSHARGS(params, n+1);
+    for (size_t i = 0; i < n; i++)
+        params[i] = t;
+    params[n] = va;
+    params[0] = jl_apply_tuple_type_v(params, va == NULL ? n : n+1);
+    jl_value_t *tt = jl_rewrap_unionall(params[0], u);
+    JL_GC_POP();
+    return tt;
+}
+
+// Whether `a` is `Tuple{t, ..., t}` with `n` times `t`, in the same `UnionAll`s as `u`.
+static int is_uniform_tuple(jl_value_t *a, jl_value_t *t, size_t n, jl_value_t *u) JL_CANSAFEPOINT
+{
+    jl_value_t *body = jl_unwrap_unionall(a);
+    if (!jl_is_tuple_type(body))
+        return 0;
+    size_t nfields = jl_nparams(body), len = nfields;
+    jl_vararg_kind_t kind = jl_va_tuple_kind((jl_datatype_t*)body);
+    if (kind == JL_VARARG_INT) // not expanded to `Tuple{T, T}` if `T` has free typevars
+        len += jl_vararg_length(jl_tparam(body, nfields-1)) - 1;
+    else if (kind != JL_VARARG_NONE)
+        return 0;
+    if (len != n)
+        return 0;
+    if (n == 0) // `Tuple{}` doesn't depend on `t`
+        return 1;
+    if (!jl_is_unionall(a) && !jl_is_unionall(u)) {
+        for (size_t i = 0; i < nfields; i++) {
+            jl_value_t *p = jl_tparam(body, i);
+            if (!jl_egal(jl_is_vararg(p) ? jl_unwrap_vararg(p) : p, t))
+                return 0;
+        }
+        return 1;
+    }
+    // the variables of `a` and `u` are different, or only one of them has any
+    jl_value_t *tt = make_uniform_tuple(t, n, NULL, u);
+    JL_GC_PUSH1(&tt);
+    int same = jl_types_struct_equiv(a, tt) ||
+        (!jl_has_free_typevars(a) && !jl_has_free_typevars(tt) && jl_types_equal(a, tt));
+    JL_GC_POP();
+    return same;
+}
+
+// merge Union{Tuple{}, Tuple{T}, Tuple{T, T, Vararg{T}}} into Tuple{Vararg{T}}, where each of these
+// may be in a `UnionAll` of its own; if a shorter tuple fits several others, the last one takes it
+static void merge_vararg_unions(jl_value_t **temp, size_t nt) JL_CANSAFEPOINT
+{
+    for (size_t i = nt; i-- > 0; ) {
         // match types of form Tuple{T, ..., Vararg{T}}
-        jl_value_t *tt = temp[i];
-        if (!(tt && jl_is_tuple_type(tt))) continue;
+        if (temp[i] == NULL) continue;
+        jl_value_t *tt = jl_unwrap_unionall(temp[i]);
+        if (!jl_is_tuple_type(tt)) continue;
         size_t nfields = jl_nparams(tt);
         if (nfields <= 1) continue;
         jl_value_t *va = jl_tparam(tt, nfields-1);
@@ -842,29 +891,17 @@ STATIC_INLINE void merge_vararg_unions(jl_value_t **temp, size_t nt) JL_CANSAFEP
             if (!jl_egal(jl_tparam(tt, j), t)) goto outer_loop;
 
         // look for Tuple{T, T, ...} then Tuple{T, ...}, etc
-        for (long j = i-1; j >= 0; j--) {
-            jl_value_t *ttj = temp[j];
-            if (!(ttj && jl_is_tuple_type(ttj))) break;
-            size_t nfieldsj = jl_nparams(ttj);
-            if (nfieldsj >= min_elements) continue;
-            if (nfieldsj != min_elements-1) break;
-            for (size_t k = 0; k < nfieldsj; k++)
-                if (!jl_egal(jl_tparam(ttj, k), t)) goto inner_loop;
-
+        while (min_elements > 0) {
+            size_t j;
+            for (j = 0; j < nt; j++)
+                if (j != i && temp[j] && is_uniform_tuple(temp[j], t, min_elements-1, temp[i])) break;
+            if (j == nt) break;
             temp[j] = NULL;
             min_elements--;
- inner_loop:
-            continue;
         }
 
-        if (min_elements == nfields-1) continue;
-        jl_value_t** params;
-        JL_GC_PUSHARGS(params, min_elements+1);
-        for (size_t j = 0; j < min_elements; j++)
-            params[j] = t;
-        params[min_elements] = va;
-        temp[i] = jl_apply_type((jl_value_t*)jl_tuple_type, params, min_elements+1);
-        JL_GC_POP();
+        if (min_elements < nfields-1)
+            temp[i] = make_uniform_tuple(t, min_elements, va, temp[i]);
  outer_loop:
         continue;
     }
