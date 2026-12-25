@@ -239,25 +239,28 @@ end
 end
 
 @testset "while an image is written" begin
-    # In processes of their own, with the compiler of the build. Nothing may be inferred between the last two lines that look at the table.
+    # In processes of their own, with the compiler of the build. Nothing may be inferred between the two lines with `getfield`.
     program = """
         let C = Base.Compiler
             mi = C.specialize_method(only(methods(isodd, (Int,))), Tuple{typeof(isodd), Int}, Core.svec(Int))
             s = C.getsource(mi, Base.get_world_counter())
             same = C.getsource(mi, Base.get_world_counter()) === s
-            before = getfield(C.SOURCE_CACHE, :table, :acquire)
+            table, spare = getfield(C.SOURCE_CACHE, :table, :acquire), getfield(C.UnifiedIR.SPARE_IMPORT, :import_, :acquire)
             C.forgetsources!()
-            after = getfield(C.SOURCE_CACHE, :table, :acquire)
-            print(Base.generating_output(), ' ', same, ' ', before !== nothing, ' ', after !== nothing)
+            table2, spare2 = getfield(C.SOURCE_CACHE, :table, :acquire), getfield(C.UnifiedIR.SPARE_IMPORT, :import_, :acquire)
+            print(Base.generating_output(), ' ', same, ' ', table !== nothing, ' ', spare !== nothing, ' ', table2 !== nothing, ' ', spare2 !== nothing)
         end
         """
     mktempdir() do dir
         julia = `$(Base.julia_cmd()) --startup-file=no`
         image = `$julia --output-ji=$(joinpath(dir, "a.ji")) --output-incremental=yes -` # as `Base.compilecache` does it
-        @test read(pipeline(IOBuffer(program), image), String) == "true true true false"
-        # The image of the build was made by a process that had a table, and does not have it.
-        atstart = "print(getfield(Base.Compiler.SOURCE_CACHE, :table, :acquire) === nothing)"
-        @test read(`$julia --compile=min -e $atstart`, String) == "true"
+        @test read(pipeline(IOBuffer(program), image), String) == "true true true true false false"
+        # The image of the build was made by a process that had both, a table and work space for the import. A new session has neither.
+        atstart = """
+            print(getfield(Base.Compiler.SOURCE_CACHE, :table, :acquire) === nothing, ' ',
+                  getfield(Base.Compiler.UnifiedIR.SPARE_IMPORT, :import_, :acquire) === nothing)
+            """
+        @test read(`$julia --compile=min -e $atstart`, String) == "true true"
     end
 end
 @testset "threads" begin

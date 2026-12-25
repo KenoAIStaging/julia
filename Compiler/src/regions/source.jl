@@ -730,8 +730,15 @@ function keepsource!(table::AtomicMemory{Any}, new::CachedSource, k::Int=SOURCE_
     return nothing
 end
 
-"Drop all that is kept. An image that has the compiler in it would hold on to it."
-forgetsources!() = (@atomic :release SOURCE_CACHE.table = nothing; nothing)
+"""
+Drop all that is kept, also the work space of the import. An image that has the compiler in it would hold on to it, and what is in an
+image is never freed: even after a vector of the work space grows, its first memory would keep what an import put there for the whole session.
+"""
+function forgetsources!()
+    @atomic :release SOURCE_CACHE.table = nothing
+    @atomic :release UnifiedIR.SPARE_IMPORT.import_ = nothing
+    return nothing
+end
 
 """
     getsource(mi::MethodInstance, world::UInt, variables::Bool=false)::Union{Source,Nothing}
