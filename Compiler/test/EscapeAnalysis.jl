@@ -1738,6 +1738,67 @@ end
 @test (@code_escapes scope_folding()) isa EAUtils.EscapeResult
 @test (@code_escapes scope_folding_opt()) isa EAUtils.EscapeResult
 
+# the object of type `T` that the analyzed function allocates
+function allocated(result, @nospecialize(T))
+    return SSAValue(only(filter(1:length(result.ir.stmts)) do i
+        inst = result.ir[SSAValue(i)]
+        return isnew(inst[:stmt]) && inst[:type] == T
+    end))
+end
+
+# the last argument of a vararg method stands for any number of operands
+@noinline store_varargs!(a::SafeRef{Any}, xs...) = (a[] = xs; nothing)
+@noinline store_vararg!(xs::Vararg{Any,N}) where {N} = (setfield!(xs[1]::SafeRef{Any}, 1, xs[N]); nothing)
+@noinline store_third_vararg!(xs::Vararg{Any,N}) where {N} = (setfield!(xs[2]::SafeRef{Any}, 1, xs[3]); nothing)
+@noinline choose_by_last_vararg(xs::Vararg{Any,N}) where {N} = xs[3] ? 1 : 2
+@testset "aliases of vararg operands" begin
+    # no operand
+    @test (code_escapes((Any,)) do x
+        a = SafeRef{Any}(x)
+        store_varargs!(a)
+        return nothing
+    end) isa EAUtils.EscapeResult
+    let result = code_escapes((String,)) do s
+            a = SafeRef{Any}(nothing)
+            o = SafeRef(s)
+            store_varargs!(a, 1, o)
+            return a
+        end
+        r = only(findall(isreturn, result.ir.stmts.stmt))
+        @test has_return_escape(result.state[allocated(result, SafeRef{String})], r)
+    end
+    # one of these operands is stored into another one
+    let result = code_escapes((String,)) do s
+            a = SafeRef{Any}(nothing)
+            o = SafeRef(s)
+            store_vararg!(a, 1, o)
+            return a
+        end
+        r = only(findall(isreturn, result.ir.stmts.stmt))
+        @test has_return_escape(result.state[allocated(result, SafeRef{String})], r)
+    end
+    # ... and the first operand can't have an alias
+    let result = code_escapes((String,)) do s
+            a = SafeRef{Any}(nothing)
+            o = SafeRef(s)
+            store_third_vararg!(1, a, o)
+            return a
+        end
+        r = only(findall(isreturn, result.ir.stmts.stmt))
+        @test has_return_escape(result.state[allocated(result, SafeRef{String})], r)
+    end
+    # a callee without effects doesn't store anything
+    let result = code_escapes((String,Bool)) do s, c
+            a = SafeRef{Any}(nothing)
+            o = SafeRef(s)
+            a[] = choose_by_last_vararg(a, o, c)
+            return a
+        end
+        r = only(findall(isreturn, result.ir.stmts.stmt))
+        @test !has_return_escape(result.state[allocated(result, SafeRef{String})], r)
+    end
+end
+
 @testset "EscapeInfo hash consistent with ==" begin
     @test hash(NoEscape()) == hash(NoEscape())
     @test hash(EscapeInfo(NoEscape(), IndexableFields(2))) ==

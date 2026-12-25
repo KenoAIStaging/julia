@@ -25,9 +25,10 @@ using Base:       # Base definitions
     isempty, length, max, min, missing, println, push!, pushfirst!,
     !, !==, %, &, *, +, -, :, <, <<, >, |, ⊻, ∈, ∉, ∩, ∪, ≠, ≤, ≥, ⊆
 using ..Compiler: # Compiler specific definitions
-    AbstractLattice, Compiler, IRCode, IR_FLAG_NOTHROW,
-    argextype, argextype_widened, fieldcount_noerror, has_flag, intrinsic_nothrow,
-    is_meta_expr_head, is_identity_free_argtype, isexpr, setfield!_nothrow, singleton_type,
+    AbstractLattice, Compiler, Effects, IRCode, IR_FLAG_NOTHROW,
+    argextype, argextype_widened, decode_effects, fieldcount_noerror, has_flag,
+    intrinsic_nothrow, is_effect_free, is_meta_expr_head, is_identity_free_argtype,
+    isexpr, setfield!_nothrow, singleton_type,
     try_compute_field, try_compute_fieldidx
 
 function include(x::String)
@@ -994,7 +995,6 @@ function escape_invoke!(astate::AnalysisState, pc::Int, args::Vector{Any})
         arg = args[argidx]
         if i > nargs
             # handle isva signature
-            # COMBAK will this be invalid once we take alias information into account?
             i = nargs
         end
         argescape = cache.argescapes[i]
@@ -1007,11 +1007,42 @@ function escape_invoke!(astate::AnalysisState, pc::Int, args::Vector{Any})
             add_alias_change!(astate, ret, arg)
         end
     end
+    # the last argument of an isva signature stands for all remaining operands, if there are any
+    operands(idx::Int) = (idx+first_idx-1):(method.isva && idx == nargs ? last_idx : idx+first_idx-1)
     for (; aidx, bidx) in cache.argaliases
-        add_alias_change!(astate, args[aidx+(first_idx-1)], args[bidx+(first_idx-1)])
+        for i in operands(aidx), j in operands(bidx)
+            add_alias_change!(astate, args[i], args[j])
+        end
+    end
+    if method.isva && !is_effect_free(callee_effects(codeinst))
+        # the callee may also store one of them into another, which `argaliases` doesn't tell
+        add_vararg_alias_changes!(astate, args, operands(nargs))
     end
     # we should disable the alias analysis on this newly introduced object
     add_escape_change!(astate, ret, EscapeInfo(retinfo, true))
+end
+
+callee_effects(codeinst::CodeInstance) = decode_effects(codeinst.ipo_purity_bits)
+callee_effects(::MethodInstance) = Effects() # nothing is known
+
+# add aliases between all objects in `args[range]`
+function add_vararg_alias_changes!(astate::AnalysisState, args::Vector{Any}, range::UnitRange{Int})
+    local anchor = nothing # the others are aliased to this one
+    for i in range
+        arg = args[i]
+        if iridx(arg, astate.estate) !== nothing && !is_identity_free_argtype(argextype(arg, astate.ir))
+            anchor = arg
+            break
+        end
+    end
+    anchor === nothing && return nothing
+    for i in range
+        arg = args[i]
+        if arg !== anchor && !is_identity_free_argtype(argextype(arg, astate.ir))
+            add_alias_change!(astate, anchor, arg)
+        end
+    end
+    return nothing
 end
 
 """
