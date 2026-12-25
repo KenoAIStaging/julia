@@ -1758,6 +1758,24 @@ end
     @test count_up_by_two(Int8(127)) == 65               # 0, 2, ..., 126, -128
 end
 
+# IRCE must not drop a range check from a loop that starts past the bound at which it leaves
+@noinline Base.@constprop :none function start_past_bound(i, n)
+    s = 0
+    n &= 15
+    0 <= i < n + 7 || return -1
+    while true
+        i < 21 || return -2
+        s += i
+        i += 7
+        i > n && return s
+    end
+end
+@testset "range checks in a loop that starts past its bound" begin
+    @test start_past_bound(1, 15) == 1 + 8 + 15
+    @test start_past_bound(20, 15) == 20
+    @test start_past_bound(21, 15) == -2
+end
+
 # A union phi whose incoming value is a singleton constant that the union stores unboxed
 # must not carry a box pointer (regression from #55045)
 struct UnionPhiStart end

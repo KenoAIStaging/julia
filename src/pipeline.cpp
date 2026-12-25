@@ -437,17 +437,17 @@ static void buildEarlyOptimizerPipeline(ModulePassManager &MPM, PassBuilder *PB,
     MPM.addPass(AfterEarlyOptimizationMarkerPass());
 }
 
-// Whether `L` goes on while `i + step < n` (or the like) and `i + step` can wrap around where
-// that should end the loop. With a step other than 1 and -1, it can go past `n` and past the
-// end of its type, and satisfies the condition again.
-static bool latchMayWrap(Loop &L, ScalarEvolution &SE) JL_NOTSAFEPOINT
+// Whether IRCE could get the values of the index of `L` wrong, for a step other than 1 and -1:
+// - `L` goes on while `i + step < n` (or the like), and `i + step` can wrap around where that
+//   should end the loop. It can go past `n` and past the end of its type, and satisfies the
+//   condition again.
+// - `L` leaves if `i + step > n`, and the first `i` can already be past `n`.
+static bool mayMisjudgeIndex(Loop &L, ScalarEvolution &SE) JL_NOTSAFEPOINT
 {
     auto *LatchBr = dyn_cast<CondBrInst>(L.getLoopLatch()->getTerminator());
     auto *Cond = LatchBr ? dyn_cast<ICmpInst>(LatchBr->getCondition()) : nullptr;
-    // If the condition is the one to leave the loop, IRCE itself checks that the bound is far
-    // enough from the end of the type. It can't use `<=` and `>=`, and `==` and `!=` only with a
-    // step of 1 or -1.
-    if (!Cond || !Cond->isStrictPredicate() || LatchBr->getSuccessor(0) != L.getHeader())
+    // IRCE can't use `<=` and `>=`, and `==` and `!=` only with a step of 1 or -1
+    if (!Cond || !Cond->isStrictPredicate())
         return false;
     auto Pred = Cond->getPredicate();
     const SCEV *Next = SE.getSCEV(Cond->getOperand(0));
@@ -465,6 +465,17 @@ static bool latchMayWrap(Loop &L, ScalarEvolution &SE) JL_NOTSAFEPOINT
     if (!StepC)
         return false;
     const APInt &Step = StepC->getAPInt();
+    if (LatchBr->getSuccessor(0) != L.getHeader()) {
+        // IRCE checks that `n` is far enough from the end of the type. But for a step up, it only
+        // checks that the first value is less than `n + step`, and then takes `n` for the last
+        // value. For a step down, it checks that the first value isn't past `n`.
+        if (Step.isNegative() || Step.isOne())
+            return false;
+        const SCEV *Start = SE.getMinusSCEV(NextRec->getStart(), StepC);
+        return !SE.isLoopEntryGuardedByCond(&L, ICmpInst::isSigned(Pred) ? ICmpInst::ICMP_SLE :
+                                                                           ICmpInst::ICMP_ULE,
+                                            Start, Bound);
+    }
     // `Range` has the values with which the loop goes on, and to which it adds the step once
     // more. The first value is one of them, or IRCE leaves the loop alone. No-wrap flags of
     // `NextRec` don't help: they don't cover the step from the first value to the second.
@@ -483,10 +494,11 @@ static bool latchMayWrap(Loop &L, ScalarEvolution &SE) JL_NOTSAFEPOINT
 }
 
 // IRCE splits off a loop for the iterations in which a range check is known to succeed, and
-// drops the check from it. It takes it for granted that the latch condition ends that loop. If
-// the index wraps around instead (see `latchMayWrap`), the loop goes on without the check.
+// drops the check from it. It takes it for granted that the latch condition ends that loop, and
+// that all values of the index are within the bound of that condition. If they are not (see
+// `mayMisjudgeIndex`), the loop goes on, or starts, without the check.
 // Before LLVM 17, IRCE left loops alone if SCEV had no exit count for the latch, which covered
-// nearly all of these; now it is content with the count of any other exit
+// nearly all of those that go on; now it is content with the count of any other exit
 // (llvm/llvm-project@2124505fe4c9). Give such loops the mark that IRCE puts on the loops it is
 // done with. Loops with several latches get it, too: IRCE can only use them if it splits them
 // into nested loops first, and then we would not know about those.
@@ -497,7 +509,7 @@ PreservedAnalyses HideLoopsFromIRCEPass::run(Function &F, FunctionAnalysisManage
         return PreservedAnalyses::all();
     auto &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
     for (Loop *L : LI.getLoopsInPreorder()) {
-        if (L->getLoopLatch() && !latchMayWrap(*L, SE))
+        if (L->getLoopLatch() && !mayMisjudgeIndex(*L, SE))
             continue;
         SmallVector<BasicBlock *, 4> Latches;
         L->getLoopLatches(Latches);
