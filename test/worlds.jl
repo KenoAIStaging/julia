@@ -918,3 +918,16 @@ let (match, worlds) = Core.Compiler._findsup(Tuple{typeof(ambigpair_f), Int, Int
     @test match === nothing
     @test worlds.min_world > wc_ambigpair
 end
+
+# a call at the start of a loop at top level, which is reached again behind a world age
+# increment, although no variable has changed
+loopworld_f() = 1
+const loopworld_results = Int[]
+loopworld_again() = length(loopworld_results) < 2
+loopworld_redefine() = Core.eval(@__MODULE__, :(loopworld_f() = 2))
+while loopworld_again()
+    push!(loopworld_results, loopworld_f())
+    loopworld_redefine()
+    @Core.latestworld
+end
+@test loopworld_results == [1, 2]

@@ -4679,7 +4679,9 @@ function update_bbstate!(
         𝕃ᵢ::AbstractLattice, vartable::VarTable, slot_aliases::Vector{Int}, bb::Int,
         saw_latestworld::Bool, frame::InferenceState
     )
-    frame.bb_saw_latestworld[bb] |= saw_latestworld
+    # The calls in a block that was analyzed for the old world have to be analyzed again.
+    changed = saw_latestworld && !frame.bb_saw_latestworld[bb]
+    changed && (frame.bb_saw_latestworld[bb] = true)
     bbstate = frame.bb_states[bb]
     if bbstate === nothing
         # if a basic block hasn't been analyzed yet,
@@ -4690,7 +4692,7 @@ function update_bbstate!(
         pc = first(frame.cfg.blocks[bb].stmts)
         # Minus sign marks this as a "virtual" PC so that it is
         # not confused with a real assignment at this PC.
-        changed = stupdate!(𝕃ᵢ, bbstate.vartable, vartable, -pc)
+        changed |= stupdate!(𝕃ᵢ, bbstate.vartable, vartable, -pc)
         changed |= intersect_alias_tables!(bbstate.aliases, slot_aliases)
         return changed
     end
