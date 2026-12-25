@@ -702,6 +702,9 @@ function dropunused!(s::DeadCode)
             dropifunused!(s, i)
         end
     end
+    for d in nrows(b)+1:nnumbers(p) # new columns of joins: what fed one that goes has not been counted
+        isbinder(kind(p, d)) && !isused(s, d) && !isdropped(p, d) && drop!(p, d)
+    end
     return nothing
 end
 function dropifunused!(s::DeadCode, d::Int)

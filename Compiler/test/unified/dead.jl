@@ -757,6 +757,12 @@ end
         dead!(p, passstate())
         @test difference(plain(Compiler.applyplan(p, passstate())), plain(parse_ir(text(1, stash, "%s"))); code=true) === nothing
     end
+    # A new column that nobody needs goes, and what only that needed.
+    p = Plan(parse_ir("func(%f, %x::Int) {\nblock ^X {\n%a = call mix(%x, 1)::Int [flag=PURE]\n%b = call note(1)::Int\nexit ^X\n}\nreturn 1\n}"), passstate())
+    setfeed!(p, joincolumn!(p, outjoin(p, 3), Int), 1, rowval(4))
+    dead!(p, passstate())
+    b = Compiler.applyplan(p, passstate()).body
+    @test count(i -> kind(b, i) === K_CALL, 1:nrows(b)) == 1
     # what only rows behind a cut need
     ir = parse_ir("func(%f, %x::Int) {\n%a = call mix(%x, 1)::Int [flag=PURE]\n%b = call note(%x)::Int\n%d = call note(%a)::Int\nreturn %d\n}")
     p = Plan(ir, passstate())

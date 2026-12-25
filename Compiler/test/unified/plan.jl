@@ -310,6 +310,7 @@ end
         forward!(p, h, n)
         drop!(p, h)
         insertstash!(p, T + 4, T, n, literalval!(p, 8), rowval(g), rowval(2))
+        @test_throws AssertionError insertstash!(p, T + 4, T, n, literalval!(p, 8), rowval(g), rowval(2), n, rowval(2))
         @test_throws AssertionError drop!(p, e)
     end
     # every other column goes and as many come; a `stash` names the new ones in any order, with old ones between them, and gets them sorted

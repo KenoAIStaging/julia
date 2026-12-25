@@ -375,11 +375,14 @@ end
     insertstash!(p, i, T, param1, x1, param2, x2, ...)
 
 A new `stash` before row `i`, in the body of the `try` in row `T`: the parameter `param1` of its
-handler, an old one or a new column, becomes `x1`, and so on, in any order. The others keep what they
-have. This is the only way to set a new column in the body: no old `stash` gets it.
+handler, an old one or a new column, becomes `x1`, and so on, in any order, but each parameter once. The
+others keep what they have. This is the only way to set a new column in the body: no old `stash` gets it.
 """
 function insertstash!(p::Plan, i::Int, T::Int, xs::Operand...)
     @assert kind(p.ir.body, T) === K_TRY && iseven(length(xs)) && !isbinder(kind(p.ir.body, i))
+    for q in 3:2:length(xs), r in 1:2:q-2
+        @assert xs[q] !== xs[r] "a parameter is named twice"
+    end
     add!(p, K_STASH, i, i, addvalues!(p, xs), T, Any, FLAGS_VALUE, nothing)
     return nothing
 end
