@@ -130,7 +130,10 @@ end
 @breaking true ->
 function fencedcode(stream::IO, block::MD)
     withstream(stream) do
-        startswith(stream, "~~~", padding = true) || startswith(stream, "```", padding = true) || return false
+        start = position(stream)
+        eatindent(stream) || return false
+        indent = position(stream) - start
+        startswith(stream, "~~~") || startswith(stream, "```") || return false
         skip(stream, -1)
         ch = read(stream, Char)
         trailing = strip(readline(stream))
@@ -153,23 +156,37 @@ function fencedcode(stream::IO, block::MD)
 
         buffer = IOBuffer()
         while !eof(stream)
-            line_start = position(stream)
-            if startswith(stream, string(ch) ^ n)
-                if !startswith(stream, string(ch))
-                    if flavor == "math"
-                        push!(block, LaTeX(takestring!(buffer) |> chomp))
-                    else
-                        push!(block, Code(flavor, takestring!(buffer) |> chomp))
-                    end
-                    return true
+            if closingfence(stream, ch, n)
+                if flavor == "math"
+                    push!(block, LaTeX(takestring!(buffer) |> chomp))
                 else
-                    seek(stream, line_start)
+                    push!(block, Code(flavor, takestring!(buffer) |> chomp))
                 end
+                return true
+            end
+            # the indentation of the opening fence is not part of the code
+            for _ in 1:indent
+                startswith(stream, ' ') || break
             end
             write(buffer, readline(stream))
             write(buffer, '\n')
         end
         return false
+    end
+end
+
+"""
+Consume the closing fence of a code block that was opened with `n` characters `ch`. It may be
+indented like any other block, but then has to be alone on its line, since an indented fence
+with a language is more likely to be a part of the code.
+"""
+function closingfence(stream::IO, ch::Char, n::Int)
+    withstream(stream) do
+        start = position(stream)
+        eatindent(stream) || return false
+        indented = position(stream) > start
+        startswith(stream, ch^n) && !startswith(stream, ch) || return false
+        return !indented || blankline(stream)
     end
 end
 
@@ -320,7 +337,6 @@ function list(stream::IO, block::MD)
     withstream(stream) do
         m = matchstart(stream, NUM_OR_BULLETS; eat = false)
         isnothing(m) && return false
-        indent = length(m.match)
         # Calculate the starting number and regex to use for bullet matching.
         initial, regex =
             if m.captures[3] === nothing
@@ -343,6 +359,7 @@ function list(stream::IO, block::MD)
         list = List(initial)
 
         buffer = IOBuffer() # For capturing nested text for recursive parsing.
+        indent = 0          # Indentation of the text of the current item.
         blank = false
         count = 0           # Count of list items. Used to check if we need to push remaining
                             # content in `buffer` after leaving the `while` loop.
@@ -350,7 +367,7 @@ function list(stream::IO, block::MD)
             if blankline(stream)
                 println(buffer)
                 blank = true
-            elseif startswith(stream, " "^indent)
+            elseif count > 0 && startswith(stream, " "^indent)
                 list.loose |= blank
                 # Indented text that is part of the current list item.
                 print(buffer, readline(stream, keep=true))
@@ -363,6 +380,8 @@ function list(stream::IO, block::MD)
                     break
                 end
                 skip(stream, ncodeunits(matched.match)) # list markers are ASCII-only
+                # The text starts one space after the marker, also if it starts in the next line.
+                indent = ncodeunits(rstrip(matched.match)) + 1
                 list.loose |= blank
 
                 # Start of a new list item.
