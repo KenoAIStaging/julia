@@ -790,6 +790,30 @@ end
 end
 @test !preserve_union_phi(Base.inferencebarrier(1)::Int, "s")
 
+# A reference copied out of a boxed immutable must be rooted from the box, also if LLVM can
+# take it from an earlier copy that was made before a safepoint
+struct SmallFields # as large as an Int64 on 32-bit
+    o::PreservedObj
+    k::Int32
+end
+struct Wrapped{T}
+    x::T
+end
+@noinline wrapped_obj(::Type{PreservedObj}) = Ref{Any}(Wrapped(Wrapped(Wrapped(preserved_obj(1)))))
+@noinline wrapped_obj(::Type{SmallFields}) = Ref{Any}(Wrapped(Wrapped(Wrapped(SmallFields(preserved_obj(1), 2)))))
+@noinline take_wrapped!(r::Ref{Any}) = (x = r[]; r[] = nothing; x)
+@noinline wrapped_freed() = (GC.gc(); preserved_weakref[].value === nothing)
+@noinline function copy_boxed_reference(::Type{T}) where {T}
+    r = wrapped_obj(T)
+    outer = take_wrapped!(r)::Wrapped{Wrapped{Wrapped{T}}}
+    middle = (Base.inferencebarrier(Ref{Any}(outer.x))::Base.RefValue{Any})[]::Wrapped{Wrapped{T}}
+    freed = wrapped_freed()
+    Base.donotdelete(Base.inferencebarrier(Ref{Any}(middle.x)))
+    return freed
+end
+@test !copy_boxed_reference(PreservedObj)
+@test !copy_boxed_reference(SmallFields)
+
 # issue #32843
 function f32843(vals0, v)
     (length(vals0) > 1) && (vals = v[1])
