@@ -1044,7 +1044,7 @@ example("a `try` is one step, and its handler waits", HEADER * """
     try (undef, 0) {
       call tick(:a, %n)
       %r = call risky(:r, %k)
-      stash (%r)
+      stash (1: %r)
       call strict(%n)
       exit (%c)
     } catch {
@@ -1329,7 +1329,7 @@ example("a `stash` is not removable, whatever its flags say", ORDERED * """
     try ^T (undef, 0) {
       %a = call emit(:a, %n)
       if %c {
-        stash ^T (%a) [flag=0x478]
+        stash ^T (1: %a) [flag=0x478]
         exit
       } else {
         exit

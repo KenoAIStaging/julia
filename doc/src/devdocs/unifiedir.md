@@ -77,7 +77,7 @@ of them.
 func(%1::Any, %2::Any) {
   try ^3 (undef, undef, false) {
     %4 = call %1()::Any
-    stash ^3 (%4, true)
+    stash ^3 (1: %4, 2: true)
     %6 = call %2(%4)::Any
     exit ^3 (%6)
   } catch {
@@ -93,7 +93,7 @@ func(%1::Any, %2::Any) {
 
 This is `try x = f(); g(x) catch e; (e, x) end`. Each row in the body that may throw can continue in the handler. No jump says so. The
 first `param` of the handler is the exception. The others are the *state* of the `try`: they start with the operands of the `try` after
-the scope, and each `stash` replaces them, except those for which it says `keep`. The handler sees the state at the row that threw. So
+the scope, and each `stash` replaces some of them, which it names by their numbers. The handler sees the state at the row that threw. So
 a `stash` has an effect, although nothing uses it, and no row that may throw moves across one.
 
 A jump out of a `try` leaves its handler, and one out of the handler pops the exception. Nothing has to be written for that. `x` above
@@ -160,7 +160,7 @@ To find what flows into the `param` and `out` rows, do not look at terminators y
 values, be it an `exit`, a `continue`, a `stash`, or the operands of a `loop` or `try`:
 
 ```julia
-received = [(binder(f, k), value(ir.body, f, k)) for f in feeds(ir.body) for k in 1:f.count]
+received = [(binder(ir.body, f, k), value(ir.body, f, k)) for f in feeds(ir.body) for k in 1:f.count]
 @test received == [(7, x), (7, y)]
 ```
 
@@ -277,11 +277,11 @@ because it forgets that a `stash` has an effect:
 
 ```julia
 function pass!(ir)
+    p = UnifiedIR.Plan(ir)
     for i in 1:nrows(ir.body)
-        kind(ir.body, i) === K_STASH || continue
-        foreach(k -> setoperand!(ir, i, k, KEEP), 1:noperands(ir.body, i))
+        kind(ir.body, i) === K_STASH && UnifiedIR.drop!(p, i)
     end
-    return ir
+    return first(UnifiedIR.rebuild(p))
 end
 fails(ir) = difference(interpret(ir, Any[1, 2]), interpret(pass!(copy(ir)), Any[1, 2])) !== nothing
 programs = [randomprogram(Xoshiro(seed), 40) for seed in 1:300]

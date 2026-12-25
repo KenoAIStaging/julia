@@ -29,10 +29,12 @@ shown(ir::IR) = sprint(show, MIME"text/plain"(), ir)
     @test sizeof(Operand) == 4
     @test isrow(rowval(7)) && rowof(rowval(7)) == 7
     @test UnifiedIR.issparam(sparamval(3)) && sparamof(sparamval(3)) == 3
-    for x in (UNDEF, KEEP, NOVALUE, sparamval(1), rowval(1))
+    @test iscolumn(columnval(3)) && columnof(columnval(3)) == 3
+    for x in (UNDEF, columnval(1), NOVALUE, sparamval(1), rowval(1))
         @test !(isliteral(x) || isglobal(x) || isstandin(x))
     end
-    @test !any(isrow, (UNDEF, KEEP, NOVALUE, sparamval(1)))
+    @test !any(isrow, (UNDEF, columnval(1), NOVALUE, sparamval(1)))
+    @test !any(iscolumn, (UNDEF, NOVALUE, sparamval(1), rowval(1)))
     b = Builder()
     x = literalval!(b, "a")
     g = globalval!(b, GlobalRef(Base, :sin))
@@ -71,15 +73,15 @@ end
 
 @testset "joins" begin
     b = gcdlike().body
-    @test collect(feeds(b)) == [Feed(4, 4, 2, 0, 2, 4), Feed(9, 4, 0, 0, 1, 12), Feed(10, 8, 0, 0, 0, 10), Feed(12, 4, 2, 0, 2, 4)]
+    @test collect(feeds(b)) == [Feed(4, 4, 2, 0, 2, 4, false), Feed(9, 4, 0, 0, 1, 12, false), Feed(10, 8, 0, 0, 0, 10, false), Feed(12, 4, 2, 0, 2, 4, false)]
     @test [f.row for f in feeds(b, 4)] == [4, 9, 12] && [f.row for f in feeds(b, 8)] == [10]
     f = feed(b, 12)
-    @test f.count == 2 && value(b, f, 2) === rowval(11) && binder(f, 2) == 6
+    @test f.count == 2 && value(b, f, 2) === rowval(11) && binder(b, f, 2) == 6
     @test feed(b, 11) === nothing
 
     # a `try` with a scope and state: the exception is not fed
     ir = body() do b, c, n
-        op!(b, K_TRY, (n, UNDEF, c), (T, _) -> (emit!(b, K_STASH, n, KEEP; aux=T); emit!(b, K_EXIT, n; aux=T)),
+        op!(b, K_TRY, (n, UNDEF, c), (T, _) -> (emit!(b, K_STASH, columnval(2), n; aux=T); emit!(b, K_EXIT, n; aux=T)),
             (T, _) -> (emit!(b, K_PARAM); x = emit!(b, K_PARAM; type=Int); emit!(b, K_PARAM; type=Bool); emit!(b, K_EXIT, x; aux=T)))
         emit!(b, K_OUT)
         op!(b, K_TRY, (n,), (T, _) -> emit!(b, K_RETURN, n)) # only a scope
@@ -89,9 +91,11 @@ end
     @test isempty(verify(ir))
     init, stash = feed(b, 3), feed(b, 4)
     @test (init.row, init.target, init.region, init.count) == (3, 3, 3, 2)
-    @test value(b, init, 1) === UNDEF && value(b, init, 2) === rowval(1) && binder(init, 1) == 7
-    @test (stash.row, stash.target, stash.region, stash.count) == (4, 3, 3, 2)
-    @test value(b, stash, 2) === KEEP && binder(stash, 2) == 8
+    @test value(b, init, 1) === UNDEF && value(b, init, 2) === rowval(1) && binder(b, init, 1) == 7
+    # a `stash` carries only what it sets
+    @test (stash.row, stash.target, stash.region, stash.count) == (4, 3, 3, 1)
+    @test value(b, stash, 1) === rowval(2) && binder(b, stash, 1) == 8 && columnof(b, stash, 1) == 2
+    @test valuefor(b, stash, 1) === NOVALUE && valuefor(b, stash, 2) === rowval(2) && valuefor(b, init, 2) === rowval(1)
     @test nsupplied(b, 3) == 1 && nsupplied(b, 2) == 0
     @test kind(b, 11) === K_TRY && feed(b, 11) === nothing
 
@@ -108,7 +112,7 @@ end
         emit!(b, K_UNREACHABLE)
     end
     @test isempty(verify(ir)) && kind(ir.body, 3) === K_ANYLOOP && !isloop(ir.body, 3)
-    @test [(f.row, f.region, binder(f, 1)) for f in feeds(ir.body)] == [(3, 2, 4), (5, 3, 6), (7, 3, 6)]
+    @test [(f.row, f.region, binder(ir.body, f, 1)) for f in feeds(ir.body)] == [(3, 2, 4), (5, 3, 6), (7, 3, 6)]
     @test occursin("continue ^3.2 (%2)", shown(ir))
 
     # any number of regions, at the end of the table and not
@@ -128,7 +132,7 @@ end
         @test isempty(verify(ir))
         @test regions(b, 3) == 2:n+1 && nregions(b) == n + 1 + more && isloop(b, 3) == (n == 1)
         @test extent(b, 3) == 3:3+n && outs(b, 3) == 4+n:4+n
-        @test [(f.row, binder(f, 1)) for f in feeds(b, 3) if f.region == 0] == [(3 + k, 4 + n) for k in 1:n]
+        @test [(f.row, binder(b, f, 1)) for f in feeds(b, 3) if f.region == 0] == [(3 + k, 4 + n) for k in 1:n]
     end
 
     # all parameters of an operation of a package are its own
@@ -174,7 +178,7 @@ end
         end
         for f in feeds(b), k in 1:f.count
             kind(b, f.row) === K_CONTINUE && continue
-            isrow(value(b, f, k)) && push!(needs[binder(f, k)], rowof(value(b, f, k)))
+            isrow(value(b, f, k)) && push!(needs[binder(b, f, k)], rowof(value(b, f, k)))
         end
         reach = falses(n, n)
         for i in 1:n, d in needs[i]; reach[i, d] = true; end
@@ -256,7 +260,7 @@ end
     emit!(b, K_CONTINUE, z; aux=rs[2])
     close!(b)
     setoperands!(b, T, (UNDEF, z))
-    setoperands!(b, s, (n,))
+    setoperands!(b, s, (columnval(1), n))
     open!(b, ts[2])
     emit!(b, K_PARAM)
     emit!(b, K_RETURN, emit!(b, K_PARAM))
@@ -270,7 +274,7 @@ end
     b = ir.body
     @test isempty(verify(ir))
     @test operands(b, X) == [c] && operands(b, e1) == [x, c] && operands(b, e2) == [n, c]
-    @test operands(b, c1) == [y] && operands(b, T) == [UNDEF, z] && operands(b, s) == [n]
+    @test operands(b, c1) == [y] && operands(b, T) == [UNDEF, z] && operands(b, s) == [columnval(1), n]
     @test [kind(b, i) for i in (X, e1, e2, c1, T, s)] == [K_IF, K_EXIT, K_EXIT, K_CONTINUE, K_TRY, K_STASH]
     @test target(b, e1) == target(b, e2) == X && targetregion(b, c1) == rs[2] && target(b, s) == T
 
@@ -447,7 +451,7 @@ end
         emit!(b, K_THROW_UNDEF_IF_NOT, c; aux=literal!(b, :x), type=Union{})
         op!(b, K_EXTOP, (n,), (X, _) -> (emit!(b, K_PARAM); emit!(b, K_RETURN, n)), (X, _) -> emit!(b, K_RETURN, n); aux=literal!(b, :closure))
         emit!(b, K_OUT)
-        op!(b, K_TRY, (UNDEF, n), (X, _) -> (emit!(b, K_STASH, KEEP; aux=X); emit!(b, K_BOUNDSCHECK; aux=2); emit!(b, K_GETGLOBAL; aux=literal!(b, GlobalRef(Main, :x))); emit!(b, K_EXIT; aux=X)),
+        op!(b, K_TRY, (UNDEF, n), (X, _) -> (emit!(b, K_STASH; aux=X); emit!(b, K_STASH, columnval(1), sparamval(2); aux=X); emit!(b, K_BOUNDSCHECK; aux=2); emit!(b, K_GETGLOBAL; aux=literal!(b, GlobalRef(Main, :x))); emit!(b, K_EXIT; aux=X)),
             (X, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); emit!(b, K_EXIT; aux=X)))
         emit!(b, K_RETURN, o)
     end
@@ -471,12 +475,13 @@ end
           }
           out %13::Any
           try ^14 (undef, %2) {
-            stash ^14 (keep)
-            %16 = boundscheck inherited::Any
-            %17 = getglobal @Main.x::Any
+            stash ^14
+            stash ^14 (1: \$2)
+            %17 = boundscheck inherited::Any
+            %18 = getglobal @Main.x::Any
             exit ^14
           } catch {
-            param %19::Any, %20::Any
+            param %20::Any, %21::Any
             exit ^14
           }
           return %7

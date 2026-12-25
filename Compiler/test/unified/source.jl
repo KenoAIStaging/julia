@@ -35,7 +35,7 @@ function currentstashes(x::Compiler.StashStates, i::Int, column::Int)
         node = x.nodes[k]
         if node.row == 0
             push!(work, node.a, node.b)
-        elseif node.a == column
+        elseif node.b == column
             push!(rows, node.row)
         end
     end
@@ -128,8 +128,8 @@ end
     @test length(reads) == 3
     @test first.(s.handler_at[reads]) == [2, 1, 1] # the number of the `try` that catches
     # which value of `a` does the handler see, if a read of `x` throws?
-    column = only(unique(Int(x.a) for x in s.stashes.nodes if x.row == outer))
-    values(i) = sort!([literal(b, value(b, feed(b, r), column)) for r in currentstashes(s.stashes, i, column)])
+    column = only(unique(Int(x.b) for x in s.stashes.nodes if x.row == outer))
+    values(i) = sort!([literal(b, valuefor(b, feed(b, r), column)) for r in currentstashes(s.stashes, i, column)])
     @test s.stashes.at[reads[1]] == 0 # the handler inside uses no variable
     @test values(reads[2]) == [1, 2]
     @test values(reads[3]) == [3]

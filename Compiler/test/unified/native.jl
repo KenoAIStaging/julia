@@ -20,9 +20,8 @@ function nativefunction(ir::IR)
     vals(i) = Any[val(x) for x in operands(b, i)]
     # all at once: a value can be one of the variables that are assigned
     function assign(f)
-        ks = [k for k in 1:f.count if value(b, f, k) !== KEEP]
-        isempty(ks) && return nothing
-        return Expr(:(=), Expr(:tuple, (var(binder(f, k)) for k in ks)...), Expr(:tuple, (val(value(b, f, k)) for k in ks)...))
+        f.count == 0 && return nothing
+        return Expr(:(=), Expr(:tuple, (var(binder(b, f, k)) for k in 1:f.count)...), Expr(:tuple, (val(value(b, f, k)) for k in 1:f.count)...))
     end
     function region(r)
         code = Any[label(start(r))]

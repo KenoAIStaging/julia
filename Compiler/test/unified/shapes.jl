@@ -63,10 +63,10 @@ const SHAPES = [
     Shape("a field is tested n times", n -> [:(p = unknown(x)::Two); [:(if p.a isa Int; x += p.a; end) for i in 1:n]], 25, 4.5),
     Shape("n assertions in a row", n -> [:(y = unknown(x); y::Int; x += y) for i in 1:n], 25, 4.5),
     Shape("n changes of a variable in a try", n -> [:(v1 = 1); :(try; $([:(if op(x) == $i; v1 = op(x); end) for i in 1:n]...); catch; x += v1; end)], 25, 4.5),
-    # A `stash` has an operand for each variable of its `try`, and each test looks at the facts that are known. These are n^2 small steps.
+    # Each test looks at the facts that are known. These are n^2 small steps.
     Shape("n assertions in an arm", n -> [sets(n, :(un(x))); :(if op(x) == 1; $([:($(v(i))::Int) for i in 1:n]...); end); adds(n)], 50, 6.4),
-    Shape("n variables change in a try", n -> [sets(n, 1); :(try; $([:(if op(x) == $i; $(v(i)) = op(x); end) for i in 1:n]...); catch; $(adds(n)...); end)], 25, 5.5),
-    Shape("n variables change twice, then n branches throw", n -> [sets(n, 0); :(try; $([:($(v(i)) = 1; $(v(i)) = 2.0) for i in 1:n]...); $([:(if x === $i; op(x); end) for i in 1:n]...); catch; $(adds(n)...); end)], 25, 5.5),
+    Shape("n variables change in a try", n -> [sets(n, 1); :(try; $([:(if op(x) == $i; $(v(i)) = op(x); end) for i in 1:n]...); catch; $(adds(n)...); end)], 50, 4.5),
+    Shape("n variables change twice, then n branches throw", n -> [sets(n, 0); :(try; $([:($(v(i)) = 1; $(v(i)) = 2.0) for i in 1:n]...); $([:(if x === $i; op(x); end) for i in 1:n]...); catch; $(adds(n)...); end)], 50, 4.5),
     Shape("n nested ifs", n -> [nest((ex, i) -> :(if op(x) == $i; $ex; else; x += 1; end), n)], 25, 8),
     Shape("n checks, then n tests", n -> [[:($(v(i)) = un(x); $(v(i)) isa Int || return 0) for i in 1:n]; [:(if op(x) == $i; x += $(v(i)); end) for i in 1:n]], 25, 9),
     Shape("n nested tries", n -> [nest((ex, i) -> :(try; op(x); $ex; catch; x += $i; end), n)], 10, 10),
@@ -86,6 +86,15 @@ function steps(shape::Shape, n::Int)
     return STEPS[]
 end
 growth(shape::Shape) = steps(shape, 4 * shape.n) / steps(shape, shape.n)
+
+"How many operands do all `stash` rows have in the function with `n` of `shape`, after the import and after the optimizer?"
+function stashoperands(shape::Shape, n::Int)
+    f = Core.eval(Shapes, Expr(:function, Expr(:call, gensym(:f), :x), Expr(:block, shape.statements(n)..., :(return x))))
+    return map((1, nothing)) do stage
+        b = only(Base.invokelatest(Base.code_ircode, f, (Int,); interp=Compiler.NativeInterpreter(), unified=true, optimize_until=stage)).first.body
+        sum(i -> kind(b, i) === K_STASH ? noperands(b, i) : 0, 1:nrows(b))
+    end
+end
 
 # What each repair was for, done the slow way, and the shapes that find it
 const SLOW = [
@@ -159,11 +168,11 @@ const SLOW = [
                     d <= n && x.around[d] == j || continue
                     f = feed(b, i)::Feed
                     for k in 1:f.count
-                        value(b, f, k) === KEEP && continue
-                        treeleaf(x, entry[d], x.height[j], k - 1) > old && continue
+                        c = columnof(b, f, k)
+                        treeleaf(x, entry[d], x.height[j], c - 1) > old && continue
                         node = stashnode!(x, 0, 0, 0)
-                        push!(headers, StashHeader(d, k, node))
-                        entry[d] = settree!(x, entry[d], x.height[j], k - 1, node)
+                        push!(headers, StashHeader(d, c, node))
+                        entry[d] = settree!(x, entry[d], x.height[j], c - 1, node)
                     end
                 end
                 x.entry[s] = entry
@@ -197,6 +206,12 @@ const SLOW = [
 ]
 
 const FILES = [joinpath(dirname(pkgdir_unified()), "regions", file) for file in ("state.jl", "source.jl", "environment.jl", "engine.jl")]
+
+# Each `stash` names what it sets, and only that. With a value for each variable of its `try` this would be 16 times as many.
+@testset "operands" for name in ("n variables change in a try", "n variables change twice, then n branches throw")
+    shape = only(filter(x -> x.name == name, SHAPES))
+    @test all(stashoperands(shape, 4 * shape.n) .== 4 .* stashoperands(shape, shape.n) .> 0)
+end
 
 @testset "steps" begin
     @test all(file -> countsteps!(file) > 0, FILES)

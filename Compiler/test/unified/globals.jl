@@ -223,7 +223,7 @@ end
         "if" => "if @box {\n exit\n } else {\n exit\n }\n return nothing",
         "exit" => "block {\n exit (@box)\n }\n out %o\n return %o",
         "loop" => "loop (@box) {\n param %a\n exit (%a)\n }\n out %o\n return %o",
-        "try, stash" => "try (@box, 1) {\n stash (@box)\n exit\n } catch {\n param %e, %a\n exit\n }\n return nothing",
+        "try, stash" => "try (@box, 1) {\n stash (1: @box)\n exit\n } catch {\n param %e, %a\n exit\n }\n return nothing",
     ]
     text = replace(text, "@box" => string("@", @__MODULE__, ".Globals.box"))
     opt = inferred(calledinstance(Globals.twice, ()))

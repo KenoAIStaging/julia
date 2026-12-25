@@ -22,6 +22,12 @@ const REGION_THROWS = 0x01
 # ... and of an operation, kept at its first region:
 const OP_CONTINUED = 0x02 # one of its regions is restarted
 
+struct Stashed
+    value::Operand
+    next::Int32
+end
+const NOSTASHED = Stashed[]
+
 "What `scan!` and `live!` find out."
 mutable struct DeadCode
     const p::Plan
@@ -37,10 +43,12 @@ mutable struct DeadCode
     const same::Vector{Operand}
     hasunion::Bool                # is there a join of a `Union` type?
     named::Vector{Bool}           # which rows any operand names, see `isnamed`
-    # The feeders of each join that `live!` has counted, as linked lists; and the `stash` rows that the plan adds.
+    # The feeders of each join that `live!` has counted, as linked lists
     const lastfeeder::Vector{Int32}
     const nextfeeder::Vector{Int32}
-    const stashes::Vector{Int32}
+    # What the parameter of a handler gets from each `stash` that `live!` has counted, as long as nobody needs it: a linked list, too
+    laststashed::Vector{Int32}    # by the number of the parameter; empty if there is none
+    const stashed::Vector{Stashed}
     const work::Vector{Int32}     # rows that turned out to be needed after they had been passed
     const reopened::Vector{Int32} # operations that were skipped, and one of whose values is needed after all
 end
@@ -54,7 +62,7 @@ function DeadCode(p::Plan)
     # No joins, and all definitions are passed after their uses: the rest is not needed. (Not so for rows that the plan adds
     # at one place, which are visited forwards.)
     if nr == 1 && !b.unordered && isempty(p.last)
-        return DeadCode(p, row, uses, NOFLAGS, NOINTS, NOINTS, NOOPERANDS, false, NOBOOLS, NOINTS, NOINTS, NOINTS, NOINTS, NOINTS)
+        return DeadCode(p, row, uses, NOFLAGS, NOINTS, NOINTS, NOOPERANDS, false, NOBOOLS, NOINTS, NOINTS, NOINTS, NOSTASHED, NOINTS, NOINTS)
     end
     same = Vector{Operand}(undef, n)
     for d in 1:n
@@ -62,7 +70,7 @@ function DeadCode(p::Plan)
     end
     reach = fill!(Vector{Int32}(undef, nr), typemax(Int32))
     return DeadCode(p, row, uses, zeros(UInt8, nr), zeros(Int32, nr), reach, same, false, NOBOOLS, zeros(Int32, 2nr),
-        zeros(Int32, nrows(b)), Int32[], Int32[], Int32[])
+        zeros(Int32, nrows(b)), NOINTS, Stashed[], Int32[], Int32[])
 end
 
 isreached(s::DeadCode, d::Int) = s.row[d] & ROW_REACHED !== 0x00
@@ -174,15 +182,15 @@ isbusy(s::DeadCode, X::Int) = s.reach[firstregion(s.p.ir.body, X)] < X
 "One of the feeders of the `param` or `out` row `d` gives it the value `x`."
 function seen!(s::DeadCode, d::Int, x::Operand)
     x = resolve(s.p, x)
-    (x === KEEP || x === rowval(d)) && return nothing
-    x === UNDEF && return nothing
+    (x === UNDEF || x === rowval(d)) && return nothing
     y = s.same[d]
     s.same[d] = y === NOVALUE || y !== UNDEF && issame(s.p.ir.body, x, y) ? x : UNDEF
     return nothing
 end
 function seenfeed!(s::DeadCode, f::Feed)
+    b = s.p.ir.body
     for q in 1:f.count
-        seen!(s, binder(f, q), value(s.p.ir.body, f, q))
+        seen!(s, binder(b, f, q), value(b, f, q))
     end
 end
 
@@ -561,10 +569,9 @@ function count!(s::DeadCode, d::Int)
         countbinder!(s, d)
     elseif isadded(p, d)
         if k === K_STASH
-            push!(s.stashes, d % Int32)
             xs = operands(p, d)
             for q in 1:2:length(xs)
-                iscounted(s, rowof(xs[q])) && use!(s, xs[q+1])
+                usestashed!(s, rowof(xs[q]), xs[q+1])
             end
         else
             useall!(s, d)
@@ -573,7 +580,13 @@ function count!(s::DeadCode, d::Int)
         k === K_ANYLOOP && usestart!(s, d)
         countfeed!(s, feed(p.ir.body, d)::Feed)
     elseif k === K_STASH
-        action(p, aux(p, d)) === COPY && countfeed!(s, feed(p.ir.body, d)::Feed)
+        if action(p, aux(p, d)) === COPY
+            b = p.ir.body
+            f = feed(b, d)::Feed
+            for q in 1:f.count
+                usestashed!(s, binder(b, f, q), value(b, f, q))
+            end
+        end
     elseif k === K_TRY
         f = feed(p.ir.body, d)
         if action(p, d) === COPY && f !== nothing
@@ -587,6 +600,14 @@ function count!(s::DeadCode, d::Int)
     end
     return nothing
 end
+"A `stash` gives the parameter `d` of a handler the value `x`, which counts if the parameter is needed, now or later."
+function usestashed!(s::DeadCode, d::Int, x::Operand)
+    iscounted(s, d) && return use!(s, x)
+    isempty(s.laststashed) && (s.laststashed = zeros(Int32, length(s.row)))
+    push!(s.stashed, Stashed(x, s.laststashed[d]))
+    s.laststashed[d] = length(s.stashed) % Int32
+    return nothing
+end
 function useall!(s::DeadCode, d::Int)
     for x in operands(s.p, d)
         use!(s, x)
@@ -598,14 +619,14 @@ function usestart!(s::DeadCode, X::Int)
     waitsforstart(p, X) || return nothing
     f = feed(p.ir.body, X)::Feed
     for q in 1:f.count
-        d = binder(f, q)
+        d = binder(p.ir.body, f, q)
         (isused(s, d) || isdropped(p, d) || !mayorder(p, value(p.ir.body, f, q))) && continue
         s.row[d] |= ROW_USED
         push!(s.work, d % Int32)
     end
     return nothing
 end
-"A feeder: of the values it gives, only those count that are needed. What is needed later counts it itself, see `countbinder!`."
+"A feeder, but not a `stash`: of the values it gives, only those count that are needed. What is needed later counts it itself, see `countbinder!`."
 function countfeed!(s::DeadCode, f::Feed)
     p = s.p
     b = p.ir.body
@@ -616,7 +637,7 @@ function countfeed!(s::DeadCode, f::Feed)
         use!(s, operand(b, f.row, q))
     end
     for q in 1:f.count
-        iscounted(s, binder(f, q)) && use!(s, value(b, f, q))
+        iscounted(s, binder(b, f, q)) && use!(s, value(b, f, q))
     end
     if p.joins
         eachadded(p, nrows(b) + j) do c
@@ -644,11 +665,11 @@ function countbinder!(s::DeadCode, d::Int)
         use!(s, isadded(p, d) ? newfeed(p, d, e) : value(b, feed(b, e)::Feed, q))
         e = Int(s.nextfeeder[e])
     end
-    for e in s.stashes
-        xs = operands(p, Int(e))
-        for q in 1:2:length(xs)
-            xs[q] === rowval(d) && use!(s, xs[q+1])
-        end
+    e = isempty(s.laststashed) ? 0 : Int(s.laststashed[d])
+    while e != 0
+        (; value, next) = s.stashed[e]
+        use!(s, value)
+        e = Int(next)
     end
     return nothing
 end
@@ -738,7 +759,7 @@ function givesless(s::DeadCode, i::Int, base::Int)
     end
     return false
 end
-"Does the `stash` in row `d` change a column that the handler needs?"
+"Does the `stash` in row `d` set a column that the handler needs?"
 function isstashused(s::DeadCode, d::Int)
     p = s.p
     b = p.ir.body
@@ -752,9 +773,9 @@ function isstashused(s::DeadCode, d::Int)
     action(p, aux(p, d)) === COPY || return false
     f = feed(b, d)::Feed
     for q in 1:f.count
-        isused(s, binder(f, q)) && value(b, f, q) !== KEEP && return true
+        isused(s, binder(b, f, q)) && return true
     end
-    return p.joins && anyadded(c -> isused(s, c) && newfeed(p, c, d) !== KEEP, p, nrows(b) + joinof(b, f))
+    return false
 end
 
 ##########
@@ -793,16 +814,21 @@ function narrow!(s::DeadCode, state::PassState)
         new = Union{}
         gone = false
         W = widenconst(N)
-        for q in 1:nfeeders(p, binderjoin(p, i)[1])
-            iscounted(s, feeder(p, binderjoin(p, i)[1], q)) || continue
-            x = columnfeed(p, i, q)
-            (x === UNDEF || x === KEEP) && continue
-            S = argextype(x, p)
-            if hasintersect(widenconst(S), W)
-                new = tmerge(𝕃, new, S)
-            else
-                setfeed!(p, rowval(i), q, UNDEF)
-                gone = true
+        j, c = binderjoin(p, i)
+        for q in 1:nfeeders(p, j)
+            iscounted(s, feeder(p, j, q)) || continue
+            t = addsource(𝕃, p, new, columnfeed(p, i, q), W)
+            t === nothing ? setfeed!(p, rowval(i), q, UNDEF) : (new = t)
+            gone |= t === nothing
+        end
+        if j <= nregions(b) && kind(b, owner(b, j)) === K_TRY
+            for e_ in stashesof(p, i)
+                e = Int(e_)
+                iscounted(s, e) || continue
+                k = stashedvalue(b, e, c)
+                t = addsource(𝕃, p, new, operand(p, e, k), W)
+                t === nothing ? setoperand!(p, e, k, UNDEF) : (new = t)
+                gone |= t === nothing
             end
         end
         changed |= gone
@@ -812,6 +838,12 @@ function narrow!(s::DeadCode, state::PassState)
         end
     end
     return changed
+end
+"The type `new` of a join, with its source `x` added; `nothing` if that cannot be of the type `W`."
+function addsource(𝕃::AbstractLattice, p::Plan, @nospecialize(new), x::Operand, @nospecialize(W))
+    x === UNDEF && return new
+    S = argextype(x, p)
+    return hasintersect(widenconst(S), W) ? tmerge(𝕃, new, S) : nothing
 end
 "Note of which type row `d` needs its operands."
 function need!(needed::Vector{Any}, s::DeadCode, state::PassState, d::Int)
@@ -834,7 +866,7 @@ function need!(needed::Vector{Any}, s::DeadCode, state::PassState, d::Int)
         end
         f === nothing && return nothing
         for q in 1:f.count
-            j = binder(f, q)
+            j = binder(b, f, q)
             isused(s, j) && needas!(needed, s, state, value(b, f, q), rowtype(p, j))
         end
     end
@@ -875,7 +907,8 @@ function dead!(p::Plan, state::PassState)
             s.row[d] &= ROW_REACHED
         end
         fill!(s.lastfeeder, Int32(0))
-        empty!(s.stashes)
+        empty!(s.stashed)
+        s.laststashed = NOINTS
         live!(s)
     end
     dropunused!(s)

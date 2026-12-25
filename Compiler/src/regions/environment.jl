@@ -349,7 +349,7 @@ function newsubject(frame::InferenceState, X::Int, feed::UnifiedIR.Feed, row::In
             regions.same[v] == row || continue
             readrow!(frame, v)
         end
-        p = UnifiedIR.binder(feed, k)
+        p = UnifiedIR.binder(regions.source.ir.body, feed, k)
         p == subject && return p
         receiver == 0 && (receiver = p)
     end

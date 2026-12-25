@@ -95,9 +95,9 @@ isaliased(i::Int, j::Int, e) = EA.isaliased(i, j, e.state)
           }
           unreachable
         }"""
-    ir, e = escapes(body("stash ^T (%o)"))
+    ir, e = escapes(body("stash ^T (1: %o)"))
     @test isreturned(e, nth(ir, K_NEW, 1)) && !isall(e, nth(ir, K_NEW, 1)) && stays(e, nth(ir, K_NEW, 2))
-    ir, e = escapes(body("stash ^T (keep)"))
+    ir, e = escapes(body("stash ^T"))
     @test stays(e, nth(ir, K_NEW, 1))
     ir, e = escapes(body("nop", "%o"))
     @test isall(e, nth(ir, K_NEW, 1)) && stays(e, nth(ir, K_NEW, 2))

@@ -3,9 +3,9 @@
 # From the code of a method to a `Source`, which all frames of the method share.
 
 using .UnifiedIR: Body, Feed, K_ANYLOOP, K_BLOCK, K_CONTINUE, K_EXIT, K_EXPR, K_EXT, K_EXTOP, K_GETGLOBAL, K_IF, K_INVOKE,
-    K_INVOKE_MODIFY, K_LOOPINFO, K_NOP, K_REFINE, K_RETURN, K_SETGLOBAL, K_STASH, K_TRY, K_UNREACHABLE, KEEP, Kind, aux,
-    auxvalue, feed, isbinder, isoperation, kind, lastrow, location, nregions, nrows, operand, operands, owner,
-    regionof, regionrows, regions, target, targetregion, uses, value
+    K_INVOKE_MODIFY, K_LOOPINFO, K_NOP, K_REFINE, K_RETURN, K_SETGLOBAL, K_STASH, K_TRY, K_UNREACHABLE, Kind, aux,
+    auxvalue, columnof, feed, isbinder, isoperation, kind, lastrow, location, nregions, nrows, operand, operands, owner,
+    regionof, regionrows, regions, target, targetregion, uses
 
 @noinline notwritten(what::String) = throw(ErrorException(what))
 
@@ -420,7 +420,7 @@ function stashwalk!(x::StashWalk, s::Int)
             at[i] = node = stashvalues!(x, i)
             final = length(x.states.nodes)
             while 0 < node <= final
-                now[d] = settree!(x, now[d], x.height[j], Int(x.states.nodes[node].a) - 1, node)
+                now[d] = settree!(x, now[d], x.height[j], Int(x.states.nodes[node].b) - 1, node)
                 node += Int32(1)
             end
             d < n && (thrown = false)
@@ -458,16 +458,14 @@ maythrow(k::Kind) = !(isbinder(k) || k === K_STASH || k === K_EXIT || k === K_CO
 stashnode!(x::StashWalk, row::Int, a::Integer, b::Integer) =
     (push!(x.states.nodes, StashNode(row % Int32, a % Int32, b % Int32)); length(x.states.nodes) % Int32)
 
-"A node for each value of row `i`, a `stash` or `try`: for each column that is not `KEEP`. Returns the first one, or 0."
+"A node for each value of row `i`, a `stash` or `try`. Returns the first one, or 0."
 function stashvalues!(x::StashWalk, i::Int)
     f = feed(x.body, i)::Feed
-    node = Int32(0)
+    node = length(x.states.nodes) + 1
     for k in 1:f.count
-        value(x.body, f, k) === KEEP && continue
-        new = stashnode!(x, i, k, 0)
-        node == 0 && (node = new)
+        stashnode!(x, i, k, columnof(x.body, f, k))
     end
-    return node
+    return (f.count == 0 ? 0 : node) % Int32
 end
 
 "The tree of the nodes from `node` to `last`, one for each column."
@@ -558,11 +556,11 @@ function stashloop!(x::StashWalk, X::Int)
             d <= n && x.around[d] == j || continue # a `try` in the loop
             f = feed(b, i)::Feed
             for k in 1:f.count
-                value(b, f, k) === KEEP && continue
-                treeleaf(x, entry[d], x.height[j], k - 1) > old && continue # it has one
+                c = columnof(b, f, k)
+                treeleaf(x, entry[d], x.height[j], c - 1) > old && continue # it has one
                 node = stashnode!(x, 0, 0, 0)
-                push!(headers, StashHeader(d, k, node))
-                entry[d] = settree!(x, entry[d], x.height[j], k - 1, node)
+                push!(headers, StashHeader(d, c, node))
+                entry[d] = settree!(x, entry[d], x.height[j], c - 1, node)
             end
         end
         x.entry[s] = entry

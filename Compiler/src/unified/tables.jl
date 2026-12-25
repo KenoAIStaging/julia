@@ -13,8 +13,9 @@
     Operand
 
 What a statement refers to: the value of another row, a literal, a constant global, a
-defined static parameter, `UNDEF` (no value on this path) or `KEEP` (in a `stash`: this
-column does not change). An operand is a value; using it has no effect and cannot throw.
+defined static parameter, or `UNDEF` (no value on this path). An operand is a value; using it
+has no effect and cannot throw. Only a `stash` has others: before each value the number of the
+column that gets it, `columnval`.
 """
 struct Operand
     bits::UInt32 # 2 bits tag, 30 bits index
@@ -27,10 +28,12 @@ const TAG_GLOBAL = 0x80000000
 const TAG_OTHER = 0xc0000000
 const TAG_SPARAM = 0xd0000000 # these two are part of `TAG_OTHER`, with 28 bits index
 const TAG_STANDIN = 0xe0000000
+const TAG_COLUMN = 0xf0000000
 const SUBTAG_MASK = 0xf0000000
 
 const UNDEF = Operand(TAG_OTHER)
-const KEEP = Operand(TAG_OTHER | 0x00000001)
+"Not a value: what a map from joins to their sources holds for one that gets several values. Never in a body."
+const SEVERAL = Operand(TAG_OTHER | 0x00000001)
 "Not a value: what a map from old to new rows holds for a row that is gone. Never in a body."
 const NOVALUE = Operand(TAG_OTHER | 0x00000002)
 
@@ -38,6 +41,8 @@ const NOVALUE = Operand(TAG_OTHER | 0x00000002)
 rowval(i::Int) = Operand(UInt32(i))
 "The static parameter `i`, which is known to be defined."
 sparamval(i::Int) = Operand(UInt32(i) | TAG_SPARAM)
+"The `k`-th column of the state of a `try`. Not a value: in a `stash` it says what the operand behind it is for."
+columnval(k::Int) = Operand(UInt32(k) | TAG_COLUMN)
 
 isrow(x::Operand) = x.bits & TAG_MASK === TAG_ROW
 isliteral(x::Operand) = x.bits & TAG_MASK === TAG_LITERAL
@@ -45,6 +50,7 @@ isglobal(x::Operand) = x.bits & TAG_MASK === TAG_GLOBAL
 issparam(x::Operand) = x.bits & SUBTAG_MASK === TAG_SPARAM
 "Does `x` stand for a row that comes later? Only while a body is built, see `standin!`."
 isstandin(x::Operand) = x.bits & SUBTAG_MASK === TAG_STANDIN
+iscolumn(x::Operand) = x.bits & SUBTAG_MASK === TAG_COLUMN
 
 index30(x::Operand) = Int(x.bits & ~TAG_MASK)
 index28(x::Operand) = Int(x.bits & ~SUBTAG_MASK)
@@ -53,6 +59,8 @@ index28(x::Operand) = Int(x.bits & ~SUBTAG_MASK)
 rowof(x::Operand) = index30(x)
 "The number of the static parameter `x`. Only for `issparam(x)`."
 sparamof(x::Operand) = index28(x)
+"The number of the column that `x` names. Only for `iscolumn(x)`."
+columnof(x::Operand) = index28(x)
 
 #########
 # kinds #
@@ -184,7 +192,7 @@ end
 
 """
 What the import and the export put in the place of a value of the code when there is none. A type of
-its own, because the compiler compiles itself: `UNDEF`, `KEEP` and the like can be constants of the
+its own, because the compiler compiles itself: `UNDEF`, `SEVERAL` and the like can be constants of the
 code. So can a `Mark`, but only in a `QuoteNode`, see `quotemark`.
 """
 struct Mark
@@ -573,14 +581,16 @@ A row that gives values to the `param` or `out` rows of an operation:
 | `continue` | the parameters of the region that it restarts                               |
 | `loop`     | the parameters of its first region                                          |
 | `try`      | the parameters of its handler, after the exception (the initial state)      |
-| `stash`    | the same (the new state; `KEEP` for what does not change)                   |
+| `stash`    | some of these (the new state; the others keep what they have)               |
 
 - `row`: this row
 - `target`: the operation
 - `region`: the region whose parameters are fed, or 0 for the `out` rows
-- `skip`: value `k` is operand `skip + k` of `row`
+- `skip`: how many operands stand before the values, and are none of them
 - `count`: the number of values
-- `base`: value `k` goes to row `base + k`
+- `base`: the row before the first that is fed; column `c` is row `base + c`
+- `pairs`: is it a `stash`? Its operands are pairs of a column and a value, the columns in increasing order. All
+  others have a value for each column: value `k` is that of column `k`.
 """
 struct Feed
     row::Int
@@ -589,11 +599,30 @@ struct Feed
     skip::Int
     count::Int
     base::Int
+    pairs::Bool
 end
 "The `k`-th value."
-value(b::Body, f::Feed, k::Int) = operand(b, f.row, f.skip + k)
+value(b::Body, f::Feed, k::Int) = operand(b, f.row, f.pairs ? 2k : f.skip + k)
+"The column that gets the `k`-th value."
+columnof(b::Body, f::Feed, k::Int) = f.pairs ? columnof(operand(b, f.row, 2k - 1)) : k
 "The `param` or `out` row that receives the `k`-th value."
-binder(f::Feed, k::Int) = f.base + k
+binder(b::Body, f::Feed, k::Int) = f.base + columnof(b, f, k)
+"Which operand of the `stash` in row `i` is the value of column `c`? 0 if it does not set that one."
+function stashedvalue(b::Body, i::Int, c::Int)
+    xs = operands(b, i)
+    lo, hi = 1, length(xs) >> 1
+    while lo < hi
+        m = (lo + hi) >>> 1
+        columnof(xs[2m-1]) < c ? (lo = m + 1) : (hi = m)
+    end
+    return lo == hi && columnof(xs[2lo-1]) == c ? 2lo : 0
+end
+"The value for column `c`, `NOVALUE` if this is a `stash` that does not set it."
+function valuefor(b::Body, f::Feed, c::Int)
+    f.pairs || return value(b, f, c)
+    k = stashedvalue(b, f.row, c)
+    return k == 0 ? NOVALUE : operand(b, f.row, k)
+end
 
 "The `Feed` of row `i`, or `nothing` if it is none."
 function feed(b::Body, i::Int)
@@ -601,14 +630,15 @@ function feed(b::Body, i::Int)
     n = noperands(b, i)
     if k === K_EXIT
         X = target(b, i)
-        return Feed(i, X, 0, 0, n, lastrow(b, X))
+        return Feed(i, X, 0, 0, n, lastrow(b, X), false)
     elseif k === K_CONTINUE
         return paramfeed(b, i, target(b, i), targetregion(b, i), 0, n)
     elseif k === K_ANYLOOP
         return paramfeed(b, i, i, first(regions(b, i)), 0, n)
     elseif k === K_STASH
         T = target(b, i)
-        return paramfeed(b, i, T, last(regions(b, T)), 0, n)
+        r = last(regions(b, T))
+        return Feed(i, T, r, 0, n >> 1, Int(b.regions[r].first) + nsupplied(b, r) - 1, true)
     elseif k === K_TRY
         rs = regions(b, i)
         length(rs) == 2 && return paramfeed(b, i, i, last(rs), 1, n - 1)
@@ -616,7 +646,7 @@ function feed(b::Body, i::Int)
     return nothing
 end
 paramfeed(b::Body, i::Int, X::Int, r::Int, skip::Int, n::Int) =
-    Feed(i, X, r, skip, n, Int(b.regions[r].first) + nsupplied(b, r) - 1)
+    Feed(i, X, r, skip, n, Int(b.regions[r].first) + nsupplied(b, r) - 1, false)
 
 struct Feeds
     body::Body
@@ -757,7 +787,7 @@ function defsfirst(b::Body)
                 if p != 0
                     pos[end] = next[p]
                     f = feed(b, p)::Feed
-                    i > f.base && (x = value(b, f, i - f.base))
+                    i > f.base && (x = valuefor(b, f, i - f.base))
                 end
             elseif p <= noperands(b, i)
                 pos[end] = (p + 1) % Int32

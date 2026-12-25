@@ -95,6 +95,7 @@ struct Handlers
     jumpsback::Vector{Bool}   # is it a handler whose `PhiCNode`s also merge jumps back to it?
     stashof::Vector{Int32}    # of an `UpsilonNode`: the statement of its `PhiCNode`
     initial::Vector{Int32}    # of a `PhiCNode`: the `UpsilonNode` before the `EnterNode`
+    column::Vector{Int32}     # of a `PhiCNode`: which column of the state it is
     # of the node that enters, filled in by the walk
     row::Vector{Int32}        # the row of the `try`
     exception::Vector{Int32}  # the parameter for the exception
@@ -721,6 +722,7 @@ function findcontexts!(c::Import)
     zeros!(h.jumpsback, g.n)
     zeros!(h.stashof, length(c.src.stmts))
     zeros!(h.initial, length(c.src.stmts))
+    zeros!(h.column, length(c.src.stmts))
     for v_ in g.order
         v = Int(v_)
         x = context[v]
@@ -844,10 +846,12 @@ function findstate!(c::Import, E::Int, v::Int)
         dominates(g, v, u) || throw(ImportError("a jump to a handler"))
         back = true
     end
+    ncolumns = 0
     for k in phisof(c, v)
         s = c.nodes.phis[k]
         x = c.src.stmts[s]
         isa(x, PhiCNode) || continue
+        h.column[s] = ncolumns += 1
         h.jumpsback[v] = back
         for a in x.values
             isa(a, SSAValue) && isa(stmtat(c, a.id), UpsilonNode) || continue

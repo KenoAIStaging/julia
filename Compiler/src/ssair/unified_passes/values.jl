@@ -5,7 +5,7 @@
 # body through the plan, so it sees what earlier passes with the same plan have changed.
 
 using .UnifiedIR: AUX_LITERAL, BOUNDSCHECK_INHERITED, BOUNDSCHECK_OFF, BOUNDSCHECK_ON, Body, Builder, FLAGS_VALUE, Feed,
-    HOLE, KEEP, K_ALIASSCOPE_BEGIN, K_ALIASSCOPE_END, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CFUNCTION, K_CONTINUE,
+    HOLE, K_ALIASSCOPE_BEGIN, K_ALIASSCOPE_END, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CFUNCTION, K_CONTINUE,
     K_COPYAST, K_COVERAGE, K_EXIT, K_EXPR, K_EXT, K_EXTOP, K_FOREIGNCALL, K_FOREIGNGLOBAL, K_GC_PRESERVE_BEGIN,
     K_GC_PRESERVE_END, K_GETGLOBAL, K_IF, K_INVOKE, K_INVOKE_MODIFY, K_LATESTWORLD, K_LOOPINFO, K_NEW,
     K_NEW_OPAQUE_CLOSURE, K_NOP, K_OUT, K_PARAM, K_REFINE, K_RETURN, K_SETGLOBAL, K_SPARAM, K_SPARAM_ISDEFINED, K_SPLATNEW,
@@ -18,7 +18,7 @@ using .UnifiedIR: AUX_LITERAL, BOUNDSCHECK_INHERITED, BOUNDSCHECK_OFF, BOUNDSCHE
     nregions, nrows, nsupplied, open!, operand, operand!, operands, operation!, outjoin, outowner, outs, owner, paramjoin,
     params, putregion!, rebuild, regionnumber, regionof, regionrows, regions, replacerow!, replacewith!, resolve, row!,
     rowflag, rowinfo, rowof, rows, rowtype, rowval, setfeed!, setflag!, setinfo!, setoperand!, settype!, sparamof,
-    sparamval, splicebody!, target, targetregion, terminator, uses, value
+    sparamval, splicebody!, stashedvalue, stashesof, target, targetregion, terminator, uses, value
 # These have another meaning in `Compiler`: write `UnifiedIR.isterminator(k)`, `UnifiedIR.isunordered(b, r)`,
 # `UnifiedIR.parent(b, r)`, `UnifiedIR.finish!(b)`.
 

@@ -109,8 +109,8 @@ shown(ir::IR) = sprint(show, MIME"text/plain"(), ir)
             } also {
               param %v
               try ^t (undef, %n) {
-                stash ^t (keep)
-                stash (undef)
+                stash ^t
+                stash (1: undef)
                 exit
               } catch unordered {
                 param %e, %s

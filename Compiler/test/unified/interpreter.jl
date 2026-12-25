@@ -21,7 +21,6 @@ event(@nospecialize(x...)) = (push!(EVENTS, x); nothing)
 
 struct Undefined end  # the value of a `param` or `out` that was fed `undef`
 struct NotRun end     # of a row that did not run since its region was entered
-struct Kept end       # what a `stash` has for a value that stays as it is
 
 "Stops the program. No `try` of the program catches it."
 struct Stop <: Exception
@@ -205,7 +204,6 @@ end
 function feedvalue(m::Machine, i::Int, x::Operand)
     b = m.ir.body
     x === UNDEF && return Undefined()
-    x === KEEP && return Kept()
     isliteral(x) && return literal(b, x)
     isglobal(x) && return globalvalue(m, i, literal(b, x))
     if issparam(x)
@@ -457,8 +455,10 @@ function runrow!(m::Machine, i::Int)
     k = kind(b, i)
     if k === K_STASH
         state, deps = m.state[target(b, i)], m.statedeps[target(b, i)]
-        for (n, v) in enumerate(feedvalues(m, i))
-            v === Kept() || (state[n] = v; deps[n] = depsof(m, operand(b, i, n)))
+        for n in 1:2:noperands(b, i)
+            c, x = columnof(operand(b, i, n)), operand(b, i, n + 1)
+            state[c] = feedvalue(m, i, x)
+            deps[c] = depsof(m, x)
         end
         return nothing
     end
@@ -973,7 +973,7 @@ function needed(m::Machine, is::UnitRange{Int})
     given = Dict{Int,Vector{Int}}() # what is fed to each binder; a `continue` may never run
     for f in feeds(b), k in 1:f.count
         kind(b, f.row) === K_CONTINUE && !certain(Int(f.row)) && continue
-        append!(get!(Vector{Int}, given, binder(f, k)), rowsin((value(b, f, k),)))
+        append!(get!(Vector{Int}, given, binder(b, f, k)), rowsin((value(b, f, k),)))
     end
     seen = Set{Tuple{Int,Int}}()
     todo = Tuple{Int,Int}[]

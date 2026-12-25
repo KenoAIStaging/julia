@@ -142,7 +142,7 @@ function cellrow!(g::CellProgrammer)
         end
     elseif x < 0.83 && !isempty(g.tries) && !g.marks
         T, n = rand(g.rng, g.tries)
-        emit!(b, K_STASH, (chance(g, 0.3) ? KEEP : cell!(g) for _ in 1:n)...; aux=T)
+        emit!(b, K_STASH, pairs_((chance(g, 0.3) ? nothing : cell!(g) for _ in 1:n)...)...; aux=T)
     elseif g.budget < 0
     elseif x < 0.88
         cells!(g, K_IF, (condition!(g),), 2, rand(g.rng, 0:2))
@@ -216,7 +216,7 @@ end
 
 "All objects with an identity that `x` leads to, itself too."
 function reachable!(seen::Base.IdSet{Any}, @nospecialize(x))
-    x isa Union{Module,Type,Symbol,String,Number,Method,Core.MethodInstance,Function,Undefined,NotRun,Kept,Core.SimpleVector} && return seen
+    x isa Union{Module,Type,Symbol,String,Number,Method,Core.MethodInstance,Function,Undefined,NotRun,Core.SimpleVector} && return seen
     if ismutable(x)
         x in seen && return seen
         push!(seen, x)

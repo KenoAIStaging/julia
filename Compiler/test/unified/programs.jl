@@ -228,8 +228,12 @@ function stash!(p::Programmer)
     isempty(ts) && return
     a = rand(p.rng, ts)
     xs = Operand[]
+    k = 0
     for c in a.params[2]
-        append!(xs, chance(p, 0.3) ? fill(KEEP, c === :int ? 1 : 2) : give!(p, [c]))
+        for x in (chance(p, 0.3) ? fill(nothing, c === :int ? 1 : 2) : give!(p, [c]))
+            k += 1
+            x === nothing || push!(xs, columnval(k), x)
+        end
     end
     emit!(b, K_STASH, xs...; aux=a.row)
     chance(p, 0.5) && newint!(p, call!(p, mayfail, int!(p)))

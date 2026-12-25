@@ -113,7 +113,7 @@ function checkdefinition(ir::IR)
             must(isliteral(x) || b.literals[index] isa Union{GlobalRef,Core.BindingPartition})
         elseif x === UNDEF
             must(k in (K_EXIT, K_CONTINUE, K_ANYLOOP, K_TRY, K_STASH))
-        elseif x === KEEP
+        elseif iscolumn(x)
             must(k === K_STASH)
         else
             must(x.bits & 0xf0000000 == 0xd0000000 && x.bits & 0x0fffffff != 0)
@@ -154,7 +154,10 @@ function checkdefinition(ir::IR)
             must(S[X].kind === K_ANYLOOP && np(S[i].aux) == S[i].noperands)
         else
             must(S[X].kind === K_TRY && length(regionsof[X]) == 2 && left[end] == regionsof[X][1])
-            must(np(regionsof[X][2]) == S[i].noperands + 1)
+            # pairs, whose first parts are different columns in order
+            xs = ops(i)
+            must(iseven(length(xs)) && !any(!iscolumn, xs[1:2:end]) && !any(iscolumn, xs[2:2:end]))
+            must(allunique(xs[1:2:end]) && issorted(columnof.(xs[1:2:end])) && columnof.(xs[1:2:end]) ⊆ 1:np(regionsof[X][2])-1)
         end
     end
 

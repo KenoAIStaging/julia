@@ -108,7 +108,7 @@ end
         func(%a::Int, %use) {
           try ^T (undef, undef, false) {
             %b = call mayfail(%a)::Int
-            stash ^T (%b, true)
+            stash ^T (1: %b, 2: true)
             %r = call %use(%b)::Int
             exit ^T (%r)
           } catch {
@@ -138,18 +138,18 @@ end
           }
           unreachable
         }""", [1, 2]), :returned, 7)
-    # `keep`, a second activation of the same `try`, and a jump out of the handler
+    # a `stash` of one of two values, a second activation of the same `try`, and a jump out of the handler
     @test events(both("""
         func() {
           loop ^L (0) {
             param %i::Int
             try ^T (undef, :a, %i) {
-              stash ^T (:b, keep)
+              stash ^T (1: :b)
               %c = call ===(%i, 1)::Bool
               if ^X %c {
                 exit ^X
               } else {
-                stash ^T (keep, :c)
+                stash ^T (2: :c)
                 exit ^X
               }
               call fail(%i)::Union{}
@@ -265,7 +265,7 @@ end
     @test is(runtext(maybe, true), :returned, 1)
     @test runtext(maybe, false).value isa UndefVarError
     @test broken(runtext(replace(maybe, "throw_undef_if_not %d :v" => "nop"), false), 11, "undefined value")
-    @test broken(runtext("func() {\n try (undef, 1) {\n stash (undef)\n call fail(1)\n unreachable\n } catch {\n param %e, %x\n return %x\n }\n unreachable\n}"), 7, "undefined value")
+    @test broken(runtext("func() {\n try (undef, 1) {\n stash (1: undef)\n call fail(1)\n unreachable\n } catch {\n param %e, %x\n return %x\n }\n unreachable\n}"), 7, "undefined value")
     @test broken(runtext("func() {\n unreachable\n}"), 1, "reached `unreachable`")
     @test broken(runtext("func(%x) {\n throw_undef_if_not %x :x\n return %x\n}", 1), 2, "not a `Bool`")
     @test broken(runtext("func() {\n return \$1\n}"; sparams=Any[TypeVar(:T)]), 1, "not defined")
@@ -586,10 +586,11 @@ end
 # Each changes one thing in a body, as a pass with a mistake would, or returns `nothing`.
 pick(rng, ir, f) = (is = [i for i in 1:nrows(ir.body) if f(i)]; isempty(is) ? nothing : rand(rng, is))
 function dropstash(rng, ir)
-    i = pick(rng, ir, i -> kind(ir.body, i) === K_STASH && any(!=(KEEP), operands(ir.body, i)))
+    i = pick(rng, ir, i -> kind(ir.body, i) === K_STASH && noperands(ir.body, i) > 0)
     i === nothing && return nothing
     new = copy(ir)
-    foreach(k -> setoperand!(new, i, k, KEEP), 1:noperands(ir.body, i))
+    s = new.body.stmts[i]
+    new.body.stmts[i] = Stmt(s.kind, s.region, s.offset, Int32(0), s.aux, s.loc)
     return new
 end
 function swaparms(rng, ir)

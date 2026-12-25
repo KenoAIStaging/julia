@@ -470,7 +470,7 @@ end
     stash = """
         try ^T (undef, %x) {
           if %c {
-            stash ^T (5)
+            stash ^T (1: 5)
             exit
           } else {
             exit
@@ -486,7 +486,7 @@ end
         return %o"""
     @test stays(stash; run=ALL)
     # the state has one value
-    @test kills(replace(stash, "stash ^T (5)" => "stash ^T (%x)\n%m = call note(1)::Int"), """
+    @test kills(replace(stash, "stash ^T (1: 5)" => "stash ^T (1: %x)\n%m = call note(1)::Int"), """
         try ^T (undef) {
           if %c {
             %m = call note(1)::Int
@@ -506,7 +506,7 @@ end
     # nothing in the body throws
     quiet(scope) = """
         try ^T ($scope, 7) {
-          stash ^T (8)
+          stash ^T (1: 8)
           %a = call note(1)::Int [flag=IR_FLAG_NOTHROW]
           exit ^T (%a)
         } catch {
@@ -608,6 +608,28 @@ end
         }
         out %e::Int
         return %e"""; types=true, flags=true, done=false)
+    # the parameter of a handler: a `stash` in the body may give it what cannot be needed, or the start
+    handler(start, first, second, T) = """
+        %a = call note(%x)::Int
+        %b = call note(%x)::String
+        %h = call note(%x)::Int
+        try ^T (undef, 0, $start) {
+          stash ^T (1: 1, 2: $first)
+          %u = call mayfail(%x)::Int
+          stash ^T (2: $second)
+          %w = call mayfail(%x)::Int
+          exit ^T (%w)
+        } catch {
+          param %e, %n::Int, %s::$T
+          %r = refine %s::Int
+          %z = call mix(%r, %n)::Int
+          exit ^T (%z)
+        }
+        out %o::Int
+        return %o"""
+    @test kills(handler("%a", "%b", "%h", "Union{Int,String}"), handler("%a", "undef", "%h", "Int"); types=true, done=false)
+    @test kills(handler("%a", "%h", "%b", "Union{Int,String}"), handler("%a", "%h", "undef", "Int"); types=true, done=false)
+    @test kills(handler("%b", "%a", "%h", "Union{Int,String}"), handler("undef", "%a", "%h", "Int"); types=true, done=false)
 end
 
 @testset "a plan with changes" begin
@@ -636,7 +658,7 @@ end
         %a = call note(%x)::Int
         try ^T (undef, %a) {
           %n = call mix(%a, %x)::Int
-          stash ^T (%n)
+          stash ^T (1: %n)
           %b = call mayfail(%x)::Int
           exit ^T (%b)
         } catch {
@@ -693,7 +715,7 @@ end
     p = Plan(ir, passstate())
     insertstash!(p, 8, 6, rowval(12), rowval(7))
     dead!(p, passstate())
-    @test difference(plain(Compiler.applyplan(p, passstate())), plain(parse_ir(text("stash ^T (%n)"))); code=true) === nothing
+    @test difference(plain(Compiler.applyplan(p, passstate())), plain(parse_ir(text("stash ^T (1: %n)"))); code=true) === nothing
     # only the column that is added is used: of an `if`, ...
     text = (out, result) -> """func(%f, %c::Bool, %x::Int) {
         if %c {
@@ -725,12 +747,12 @@ end
         out %o::Int
         return %o
     }"""
-    for (value, stash) in ((6, "stash ^T (6)"), (nothing, ""))
-        ir = parse_ir(text(3, "stash ^T (5)", 0))
+    for (value, stash) in ((6, "stash ^T (1: 6)"), (nothing, ""))
+        ir = parse_ir(text(3, "stash ^T (1: 5)", 0))
         p = Plan(ir, passstate())
         new = joincolumn!(p, regionof(ir.body, 8), Int)
         setfeed!(p, new, 1, literalval!(p, 1))
-        value === nothing || setfeed!(p, new, 2, literalval!(p, value))
+        value === nothing || insertstash!(p, 5, 4, new, literalval!(p, value))
         setoperand!(p, 10, 2, new)
         dead!(p, passstate())
         @test difference(plain(Compiler.applyplan(p, passstate())), plain(parse_ir(text(1, stash, "%s"))); code=true) === nothing
@@ -849,12 +871,12 @@ function withunions(rng, ir::IR)
         more = false
         for (f, k) in fs
             x = value(b, f, k)
-            (maybe[binder(f, k)] || !(x === UNDEF || isrow(x) && maybe[rowof(x)])) && continue
-            more = maybe[binder(f, k)] = true
+            (maybe[binder(b, f, k)] || !(x === UNDEF || isrow(x) && maybe[rowof(x)])) && continue
+            more = maybe[binder(b, f, k)] = true
         end
     end
     for (f, k) in fs
-        value(b, f, k) === UNDEF && rand(rng) < 0.85 && setoperand!(ir, f.row, f.skip + k, literalval!(ir, rand(rng, ("s", nothing))))
+        value(b, f, k) === UNDEF && rand(rng) < 0.85 && setoperand!(ir, f.row, f.pairs ? 2k : f.skip + k, literalval!(ir, rand(rng, ("s", nothing))))
     end
     for i in 1:nrows(b)
         maybe[i] && settype!(ir, i, Any)

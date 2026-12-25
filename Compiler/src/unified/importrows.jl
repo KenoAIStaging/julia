@@ -572,7 +572,7 @@ function joinvariables!(c::Import, v::Int, X::Int)
             continue
         end
         both = maybe && x.defined !== DEFINED
-        if both || x.value === KEEP || x.value === UNDEF || isrow(x.value) && rowof(x.value) > X
+        if both || x.value === SEVERAL || x.value === UNDEF || isrow(x.value) && rowof(x.value) > X
             push!(w.params, Param(i, both))
         else
             w.common[k] = State(x.value, DEFINED)
@@ -594,7 +594,7 @@ function joinvariables!(c::Import, v::Int, X::Int)
     dropvariables!(c)
     return nothing
 end
-"Make `common` what each of `variables` is at all jumps in the list, with `KEEP` for what differs."
+"Make `common` what each of `variables` is at all jumps in the list, with `SEVERAL` for what differs."
 function comparejumps!(c::Import, j::Int32)
     w = c.walk
     loadstates!(c, w.jumps[j])
@@ -605,8 +605,8 @@ function comparejumps!(c::Import, j::Int32)
         for k in 1:length(common)
             x, y = common[k], w.states[k]
             common[k] = State(x.value === NOVALUE || y.value === NOVALUE ? NOVALUE : # see `chooseparam!`
-                issame(c.b.ir.body, x.value, y.value) ? x.value : KEEP,
-                x.defined === y.defined ? x.defined : KEEP)
+                issame(c.b.ir.body, x.value, y.value) ? x.value : SEVERAL,
+                x.defined === y.defined ? x.defined : SEVERAL)
         end
         j = w.jumps[j].next
     end
@@ -617,7 +617,7 @@ Append the `param` or `out` rows for a variable of node `v`, and give it their v
 `x`, they have the type of `x`, and `readvariable!` makes a `refine` of what inference knows more at this place. For
 the type of a join is no promise, while this holds wherever control gets.
 """
-function bindvariable!(c::Import, k::Kind, v::Int, p::Param, x::Operand=KEEP)
+function bindvariable!(c::Import, k::Kind, v::Int, p::Param, x::Operand=SEVERAL)
     type, _ = variabletype(c, v, Int(p.variable))
     if isrow(x) && c.src.states !== nothing && p.variable <= c.src.nslots
         S = c.b.ir.type[rowof(x)]
@@ -736,7 +736,7 @@ end
 
 """
 The body of the `try` that node `E` enters is complete. Its state is what was assigned there and is
-live at the handler: give the `try` the initial values, each `stash` one of them, and append the
+live at the handler: give the `try` the initial values, each `stash` one new value, and append the
 parameters of the handler.
 """
 function bindstate!(c::Import, E::Int)
@@ -759,15 +759,13 @@ function bindstate!(c::Import, E::Int)
         before[k] = length(w.operands) - 1
         pushstate!(c, state(c, i), undefined[k])
     end
-    nstate = length(w.operands) - 1
     setoperands!(c.b, T, w.operands)
     while j != 0
         q = w.jumps[j]
         p = w.passed[q.first]
         k = w.place[p.variable]
-        fill!(resize!(w.operands, nstate), KEEP)
-        w.operands[before[k]+1] = p.state.value
-        undefined[k] && (w.operands[before[k]+2] = definedvalue!(c, p.state.defined))
+        push!(empty!(w.operands), columnval(before[k] + 1), p.state.value)
+        undefined[k] && push!(w.operands, columnval(before[k] + 2), definedvalue!(c, p.state.defined))
         setoperands!(c.b, Int(q.row), w.operands)
         j = q.next
     end
@@ -1489,9 +1487,7 @@ function stash!(c::Import, s::Int, x::UpsilonNode)
     isinbody(c, c.node, E) || return nothing
     y = isdefined(x, :val) ? operand!(c, s, x.val) : UNDEF
     row!(c.b, K_STASH, Int(c.handlers.row[E]), stmttype(c, s), c.src.flags[s], nothing, stmtloc(c, s))
-    for i in phisof(c, nodeof(c, phic))
-        t = c.nodes.phis[i]
-        isa(c.src.stmts[t], PhiCNode) && operand!(c.b, t == phic ? y : KEEP)
-    end
+    operand!(c.b, columnval(Int(c.handlers.column[phic])))
+    operand!(c.b, y)
     return nothing
 end

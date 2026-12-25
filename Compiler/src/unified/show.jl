@@ -20,7 +20,8 @@
 #
 # `%i` is the value of row i and `^i` the operation in row i; `^i.k` is its k-th region. `@M.x`
 # is a constant global, `$i` a static parameter, anything else a literal. Every row has its own
-# line, except for `param`s and `out`s without attributes, so the numbers can be counted. What
+# line, except for `param`s and `out`s without attributes, so the numbers can be counted. In a
+# `stash`, `k: x` says that column `k` of the state of the `try` becomes `x`. What
 # else is known of a row stands behind it: `::type`, unless that is `Any` for a row without a
 # value; then, in brackets, `flag`, if it is not 0, and the extra columns that do not have their
 # default value.
@@ -86,8 +87,8 @@ function print_operand(io::IO, b::Body, x::Operand)
         print(io, "\$", sparamof(x))
     elseif x === UNDEF
         print(io, "undef")
-    elseif x === KEEP
-        print(io, "keep")
+    elseif iscolumn(x)
+        print(io, columnof(x), ":")
     else
         print(io, "<", x === NOVALUE ? "no value" : isstandin(x) ? "stand-in" : "invalid", ">")
     end
@@ -104,7 +105,7 @@ Base.show(io::IO, k::Kind) =
 function print_operands(io::IO, b::Body, xs::Operands, from::Int=1)
     print(io, "(")
     for k in from:length(xs)
-        k == from || print(io, ", ")
+        k == from || print(io, iscolumn(xs[k-1]) ? " " : ", ")
         print_operand(io, b, xs[k])
     end
     print(io, ")")

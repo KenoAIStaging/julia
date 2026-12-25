@@ -58,7 +58,7 @@ mutable struct Layout
     const after::Vector{Int32}    # first region of an operation: the edges to what follows it
     header::Vector{Int32}         # region of a `loop`: its block, or -1 if a `continue` will name it
     ready::Vector{Int32}          # first region of a `loop`: a region to lay out; such a region: another one
-    source::Vector{Operand}       # parameter of a `loop`: the one value that it is given, or `KEEP` if it varies
+    source::Vector{Operand}       # parameter of a `loop`: the one value that it is given, or `SEVERAL` if it varies
     tryregion::Vector{Int32}      # region: the innermost region of a `try` that it is, or is in; empty if none
     passed::Vector{Int32}         # handler: its first row of `passobjects!`, 0 if it has none; empty if none has
     loopinfo::Vector{Int32}       # rows of this kind that still need a jump back
@@ -179,13 +179,13 @@ function findsources!(x::Layout)
         f = feed(b, i)::Feed
         k === K_CONTINUE && (x.header[f.region] = Int32(-1))
         for j in 1:f.count
-            p = binder(f, j)
+            p = binder(b, f, j)
             y = value(b, f, j)
             z = x.source[p]
             if z === NOVALUE
                 y === rowval(p) || (x.source[p] = y)
             elseif !(y === rowval(p) || issame(b, y, z))
-                x.source[p] = KEEP
+                x.source[p] = SEVERAL
             end
         end
     end
@@ -193,7 +193,7 @@ function findsources!(x::Layout)
         x.header[r] == 0 && continue
         for p in params(b, r)
             y = x.source[p]
-            y === NOVALUE || y === KEEP || losestype(x, p, y) && (x.source[p] = KEEP)
+            y === NOVALUE || y === SEVERAL || losestype(x, p, y) && (x.source[p] = SEVERAL)
         end
     end
     return nothing
@@ -470,8 +470,7 @@ function row!(x::Layout, i::Int, k::Kind)
     elseif k === K_STASH
         f = feed(b, i)::Feed
         for j in 1:f.count
-            y = value(b, f, j)
-            y === KEEP || upsilon!(x, i, y, binder(f, j))
+            upsilon!(x, i, value(b, f, j), binder(b, f, j))
         end
         return true
     elseif k === K_NOP
@@ -807,7 +806,7 @@ function loop!(x::Layout, X::Int, r::Int)
     if x.header[r] != 0
         phis = false
         for p in ps
-            phis |= x.source[p] === KEEP
+            phis |= x.source[p] === SEVERAL
         end
         # The loop around this one may start here too, and then one block is enough. But not if there
         # are phi nodes, and a block that starts a handler is entered from the `enter` only.
@@ -823,11 +822,11 @@ end
 
 function loopparams!(x::Layout, ps::UnitRange{Int}, row::Int)
     for k in 1:length(ps)
-        x.source[ps[k]] === KEEP && phi!(x, ps[k], k, row)
+        x.source[ps[k]] === SEVERAL && phi!(x, ps[k], k, row)
     end
     for p in ps
         y = x.source[p]
-        y === KEEP && continue
+        y === SEVERAL && continue
         x.value[p] = value(x, y)
     end
     return nothing
@@ -861,7 +860,7 @@ function jumpback!(x::Layout, r::Int)
         startblock!(x)
         values = Any[]
         for k in 1:length(ps)
-            x.source[ps[k]] === KEEP || continue
+            x.source[ps[k]] === SEVERAL || continue
             v = agreed(x, list, k)
             push!(values, v === VARIES ? backphi!(x, ps[k], list, k) : v)
         end
@@ -883,7 +882,7 @@ end
 function back!(x::Layout, ps::UnitRange{Int}, p::Int, values::Union{Vector{Any},Nothing}, row::Int)
     n = 0
     for k in 1:length(ps)
-        x.source[ps[k]] === KEEP || continue
+        x.source[ps[k]] === SEVERAL || continue
         n += 1
         v = values === nothing ? value(x, operand(x.ir.body, row, k)) : values[n]
         phi = x.code[(x.value[ps[k]]::SSAValue).id]::PhiNode
@@ -949,8 +948,8 @@ function try!(x::Layout, X::Int, r::Int)
     if q != 0
         f = feed(b, X)::Feed
         for j in 1:f.count
-            x.value[binder(f, j)] = Any[]
-            upsilon!(x, X, value(b, f, j), binder(f, j))
+            x.value[binder(b, f, j)] = Any[]
+            upsilon!(x, X, value(b, f, j), binder(b, f, j))
         end
         for p in passedto(x, q)
             v = x.value[p] = x.value[aux(b, p)]

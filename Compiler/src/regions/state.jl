@@ -81,8 +81,8 @@ end
 """
     StashNode(row, a, b)
 
-What the handler of a `try` can get: value `a` of the `stash` in row `row`, or of the `try` itself. With `row == 0` it is all that the nodes
-`a` and `b` say, where 0 is no node.
+What the handler of a `try` can get: value `a` of the `stash` in row `row`, or of the `try` itself, which is for column `b`. With `row == 0`
+it is all that the nodes `a` and `b` say, where 0 is no node.
 """
 struct StashNode
     row::Int32

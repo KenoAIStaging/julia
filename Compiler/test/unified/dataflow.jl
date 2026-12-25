@@ -121,7 +121,7 @@ function annotate!(ir::IR; widen::Bool=false)
     b = ir.body
     given = [Operand[] for _ in 1:nrows(b)]
     for f in feeds(b), k in 1:f.count
-        push!(given[binder(f, k)], value(b, f, k))
+        push!(given[binder(b, f, k)], value(b, f, k))
     end
     todo = [i for i in 1:nrows(b) if hasvalue(kind(b, i)) && rowtype(ir, i) === Any && !(kind(b, i) === K_PARAM && isempty(given[i]))]
     foreach(i -> settype!(ir, i, Union{}), todo)

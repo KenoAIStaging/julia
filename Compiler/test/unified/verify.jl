@@ -42,7 +42,7 @@ example() = body() do b, c, n
         op!(b, K_IF, (c,), (X, _) -> exit!(b, L, i), (X, _) -> exit!(b, X))
         op!(b, K_TRY, (UNDEF, i), function (T, _)
             j = call!(b, i)
-            emit!(b, K_STASH, j; aux=T)
+            emit!(b, K_STASH, columnval(1), j; aux=T)
             exit!(b, T, j)
         end, function (T, _)
             emit!(b, K_PARAM)
@@ -163,26 +163,37 @@ end
     end
     rule("`stash` to an operation that is not a `try`") do b, c, n, bad
         op!(b, K_BLOCK, (), function (X, _)
-            op!(b, K_TRY, (UNDEF, n), (T, _) -> (emit!(b, K_STASH, n; aux=bad ? X : T); exit!(b, T)),
+            op!(b, K_TRY, (UNDEF, n), (T, _) -> (emit!(b, K_STASH, columnval(1), n; aux=bad ? X : T); exit!(b, T)),
                 (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); exit!(b, T)))
             exit!(b, X)
         end)
         ret!(b, n)
     end
     rule("`stash` is not in the body of its `try`") do b, c, n, bad
-        op!(b, K_TRY, (UNDEF, n), (T, _) -> (bad || emit!(b, K_STASH, n; aux=T); exit!(b, T)),
-            (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); bad && emit!(b, K_STASH, n; aux=T); exit!(b, T)))
+        op!(b, K_TRY, (UNDEF, n), (T, _) -> (bad || emit!(b, K_STASH, columnval(1), n; aux=T); exit!(b, T)),
+            (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); bad && emit!(b, K_STASH, columnval(1), n; aux=T); exit!(b, T)))
         ret!(b, n)
     end
     rule("`stash` to a `try` without a handler") do b, c, n, bad
         op!(b, K_TRY, (n,), (T, _) -> (bad && emit!(b, K_STASH; aux=T); exit!(b, T)))
         ret!(b, n)
     end
-    rule("carries another number of values than the `try` has state") do b, c, n, bad
-        op!(b, K_TRY, (UNDEF, n), (T, _) -> (emit!(b, K_STASH, (bad ? (n, n) : (n,))...; aux=T); exit!(b, T)),
-            (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); exit!(b, T)))
+    # what a `stash` says about three columns
+    pairsrule(message, good, bad_) = rule(message) do b, c, n, bad
+        op!(b, K_TRY, (UNDEF, n, n, n), (T, _) -> (emit!(b, K_STASH, (bad ? bad_ : good)(n)...; aux=T); exit!(b, T)),
+            (T, _) -> (foreach(_ -> emit!(b, K_PARAM), 1:4); exit!(b, T)))
         ret!(b, n)
     end
+    c1, c2, c3 = columnval(1), columnval(2), columnval(3)
+    pairsrule("the `try` has no such column", n -> (c1, n, c3, n), n -> (c1, n, columnval(4), n))
+    pairsrule("the columns do not increase", n -> (c2, n), n -> (columnval(0), n))
+    pairsrule("the columns do not increase", n -> (c1, n, c2, UNDEF), n -> (c2, n, c1, UNDEF))
+    pairsrule("the columns do not increase", n -> (c1, n, c2, n), n -> (c2, n, c2, n))
+    pairsrule("expected a pair of a column and a value", n -> (c1, n), n -> (n, n))
+    pairsrule("expected a pair of a column and a value", n -> (c1, n), n -> (n, c1))
+    pairsrule("expected a pair of a column and a value", n -> (c1, n), n -> (c1, c2))
+    pairsrule("has a column without a value, or a value without a column", n -> (), n -> (c1,))
+    pairsrule("has a column without a value, or a value without a column", n -> (c1, n, c2, n), n -> (c1, n, c2))
 end
 
 @testset "operands" begin
@@ -237,7 +248,7 @@ end
     end
 end
 
-@testset "`undef` and `keep`" begin
+@testset "`undef` and columns" begin
     rule("`undef` is no operand here") do b, c, n, bad
         op!(b, K_ANYLOOP, (UNDEF,), function (X, rs)
             emit!(b, K_PARAM)
@@ -247,8 +258,8 @@ end
         out!(b)
         ret!(b, bad ? UNDEF : n)
     end
-    rule("`keep` is no operand here") do b, c, n, bad
-        op!(b, K_TRY, (UNDEF, bad ? KEEP : UNDEF), (T, _) -> (emit!(b, K_STASH, KEEP; aux=T); exit!(b, T)),
+    rule("the number of a column is no operand here") do b, c, n, bad
+        op!(b, K_TRY, (UNDEF, bad ? columnval(1) : UNDEF), (T, _) -> (emit!(b, K_STASH; aux=T); exit!(b, T)),
             (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); exit!(b, T)))
         ret!(b, n)
     end
@@ -303,7 +314,7 @@ end
         unreachable!(b)
     end
     rule(crossing) do b, c, n, bad
-        op!(b, K_TRY, (UNDEF, n), (T, _) -> (closure!(b, Y -> (bad && emit!(b, K_STASH, n; aux=T); ret!(b, n))); exit!(b, T)),
+        op!(b, K_TRY, (UNDEF, n), (T, _) -> (closure!(b, Y -> (bad && emit!(b, K_STASH, columnval(1), n; aux=T); ret!(b, n))); exit!(b, T)),
             (T, _) -> (emit!(b, K_PARAM); emit!(b, K_PARAM); exit!(b, T)))
         ret!(b, n)
     end
@@ -423,7 +434,7 @@ end
     rule(crossing) do b, c, n, bad
         op!(b, K_TRY, (UNDEF, n), function (T, _)
             op!(b, K_BLOCK, (), function (X, _)
-                op!(b, K_BLOCK, (), (Y, _) -> (emit!(b, K_STASH, n; aux=T); exit!(b, Y)))
+                op!(b, K_BLOCK, (), (Y, _) -> (emit!(b, K_STASH, columnval(1), n; aux=T); exit!(b, Y)))
                 exit!(b, X)
             end; unordered=bad)
             exit!(b, T)

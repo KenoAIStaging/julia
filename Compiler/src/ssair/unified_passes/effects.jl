@@ -216,7 +216,7 @@ function usemarked!(s::OptimizedEffects, x::Marks, i::Int, q::Int)
     if k === K_RETURN
         return false
     elseif k === K_EXIT || k === K_CONTINUE || k === K_ANYLOOP
-        mark!(x, binder(feed(ir.body, i)::Feed, q)) # none of these has an operand that is not a value for a binder
+        mark!(x, binder(ir.body, feed(ir.body, i)::Feed, q)) # none of these has an operand that is not a value for a binder
         return true
     elseif q == noperands(ir.body, i) && takesboundscheck(ir, i)
         return true # may differ by what the caller says about `@inbounds`, but not in the value

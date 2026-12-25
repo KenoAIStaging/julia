@@ -202,8 +202,8 @@ function verify_operand(b::Body, i::Int, k::Kind, x::Operand, isopen::Vector{Boo
     elseif x === UNDEF
         k === K_EXIT || k === K_CONTINUE || k === K_ANYLOOP || k === K_TRY || k === K_STASH ||
             return "`undef` is no operand here"
-    elseif x === KEEP
-        k === K_STASH || return "`keep` is no operand here"
+    elseif iscolumn(x)
+        k === K_STASH || return "the number of a column is no operand here"
     elseif issparam(x)
         sparamof(x) >= 1 || return "operand is not a static parameter"
     else
@@ -251,8 +251,28 @@ function verify_target!(errors::Vector{Problem}, b::Body, i::Int, s::Stmt, isope
             push!(errors, Problem(i, "`stash` is not in the body of its `try`", X))
         elseif !(body < length(b.regions) && b.regions[body+1].owner == X)
             push!(errors, Problem(i, "`stash` to a `try` without a handler", X))
-        elseif nparams(b.regions[body+1]) != s.noperands + 1
-            push!(errors, Problem(i, "carries another number of values than the `try` has state", X))
+        else
+            verify_pairs!(errors, b, i, s, nparams(b.regions[body+1]) - 1)
+        end
+    end
+    return
+end
+
+# The operands of a `stash` to a `try` with `n` columns: each has a column before it, and these increase.
+function verify_pairs!(errors::Vector{Problem}, b::Body, i::Int, s::Stmt, n::Int)
+    isodd(s.noperands) && push!(errors, Problem(i, "has a column without a value, or a value without a column", s.noperands))
+    last = 0
+    for j in 1:Int(s.noperands)
+        x = b.operands[s.offset+j]
+        if iscolumn(x) !== isodd(j)
+            push!(errors, Problem(i, "expected a pair of a column and a value", j))
+            return
+        elseif isodd(j)
+            c = columnof(x)
+            if !(last < c <= n)
+                push!(errors, Problem(i, last < c ? "the `try` has no such column" : "the columns do not increase", j))
+            end
+            last = c
         end
     end
     return

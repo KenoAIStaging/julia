@@ -79,9 +79,12 @@ mutable struct Plan
     firstfeeder::Vector{Int32}
     feeders::Vector{Int32}
     feedpos::Vector{Int32}      # which one of them a row is
+    # the rows `stash` that set the parameter `d`: `stashes[firststash[d]:firststash[d+1]-1]`
+    firststash::Vector{Int32}
+    stashes::Vector{Int32}
 end
 Plan(ir::IR; @nospecialize(le=samerowtype)) =
-    Plan(ir, le, NOACTIONS, NOOPERANDS, false, NOADDED, NOOPERANDS, NOINTS, NOINTS, NOINTS, NOINTS)
+    Plan(ir, le, NOACTIONS, NOOPERANDS, false, NOADDED, NOOPERANDS, NOINTS, NOINTS, NOINTS, NOINTS, NOINTS, NOINTS)
 samerowtype(@nospecialize(S), @nospecialize(T)) = S === T || T === Any
 
 "Does the plan change nothing?"
@@ -135,7 +138,7 @@ if an extra column does not allow it. `x` has to be visible wherever `d` is used
 """
 function forward!(p::Plan, d::Int, x::Operand)
     x = resolve(p, x)
-    @assert !(x === UNDEF || x === KEEP || x === NOVALUE) "not a value"
+    @assert !(x === UNDEF || x === NOVALUE) "not a value"
     isrow(x) && rowof(x) == d && return false
     isempty(p.ir.columns) || !isrow(x) || columnsallow(p, d, rowof(x)) || return false
     if isempty(p.to)
@@ -372,7 +375,8 @@ end
     insertstash!(p, i, T, param1, x1, param2, x2, ...)
 
 A new `stash` before row `i`, in the body of the `try` in row `T`: the parameter `param1` of its
-handler, an old one or a new column, becomes `x1`, and so on. The others keep what they have.
+handler, an old one or a new column, becomes `x1`, and so on, in any order. The others keep what they
+have. This is the only way to set a new column in the body: no old `stash` gets it.
 """
 function insertstash!(p::Plan, i::Int, T::Int, xs::Operand...)
     @assert kind(p.ir.body, T) === K_TRY && iseven(length(xs)) && !isbinder(kind(p.ir.body, i))
@@ -387,13 +391,14 @@ outjoin(p::Plan, X::Int) = outjoin(p.ir.body, X)
 outjoin(b::Body, X::Int) = nregions(b) + regionof(b, X + 1)
 joinof(b::Body, f::Feed) = f.region != 0 ? f.region : outjoin(b, f.target)
 
-# Find the feeders of all joins.
+# Find the feeders of all joins. A `stash` is none: it is one for the columns that it sets, see `stashesof`.
 function index!(p::Plan)
     isempty(p.firstfeeder) || return nothing
     b = p.ir.body
     start = zeros(Int32, 2nregions(b) + 2)
     pos = zeros(Int32, nrows(b))
     for f in feeds(b)
+        f.pairs && continue
         j = joinof(b, f)
         pos[f.row] = start[j+2] += Int32(1)
     end
@@ -412,16 +417,52 @@ function index!(p::Plan)
     p.feedpos = pos
     return nothing
 end
-"The number of rows that feed join `j`: the `Feed`s of the body, also those that are dropped or cannot be reached."
+"""
+The number of rows that feed join `j`: the `Feed`s of the body, also those that are dropped or cannot be reached. For the
+parameters of a handler this is the `try` alone, and what it gives them is only the start: for the rest see `stashesof`.
+"""
 nfeeders(p::Plan, j::Int) = (index!(p); Int(p.firstfeeder[j+2] - p.firstfeeder[j+1]))
 "The `k`-th row that feeds join `j`, in the order of the rows."
 feeder(p::Plan, j::Int, k::Int) = (index!(p); Int(p.feeders[p.firstfeeder[j+1]+k-1]))
+"The rows of the body that set the parameter `d` of a handler, each a `stash`: `stashedvalue` finds the operand."
+function stashesof(p::Plan, d::Int)
+    isempty(p.firststash) && indexstashes!(p)
+    return view(p.stashes, Int(p.firststash[d]):Int(p.firststash[d+1])-1)
+end
+function indexstashes!(p::Plan)
+    b = p.ir.body
+    start = zeros(Int32, nrows(b) + 1)
+    for i in 1:nrows(b)
+        kind(b, i) === K_STASH || continue
+        f = feed(b, i)::Feed
+        for k in 1:f.count
+            start[binder(b, f, k)] += Int32(1)
+        end
+    end
+    n = Int32(1)
+    for d in 1:length(start)
+        n += start[d]
+        start[d] = n
+    end
+    rows = Vector{Int32}(undef, n - 1)
+    for i in nrows(b):-1:1 # from the end, so that `start` is where they start in the end
+        kind(b, i) === K_STASH || continue
+        f = feed(b, i)::Feed
+        for k in 1:f.count
+            rows[start[binder(b, f, k)] -= Int32(1)] = i % Int32
+        end
+    end
+    p.firststash = start
+    p.stashes = rows
+    return nothing
+end
 
 """
     joincolumn!(p, j, type)::Operand
 
 A new `param` or `out` row for join `j`, after those that are there. What each feeder gives it is set with
-`setfeed!`. Until then it is `KEEP` for a `stash` and `UNDEF` for the others.
+`setfeed!`, and is `UNDEF` until then. To a column of a handler the `try` gives the value at the start. What the
+body changes is said with `insertstash!`.
 """
 function joincolumn!(p::Plan, j::Int, @nospecialize(type))
     b = p.ir.body
@@ -430,8 +471,8 @@ function joincolumn!(p::Plan, j::Int, @nospecialize(type))
     @assert X != 0 && !isactivation(kind(b, X)) && (out || nregions(b) >= j && (kind(b, X) === K_ANYLOOP ||
         kind(b, X) === K_TRY && regionof(b, X + 1) < j)) "nothing feeds this"
     offset = addvalues!(p, ())
-    for k in 1:nfeeders(p, j)
-        push!(p.values, kind(b, feeder(p, j, k)) === K_STASH ? KEEP : UNDEF)
+    for _ in 1:nfeeders(p, j)
+        push!(p.values, UNDEF)
     end
     p.joins = true
     return rowval(add!(p, out ? K_OUT : K_PARAM, j, nrows(b) + j, offset, 0, type, FLAGS_VALUE, nothing))
@@ -463,7 +504,7 @@ function binderjoin(p::Plan, d::Int)
     k = d - first(params(b, r)) + 1 - nsupplied(b, r)
     return k > 0 ? (r, k) : (0, 0)
 end
-"What the `q`-th feeder of its join gives to row `d`, a `param` or `out`: resolved, may be `UNDEF`, or `KEEP` in a `stash`."
+"What the `q`-th feeder of its join gives to row `d`, a `param` or `out`: resolved, may be `UNDEF`."
 function columnfeed(p::Plan, d::Int, q::Int)
     isadded(p, d) && return operand(p, d, q)
     j, k = binderjoin(p, d)
@@ -574,6 +615,7 @@ mutable struct Rewrite
     state::Vector{UInt8}      # by region; `LEFT` and `FLAT` at the first of the operation
     exits::Vector{Int32}      # for each region, how many `exit`s in it leave its operation; empty: not counted
     choice::UInt8             # what a callback wants for its operation
+    column::Vector{Int32}     # only if joins change: of each parameter of a handler, old or of the plan, the column it is now, 0: none
     # Only with extra columns, for each new row: the one it copies, or - the one in whose place it stands.
     origin::Vector{Int32}
     # a callee in the place of a row
@@ -587,7 +629,7 @@ mutable struct Rewrite
     sub::Union{Nothing,Rewrite}  # for the callees, used again
 end
 Rewrite(old::IR, b::Builder, p::Plan) =
-    Rewrite(old, b, p, 0, novalues(nnumbers(p)), regionints(old.body), regionstates(old.body), NOINTS, COPY,
+    Rewrite(old, b, p, 0, novalues(nnumbers(p)), regionints(old.body), regionstates(old.body), NOINTS, COPY, NOINTS,
         NOINTS, false, 0, NOVALUE, 0, NOOPERANDS, nothing, NOLOC, nothing)
 function novalues(n::Int)
     map = Vector{Operand}(undef, n)
@@ -773,7 +815,13 @@ function copyrow!(w::Rewrite, i::Int)
     end
     pool = w.b.ir.body.operands
     n = length(pool)
-    if w.plan.joins && (k === K_EXIT || k === K_CONTINUE || k === K_STASH)
+    if w.plan.joins && k === K_STASH
+        f = feed(b, i)::Feed
+        for q in 1:f.count
+            pair!(w, binder(b, f, q), value(b, f, q))
+        end
+        length(pool) == n && return nothing # nothing is left that it sets
+    elseif w.plan.joins && (k === K_EXIT || k === K_CONTINUE)
         feedoperands!(w, feed(b, i)::Feed)
     else
         for q in Int(s.offset)+1:Int(s.offset)+Int(s.noperands)
@@ -828,7 +876,7 @@ function innerloop(b::Body, i::Int)
     return 0
 end
 
-# The operands of a row that feeds a join, some of whose columns may be new or gone.
+# The operands of a row that feeds a join, some of whose columns may be new or gone. Not for a `stash`.
 function feedoperands!(w::Rewrite, f::Feed)
     p = w.plan
     b = w.old.body
@@ -836,11 +884,36 @@ function feedoperands!(w::Rewrite, f::Feed)
     for k in 1:f.skip
         push!(pool, w[operand(b, f.row, k)])
     end
+    start = length(pool)
+    istry = kind(b, f.row) === K_TRY # then each `stash` in it asks for the numbers of the columns
+    istry && isempty(w.column) && (w.column = zeros(Int32, nnumbers(p)))
     for k in 1:f.count
-        isdropped(p, binder(f, k)) || push!(pool, w[value(b, f, k)])
+        isdropped(p, f.base + k) && continue
+        push!(pool, w[value(b, f, k)])
+        istry && (w.column[f.base+k] = (length(pool) - start) % Int32)
     end
     eachadded(p, nrows(b) + joinof(b, f)) do c
         push!(pool, w[newfeed(p, c, f.row)])
+        istry && (w.column[c] = (length(pool) - start) % Int32)
+    end
+    return nothing
+end
+"Two operands of a `stash`: the parameter `d` of the handler, an old one or a new one, becomes `x`. None if it goes."
+function pair!(w::Rewrite, d::Int, x::Operand)
+    isdropped(w.plan, d) && return nothing
+    c = w.plan.joins ? Int(w.column[d]) : binderjoin(w.plan, d)[2]
+    push!(w.b.ir.body.operands, columnval(c), w[x])
+    return nothing
+end
+# Sort the pairs behind the first `n` operands by their columns. There are only a few.
+function sortpairs!(pool::Vector{Operand}, n::Int)
+    for q in n+3:2:length(pool)
+        c, x = pool[q], pool[q+1]
+        while q > n + 1 && columnof(pool[q-2]) > columnof(c)
+            pool[q], pool[q+1] = pool[q-2], pool[q-1]
+            q -= 2
+        end
+        pool[q], pool[q+1] = c, x
     end
     return nothing
 end
@@ -910,11 +983,11 @@ function insertedrow!(w::Rewrite, i::Int, d::Int)
     aux = Int(x.aux)
     if x.kind === K_STASH
         hashandler(w, aux) || return nothing
-        r = last(regions(b, aux))
-        for q in first(params(b, r))+1:last(params(b, r))
-            isdropped(p, q) || push!(pool, stashed(w, xs, q))
+        for q in 1:2:length(xs)
+            pair!(w, rowof(xs[q]), xs[q+1])
         end
-        eachadded(c -> push!(pool, stashed(w, xs, c)), p, nrows(b) + r)
+        length(pool) == n && return nothing
+        sortpairs!(pool, n)
         aux = rowof(w.map[aux])
     else
         for y in xs
@@ -926,12 +999,6 @@ function insertedrow!(w::Rewrite, i::Int, d::Int)
     setvalue!(w, d, rowval(j))
     note!(w, i)
     return nothing
-end
-function stashed(w::Rewrite, xs::Operands, d::Int)
-    for k in 1:2:length(xs)
-        xs[k] === rowval(d) && return w[xs[k+1]]
-    end
-    return KEEP
 end
 
 # regions

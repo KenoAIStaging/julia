@@ -359,14 +359,18 @@ feedsnews(r::Evaluator, b::Body, f::Int) = r.since == 0 || namesnews(r, b, f)
 function joinfeeds!(r::Evaluator, b::Body, lo::Int, hi::Int, to::UnitRange{Int})
     𝕃 = typeinf_lattice(r.interp)
     refined = false
+    state = lo <= hi && kind(b, Int(r.decoded.fed[lo])) === K_TRY ? jointstate(r, b, lo, hi, to) : nothing
     for k in 1:length(to)
         t = Union{}
-        for j in lo:hi
-            i = Int(r.decoded.fed[j])
-            isoperation(kind(b, i)) || !isskipped(r, i) || continue
-            x = operand(b, i, noperands(b, i) - length(to) + k) # only a `try` has another operand in front
-            (x === UNDEF || x === KEEP) && continue
-            t = tmerge(𝕃, t, operandtype(r, b, x))
+        if state !== nothing
+            t = state[k]
+        else
+            for j in lo:hi
+                i = Int(r.decoded.fed[j])
+                isoperation(kind(b, i)) || !isskipped(r, i) || continue
+                x = operand(b, i, k)
+                x === UNDEF || (t = tmerge(𝕃, t, operandtype(r, b, x)))
+            end
         end
         # Inference has widened some joins so that types do not grow without a limit. Do not undo that without a limit,
         # one loop after the other: each level of unions inside of unions can double the time to compare two types.
@@ -375,6 +379,27 @@ function joinfeeds!(r::Evaluator, b::Body, lo::Int, hi::Int, to::UnitRange{Int})
         refined |= refinetype!(r, to[k], t)
     end
     return refined
+end
+
+"""
+What the `try` and the rows `stash` that feed the handler with the parameters `to` give each of them. Each row names only some, so this goes row by row.
+For a loop `joinfeeds!` goes column by column, since a later column has to see the new type of an earlier one.
+"""
+function jointstate(r::Evaluator, b::Body, lo::Int, hi::Int, to::UnitRange{Int})
+    𝕃 = typeinf_lattice(r.interp)
+    types = fill!(Vector{Any}(undef, length(to)), Union{})
+    for j in lo:hi
+        i = Int(r.decoded.fed[j])
+        isoperation(kind(b, i)) || !isskipped(r, i) || continue
+        f = feed(b, i)::Feed
+        for k in 1:f.count
+            x = value(b, f, k)
+            x === UNDEF && continue
+            q = binder(b, f, k) - first(to) + 1
+            types[q] = tmerge(𝕃, types[q], operandtype(r, b, x))
+        end
+    end
+    return types
 end
 
 "New types for the parameters of region `q`, if there is news about what feeds them. Did one change?"

@@ -9,7 +9,7 @@ include("compile.jl")
 
 using .UnifiedIR: Plan, PlanError, action, binderjoin, callback!, columnuses, copyrow!, cut!, cutafter!, drophandler!, drop!, feeder,
     columnfeed, forward!, insertafter!, insertrow!, insertstash!, isadded, isdropped, joincolumn!, nfeeders, newvalue, outjoin, outowner, paramjoin, putregion!,
-    rebuild, replacewith!, setfeed!, splicebody!
+    rebuild, replacewith!, setfeed!, splicebody!, stashesof
 
 shown(ir::IR) = sprint(show, MIME"text/plain"(), ir)
 
@@ -249,9 +249,9 @@ end
     text = """
         func(%f, %x::Int) {
           try ^T (undef, 1, 2) {
-            stash ^T (%x, keep)
+            stash ^T (1: %x)
             %a = call %f(%x)::Int
-            stash ^T (keep, %a)
+            stash ^T (2: %a)
             %b = call %f(%a)::Int
             exit ^T (%b)
           } catch {
@@ -283,10 +283,10 @@ end
     @test gives(text, """
         func(%f, %x::Int) {
           try ^T (undef, 2, 0) {
-            stash ^T (keep, 9)
+            stash ^T (2: 9) [flag=0x478]
             %a = call %f(%x)::Int
-            stash ^T (%a, keep)
-            stash ^T (%x, 8) [flag=0x478]
+            stash ^T (1: %a)
+            stash ^T (1: %x, 2: 8) [flag=0x478]
             %b = call %f(%a)::Int
             exit ^T (%b)
           } catch {
@@ -303,14 +303,61 @@ end
         e, h, g = params(b, r)
         j = paramjoin(p, r)
         n = joincolumn!(p, j, Int)
-        @test [feeder(p, j, k) for k in 1:nfeeders(p, j)] == [T, T + 1, T + 3]
+        @test [feeder(p, j, k) for k in 1:nfeeders(p, j)] == [T] # the `stash`es are none
+        @test stashesof(p, e) == [] && stashesof(p, h) == [T + 1] && stashesof(p, g) == [T + 3]
         setfeed!(p, n, 1, literalval!(p, 0))
-        setfeed!(p, n, 2, literalval!(p, 9))
+        insertstash!(p, T + 2, T, n, literalval!(p, 9))
         forward!(p, h, n)
         drop!(p, h)
         insertstash!(p, T + 4, T, n, literalval!(p, 8), rowval(g), rowval(2))
         @test_throws AssertionError drop!(p, e)
     end
+    # every other column goes and as many come; a `stash` names the new ones in any order, with old ones between them, and gets them sorted
+    n = 9
+    ir = parse_ir("""
+        func(%f, %x::Int) {
+          try ^T (undef, $(join(1:n, ", "))) {
+            stash ^T ($(join(("$k: %x" for k in 1:n), ", ")))
+            %a = call %f(%x)::Int
+            stash ^T (4: %a)
+            %b = call %f(%a)::Int
+            exit ^T (%b)
+          } catch {
+            param %e, $(join(("%h$k::Int" for k in 1:n), ", "))
+            %s = call %f($(join(("%h$k" for k in 1:2:n), ", ")))::Int
+            exit ^T (%s)
+          }
+          out %r::Int
+          return %r
+        }""")
+    b = ir.body
+    T = row(ir, K_TRY)
+    p = Plan(ir)
+    old = params(b, last(regions(b, T)))[2:end]
+    @test all(d -> stashesof(p, d) == (d == old[4] ? [T + 1, T + 3] : [T + 1]), old)
+    new = [joincolumn!(p, paramjoin(p, last(regions(b, T))), Int) for _ in 1:n]
+    foreach(k -> setfeed!(p, new[k], 1, literalval!(p, 10k)), 1:n)
+    pairs = [(new[k], literalval!(p, 100k)) for k in (7, 2, 9, 1, 4)]
+    insertstash!(p, T + 4, T, pairs[1]..., pairs[2]..., rowval(old[3]), literalval!(p, 5), pairs[3]..., pairs[4]..., rowval(old[2]), literalval!(p, 6), pairs[5]...)
+    insertstash!(p, T + 4, T, rowval(old[2]), literalval!(p, 6)) # nothing is left of this one
+    foreach(k -> drop!(p, old[k]), 2:2:n)
+    @test difference(first(applied(nothing, p)), parse_ir("""
+        func(%f, %x::Int) {
+          try ^T (undef, 1, 3, 5, 7, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90) {
+            stash ^T (1: %x, 2: %x, 3: %x, 4: %x, 5: %x)
+            %a = call %f(%x)::Int
+            stash ^T (2: 5, 6: 100, 7: 200, 9: 400, 12: 700, 14: 900) [flag=0x478]
+            %b = call %f(%a)::Int
+            exit ^T (%b)
+          } catch {
+            param %e, %h1::Int, %h3::Int, %h5::Int, %h7::Int, %h9::Int
+            $(join(("param %n$k::Int [flag=0x478]" for k in 1:n), "\n"))
+            %s = call %f(%h1, %h3, %h5, %h7, %h9)::Int
+            exit ^T (%s)
+          }
+          out %r::Int
+          return %r
+        }"""); code=true) === nothing
 end
 
 @testset "columns of joins" begin
@@ -670,12 +717,14 @@ function harmless!(rng::Xoshiro, ir::IR)
     for i in 1:n
         k = kind(b, i)
         ordered = !isunordered(b, regionof(b, i))
-        if k === K_STASH && chance(0.5)
+        if k === K_STASH && (chance(0.5) || any(d -> haskey(copies, d), (binder(b, f, q) for f in (feed(b, i),) for q in 1:f.count)))
+            # an old one says nothing of a new column
             T = target(b, i)
             pairs = Operand[]
             f = feed(b, i)
             for q in shuffle(rng, 1:f.count)
-                value(b, f, q) === KEEP || push!(pairs, get(copies, binder(f, q), rowval(binder(f, q))), value(b, f, q))
+                d = binder(b, f, q)
+                push!(pairs, get(copies, d, rowval(d)), value(b, f, q))
             end
             insertstash!(p, i, T, pairs...)
             drop!(p, i)

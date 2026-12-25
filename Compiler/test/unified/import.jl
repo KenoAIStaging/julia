@@ -975,7 +975,7 @@ end
 @testset "constants of the compiler" begin
     # The compiler compiles itself. What stands for something in its tables is a constant in its code.
     x = SSAValue
-    @testset "$q" for q in Any[UNDEF, KEEP, NOVALUE, HOLE, UnifiedIR.UNSET, UnifiedIR.FROMBODY, UnifiedIR.VARIES, :name, QuoteNode(1)]
+    @testset "$q" for q in Any[UNDEF, columnval(1), UnifiedIR.SEVERAL, NOVALUE, HOLE, UnifiedIR.UNSET, UnifiedIR.FROMBODY, UnifiedIR.VARIES, :name, QuoteNode(1)]
         # Each with its results for `true` and `false`, when no event throws and when the first one does.
         # Not all of these values need a quote in goto form.
         for c in (Base.quoted(q) === q ? (QuoteNode(q), q) : (QuoteNode(q),)), (code, results) in Any[
@@ -1530,8 +1530,8 @@ function withoutstate(ir::IR)
         kind(b, T) === K_TRY && length(regions(b, T)) == 2 || continue
         f = feed(b, T)
         for k in 1:f.count
-            p = rowval(binder(f, k))
-            all(g -> g.row == T || g.region != f.region || value(b, g, k) === KEEP, feeds(b, T)) || continue
+            p = rowval(binder(b, f, k))
+            all(g -> g.row == T || g.region != f.region || valuefor(b, g, k) === NOVALUE, feeds(b, T)) || continue
             for i in regionrows(b, f.region), j in 1:noperands(b, i)
                 operand(b, i, j) === p && setoperand!(ir, i, j, value(b, f, k))
             end

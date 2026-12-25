@@ -107,7 +107,7 @@ function randomrow!(g::Generator)
         ts = stashable(g)
         isempty(ts) && return
         t = rand(g.rng, ts)
-        emit!(b, K_STASH, (chance(g, 0.4) ? KEEP : maybeundef!(g) for _ in 1:t.nstate)...; aux=t.row)
+        emit!(b, K_STASH, pairs_((chance(g, 0.4) ? nothing : maybeundef!(g) for _ in 1:t.nstate)...)...; aux=t.row)
     end
     return
 end
@@ -265,7 +265,7 @@ function damage!(rng::Xoshiro, ir::IR)
         change!(i; noperands=b.stmts[i].noperands + rand(rng, (-1, 1)))
     elseif what <= 7 && !isempty(b.operands)
         x = rand(rng) < 0.75 ? rowval(rand(rng, 0:n+1)) :
-            rand(rng, (UNDEF, KEEP, NOVALUE, sparamval(0), Operand(0xe0000001),
+            rand(rng, (UNDEF, columnval(rand(rng, 0:3)), NOVALUE, sparamval(0), Operand(0xe0000001),
                 Operand(0x40000000 + rand(rng, UInt32(0):UInt32(length(b.literals) + 1))),
                 Operand(0x80000000 + rand(rng, UInt32(0):UInt32(length(b.literals) + 1)))))
         b.operands[rand(rng, eachindex(b.operands))] = x

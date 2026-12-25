@@ -13,7 +13,7 @@
 
 using ..Compiler: UnifiedIR, get_ci_mi, ignorelimited, is_mutation_free_argtype, partialorder, widenconditional,
     widenconst_split
-using ..Compiler.UnifiedIR: HOLE, KEEP, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CONTINUE, K_COPYAST, K_EXIT, K_EXTOP,
+using ..Compiler.UnifiedIR: HOLE, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CONTINUE, K_COPYAST, K_EXIT, K_EXTOP,
     K_FOREIGNCALL, K_FOREIGNGLOBAL, K_GC_PRESERVE_BEGIN, K_GC_PRESERVE_END, K_GETGLOBAL, K_IF, K_INVOKE, K_LOOPINFO, K_NEW,
     K_NOP, K_OUT, K_PARAM, K_REFINE, K_RETURN, K_SPARAM, K_SPARAM_ISDEFINED, K_SPLATNEW, K_STASH, K_THROW_UNDEF_IF_NOT,
     K_TRY, K_UNREACHABLE, Operand, Operands, UNDEF, auxvalue, binder, columnuses, extent, feed, feeds, isglobal, isliteral,
@@ -119,22 +119,22 @@ function untypedjoins(ir::UnifiedIR.IR, 𝕃ₒ::AbstractLattice)
     found = false
     for f in feeds(b), k in 1:f.count
         x = value(b, f, k)
-        (x === UNDEF || x === KEEP) && continue
-        T = rowtype(ir, binder(f, k))
+        x === UNDEF && continue
+        T = rowtype(ir, binder(b, f, k))
         T === Any && continue
         S = argextype(x, ir)
         S === T && continue
         if !(widenconditional(ignorelimited(S)) ⊑ widenconditional(ignorelimited(T)))
-            untyped[binder(f, k)] = found = true
+            untyped[binder(b, f, k)] = found = true
         end
     end
     while found
         found = false
         for f in feeds(b), k in 1:f.count
             x = value(b, f, k)
-            isrow(x) && untyped[rowof(x)] && !untyped[binder(f, k)] || continue
-            rowtype(ir, binder(f, k)) === Any && continue
-            untyped[binder(f, k)] = found = true
+            isrow(x) && untyped[rowof(x)] && !untyped[binder(b, f, k)] || continue
+            rowtype(ir, binder(b, f, k)) === Any && continue
+            untyped[binder(b, f, k)] = found = true
         end
     end
     return untyped
@@ -342,7 +342,7 @@ function escape_feed!(a::RowAnalysis, i::Int)
     f = feed(b, i)
     f === nothing && return nothing
     for k in 1:f.count
-        mayaliased!(a, binder(f, k), value(b, f, k)) # nothing for `UNDEF` and `KEEP`
+        mayaliased!(a, binder(b, f, k), value(b, f, k)) # nothing for `UNDEF`
     end
     return nothing
 end

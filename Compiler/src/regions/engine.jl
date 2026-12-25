@@ -277,7 +277,7 @@ function followedge!(interp::AbstractInterpreter, frame::InferenceState, env::En
         sstate = StatementState(env, regions.saw_latestworld)
         for k = 1:feed.count
             x = UnifiedIR.value(body, feed, k)
-            p = UnifiedIR.binder(feed, k)
+            p = UnifiedIR.binder(body, feed, k)
             if x === UnifiedIR.UNDEF
                 changed |= widenbinder!(𝕃ᵢ, frame, feed.target, p, Bottom)
                 continue
@@ -290,7 +290,7 @@ function followedge!(interp::AbstractInterpreter, frame::InferenceState, env::En
         end
         # `widenbinder!` needs to know what was the same on the edges before this one
         for k = 1:feed.count
-            changed |= notesource!(frame, UnifiedIR.binder(feed, k), UnifiedIR.value(body, feed, k), feed.target)
+            changed |= notesource!(frame, UnifiedIR.binder(body, feed, k), UnifiedIR.value(body, feed, k), feed.target)
         end
     end
     X == 0 || (env = crossing(frame, env, X, to))
@@ -459,7 +459,7 @@ function feedhandler!(interp::AbstractInterpreter, frame::InferenceState, node::
     row = Int(node.row)
     feed = UnifiedIR.feed(body, row)::UnifiedIR.Feed
     x = UnifiedIR.value(body, feed, Int(node.a))
-    p = UnifiedIR.binder(feed, Int(node.a))
+    p = UnifiedIR.binder(body, feed, Int(node.a))
     𝕃ᵢ = typeinf_lattice(interp)
     x === UnifiedIR.UNDEF && return widenbinder!(𝕃ᵢ, frame, feed.target, p, Bottom)
     current = frame.currbb

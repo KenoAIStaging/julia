@@ -260,14 +260,19 @@ function parse_ir(text::String; mod::Module=@__MODULE__, objects::Vector{Any}=An
         end
         row(names, s) = get(() -> fail("nothing has the name `$s`"), names, s)
         operand(s) =
-            s == "undef" ? UNDEF : s == "keep" ? KEEP :
+            s == "undef" ? UNDEF :
             startswith(s, "%") ? rowval(row(values, s[2:end])) :
             startswith(s, r"\$\d+$") ? sparamval(parse(Int, s[2:end])) :
             startswith(s, "@") ? globalval!(b, binding(s)) : literalval!(b, object(s))
-        operandlist(s) = isempty(s) ? Operand[] : begin
+        operandlist(s, f=operand) = isempty(s) ? Operand[] : begin
             head, list = splitoperands(s, e.line)
             isempty(head) && list !== nothing || fail("expected `(...)` in place of `$s`")
-            map(operand, list)
+            map(f, list)
+        end
+        function pair(s) # of a `stash`
+            m = match(r"^(\d+):(?!:)\s*(.+)$"s, s)
+            m === nothing && fail("expected `column: value` in place of `$s`")
+            return Operand[columnval(parse(Int, m[1])), operand(String(m[2]))]
         end
         function headoperands(s) # what is called or made is the first operand
             head, list = splitoperands(s, e.line)
@@ -302,7 +307,7 @@ function parse_ir(text::String; mod::Module=@__MODULE__, objects::Vector{Any}=An
             region = parse(Int, something(m[2], "1"))
             k === K_CONTINUE && !(region in eachindex(get(regionsof, X, 1:0))) && fail("there is no such region")
             a = k === K_CONTINUE ? regionsof[X][region] : X
-            xs = operandlist(String(m[3]))
+            xs = k === K_STASH ? reduce(vcat, operandlist(String(m[3]), pair); init=Operand[]) : operandlist(String(m[3]))
         elseif auxkind(k) === AUX_NUMBER
             a = something(tryparse(Int, s), 0)
             a > 0 || fail("expected a number")

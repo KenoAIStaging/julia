@@ -73,12 +73,12 @@ function mutableobjects(p::Plan)
         f = jumpfeed(p, i)
         xs = operands(p, i)
         for j in 1:length(xs)
-            f !== nothing && isdropped(p, binder(f, j)) && continue
+            f !== nothing && isdropped(p, binder(b, f, j)) && continue
             x = xs[j]
             q = isrow(x) ? whose(x) : Int32(0)
             if k === K_EXIT && ordered
                 # The `out` stands behind all rows that feed it.
-                y = binder(f::Feed, j)
+                y = binder(b, f::Feed, j)
                 q == 0 && (q = Int32(-1))
                 old = number[y]
                 number[y] = old == 0 || old == q ? q : Int32(-1)
@@ -147,12 +147,13 @@ function namedbycolumns!(named::Vector{Bool}, p::Plan)
 end
 # Mark what row `i` names. What feeds a dropped column is not named, and no column names itself.
 function nameoperands!(named::Vector{Bool}, p::Plan, i::Int)
+    b = p.ir.body
     f = jumpfeed(p, i)
     xs = operands(p, i)
     for j in 1:length(xs)
         x = resolve(p, xs[j])
         isrow(x) || continue
-        f !== nothing && (isdropped(p, binder(f, j)) || binder(f, j) == rowof(x)) && continue
+        f !== nothing && (isdropped(p, binder(b, f, j)) || binder(b, f, j) == rowof(x)) && continue
         named[rowof(x)] = true
     end
     return nothing

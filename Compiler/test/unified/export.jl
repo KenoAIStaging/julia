@@ -376,7 +376,7 @@ fail(x) = x > 2 ? throw(Failure()) : x
         op!(b, K_TRY, (UNDEF, lit(b, :start), n),
             (T, _) -> begin
                 emit!(b, K_CALL, lit(b, fail), n)
-                emit!(b, K_STASH, lit(b, :middle), KEEP; aux=T)
+                emit!(b, K_STASH, columnval(1), lit(b, :middle); aux=T)
                 m = emit!(b, K_CALL, lit(b, +), n, lit(b, 1); type=Int)
                 emit!(b, K_CALL, lit(b, fail), m)
                 emit!(b, K_EXIT, lit(b, :none), m; aux=T)
@@ -402,7 +402,7 @@ fail(x) = x > 2 ? throw(Failure()) : x
         op!(b, K_TRY, (UNDEF, UNDEF, lit(b, false)),
             (T, _) -> begin
                 emit!(b, K_CALL, lit(b, fail), n)
-                emit!(b, K_STASH, n, lit(b, true); aux=T)
+                emit!(b, K_STASH, pairs_(n, lit(b, true))...; aux=T)
                 emit!(b, K_CALL, lit(b, throw), n)
                 emit!(b, K_UNREACHABLE)
             end,
