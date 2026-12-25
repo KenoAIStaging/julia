@@ -49,6 +49,7 @@ macro newinterp(InterpName, ephemeral_cache::Bool=false)
             end
         end
         $Compiler.InferenceParams(interp::$InterpName) = interp.inf_params
+        $Compiler.infers_on_regions(::$InterpName) = true # what the tests overload works for both kinds of frames
         $Compiler.OptimizationParams(interp::$InterpName) = interp.opt_params
         $Compiler.get_inference_world(interp::$InterpName) = interp.world
         $Compiler.get_inference_cache(interp::$InterpName) = interp.inf_cache

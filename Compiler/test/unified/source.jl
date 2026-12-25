@@ -13,6 +13,7 @@ struct RegionInterp <: Compiler.AbstractInterpreter
 end
 RegionInterp() = RegionInterp(Base.get_world_counter(), Compiler.InferenceCache())
 Compiler.InferenceParams(::RegionInterp) = Compiler.InferenceParams(; unified=true)
+Compiler.infers_on_regions(::RegionInterp) = true
 Compiler.OptimizationParams(::RegionInterp) = Compiler.OptimizationParams()
 Compiler.get_inference_world(x::RegionInterp) = x.world
 Compiler.get_inference_cache(x::RegionInterp) = x.cache
@@ -166,6 +167,60 @@ end
     end
     foreach(wait, tasks)
     @test wrong[] == 0
+end
+
+############################
+# interpreters of packages #
+############################
+
+"""
+What some packages do to the code that they compile for another machine: put their own value of a global into the statements of a new frame.
+That worked as long as each frame had its own statements. `asks` says whether the interpreter wants frames on regions.
+"""
+struct Overlay{asks} <: Compiler.AbstractInterpreter
+    world::UInt
+    cache::Compiler.InferenceCache
+    owner::Any
+end
+Overlay{asks}() where {asks} = Overlay{asks}(Base.get_world_counter(), Compiler.InferenceCache(), Ref(0))
+Compiler.InferenceParams(::Overlay) = Compiler.InferenceParams(; unified=true)
+Compiler.OptimizationParams(::Overlay) = Compiler.OptimizationParams()
+Compiler.get_inference_world(x::Overlay) = x.world
+Compiler.get_inference_cache(x::Overlay) = x.cache
+Compiler.cache_owner(x::Overlay) = x.owner
+Compiler.infers_on_regions(::Overlay{true}) = true
+function Compiler.InferenceState(result::Compiler.InferenceResult, cache_mode::UInt8, interp::Overlay)
+    sv = @invoke Compiler.InferenceState(result::Compiler.InferenceResult, cache_mode::UInt8, interp::Compiler.AbstractInterpreter)
+    sv === nothing && return nothing
+    overlay(x) = x isa GlobalRef && x.name === :hostvalue ? QuoteNode(100) : x
+    for (i, x) in enumerate(sv.src.code)
+        Base.isexpr(x, :call) && map!(overlay, x.args, x.args)
+        sv.src.code[i] = overlay(x)
+    end
+    return sv
+end
+global hostvalue::Int = 1
+host(x) = Base.add_int(hostvalue::Int, x)
+
+@testset "an interpreter that changes the code of its frames" begin
+    interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified=true, cache_owner=Overlay))
+    s = source(host, Int)
+    code, flags = string(s.src.code), copy(s.src.ssaflags)
+    for asks in (false, true)
+        frame = Compiler.typeinf_frame(Overlay{asks}(), instance(host, Int), false)
+        @test (frame.regions !== nothing) == asks
+        asks || @test any(x -> occursin("100", string(x)), frame.src.code) # it gets what it has asked for
+        # The method is still in the table, so the host starts from the same `Source`, and nothing has reached that.
+        @test source(host, Int) === s && string(s.src.code) == code && s.src.ssaflags == flags
+        frame = Compiler.typeinf_frame(interp, instance(host, Int), true)
+        @test frame.regions !== nothing && Core.OpaqueClosure(Compiler.inflate_ir(frame.src))(2) == 3
+    end
+end
+@testset "only who asks gets a frame on regions" begin
+    @test !Compiler.infers_on_regions(Overlay{false}()) && Compiler.infers_on_regions(Compiler.NativeInterpreter())
+    frame = Compiler.InferenceState(Compiler.InferenceResult(instance(maybeundefined, Bool)), :no, Overlay{false}())
+    # what a package may look at while it infers
+    @test frame.regions === nothing && frame.bb_states[1] !== nothing && length(frame.slottypes) == length(code_lowered(maybeundefined)[1].slotnames)
 end
 
 ###############

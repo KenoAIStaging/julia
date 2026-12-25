@@ -748,14 +748,28 @@ function _should_instrument(info::DebugInfo, macros::Bool)
     return false
 end
 
+"""
+    infers_on_regions(interp::AbstractInterpreter)::Bool
+
+May methods that `interp` infers have a frame with `regions`, if `InferenceParams.unified` is on? The state of such a frame has
+another form: `bb_states` is empty, there are no variables but the arguments, and `currpc` is a row. So an interpreter whose methods look
+at that state has to say itself that they can read both forms. All others get frames on lowered code, whatever the parameter says.
+"""
+infers_on_regions(::AbstractInterpreter) = false
+infers_on_regions(::NativeInterpreter) = true
+
 function InferenceState(result::InferenceResult, cache_mode::UInt8, interp::AbstractInterpreter)
     # prepare an InferenceState object for inferring lambda
-    world = get_inference_world(interp)
-    mi = result.linfo
-    if InferenceParams(interp).unified # the one place that chooses the engine
+    if InferenceParams(interp).unified && infers_on_regions(interp) # the one place that chooses the engine
         frame = region_frame(result, cache_mode, interp)
         frame === nothing || return frame
     end
+    return lowered_frame(result, cache_mode, interp)
+end
+"A frame on lowered code, with all its variables, or `nothing` if there is no code."
+function lowered_frame(result::InferenceResult, cache_mode::UInt8, interp::AbstractInterpreter)
+    world = get_inference_world(interp)
+    mi = result.linfo
     src = retrieve_code_info(mi, world)
     src === nothing && return nothing
     maybe_validate_code(mi, src, "lowered")
@@ -764,11 +778,19 @@ end
 """
     InferenceState(result::InferenceResult, source::Source, cache_mode::UInt8, interp)
 
-A frame for inference on `UnifiedIR`, see `region_frame`. Its `CodeInfo` is its own, but for the statements and locations, which
-belong to `source`: nobody may change them before `finish_regions!` has replaced them.
+A frame for inference on `UnifiedIR`, see `region_frame`. Its `CodeInfo` is its own, but for the statements and locations of a
+`NativeInterpreter`'s frame, which belong to `source`: nobody may change them before `finish_regions!` has replaced them.
+
+Other interpreters may have methods that change `src.code` of a new frame, as was possible with lowered code. They get a copy, so that what
+they write does not reach the other frames of the method, with which the code of another interpreter would be wrong. It also has no
+effect on the body that is optimized: who wants other code has to make another `Source`.
 """
 function InferenceState(result::InferenceResult, source::Source, cache_mode::UInt8, interp::I) where {I<:AbstractInterpreter}
-    src = ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), source.src) # shallow: the arrays are still those of `source`
+    if isa(interp, NativeInterpreter)
+        src = ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), source.src) # shallow: the arrays are still those of `source`
+    else
+        src = copy(source.src)
+    end
     src.parent = result.linfo
     return InferenceState{I}(result, src, cache_mode, interp, source)
 end

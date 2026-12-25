@@ -25,6 +25,7 @@ struct InvalidationTester <: Compiler.AbstractInterpreter
 end
 
 Compiler.InferenceParams(interp::InvalidationTester) = interp.inf_params
+Compiler.infers_on_regions(::InvalidationTester) = true
 Compiler.OptimizationParams(interp::InvalidationTester) = interp.opt_params
 Compiler.get_inference_world(interp::InvalidationTester) = interp.world
 Compiler.get_inference_cache(interp::InvalidationTester) = interp.inf_cache

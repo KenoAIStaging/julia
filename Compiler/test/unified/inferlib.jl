@@ -99,6 +99,7 @@ struct Watched <: AbstractInterpreter
     cache::InferenceCache
 end
 Compiler.InferenceParams(x::Watched) = x.session.params
+Compiler.infers_on_regions(::Watched) = true # if `unified` is on
 Compiler.OptimizationParams(x::Watched) = x.session.optparams
 Compiler.get_inference_world(x::Watched) = x.world
 Compiler.get_inference_cache(x::Watched) = x.cache

@@ -56,6 +56,7 @@ mutable struct EscapeAnalyzer <: AbstractInterpreter
 end
 
 Compiler.InferenceParams(interp::EscapeAnalyzer) = interp.inf_params
+Compiler.infers_on_regions(::EscapeAnalyzer) = true
 Compiler.OptimizationParams(interp::EscapeAnalyzer) = interp.opt_params
 Compiler.get_inference_world(interp::EscapeAnalyzer) = interp.world
 Compiler.get_inference_cache(interp::EscapeAnalyzer) = interp.inf_cache
