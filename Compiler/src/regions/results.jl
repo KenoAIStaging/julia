@@ -101,8 +101,9 @@ function narrow!(x::Narrowing, f::Union{Fact,Nothing}, r::Int, place::Int)
             typ = widenslotwrapper(ignorelimited(f.typ))
             old = x.now[row]
             was = old === nothing ? ignorelimited(rowtype(x.plan, row)) : old.typ
-            # A `refine` is a promise that control gets there, so nothing is said if it seems not to.
-            if typ !== Bottom && !⊑(x.lattice, was, typ) && ⊑(x.lattice, typ, was)
+            # A `refine` is a promise that control gets there, so nothing is said if it seems not to. A kind like `DataType` is worth
+            # telling though it is not below the type of the row, a `Type{<:Tuple}`: see `refine`.
+            if typ !== Bottom && !⊑(x.lattice, was, typ) && (iskindtype(typ) || ⊑(x.lattice, typ, was))
                 push!(x.past, (row, old))
                 x.now[row] = Narrowed(typ, place)
             end

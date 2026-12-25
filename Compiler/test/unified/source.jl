@@ -247,6 +247,7 @@ function zipped(xs, ys)
     return s
 end
 laterarm(i, c) = (y = maybepair(i); a = y[1]; c ? y[2] : a)
+nparameters(@nospecialize(T::Type{<:Tuple})) = T isa DataType ? length(T.parameters) : 0
 
 @testset "the inferred body" begin
     body(f, types...) = framefor(f, types...).regions.inferred::IR
@@ -270,6 +271,9 @@ laterarm(i, c) = (y = maybepair(i); a = y[1]; c ? y[2] : a)
         @test rowtype(ir, i) === Tuple{Bool,Int} && i == first_ + 1
         @test rowval(x) in operands(ir.body, first_) && rowval(i) in operands(ir.body, second)
     end
+    # a kind says more, though it is not below the type of the row
+    ir = body(nparameters, Type{<:Tuple})
+    @test rowtype(ir, onlyrow(ir, K_REFINE)) === DataType
 end
 
 "The reads of a field in the optimized code of `f` whose object may be of several types: nothing better than the generic `getfield` can do that."
@@ -306,8 +310,8 @@ end
 split3(x) = x isa String ? 1 : x isa Union{Int,Float64} ? x + 1 : nothing
 const PROGRAMS = Any[(counted, [1, 2, 4]), (counted, Int[]), (firsterror, 2), (firsterror, 5), (split3, 2.5), (split3, "a"), (split3, 1), (twotries, [1, 2]),
     (twotries, [1]), (twotries, [1, 2, 3]), (notabool, nothing), (notabool, 1), (cannotthrow, 1), (narrowarm, 2), (deadarm, 3), (endsearly, 1), (gcd, 12, 18),
-    (div, 1, 0), (bothfields, 3), (bothfields, 150), (laterarm, 3, true), (zipped, [1, 2, 3], [3, 2, 1]), (zipped, [1, 2], [1]),
-    (sort, [3, 1, 2]), (string, 1, "a", 2.5), (parse, Int, "12x"), (join, ["a", "b"], ","), (reverse, "abc")]
+    (div, 1, 0), (bothfields, 3), (bothfields, 150), (laterarm, 3, true), (zipped, [1, 2, 3], [3, 2, 1]), (zipped, [1, 2], [1]), (nparameters, Tuple{Int}),
+    (nparameters, Tuple), (sort, [3, 1, 2]), (string, 1, "a", 2.5), (parse, Int, "12x"), (join, ["a", "b"], ","), (reverse, "abc")]
 
 "`f(args...)` as the import has it, against the inferred body, where each row also has to keep what its type and flags promise."
 function inferredruns(@nospecialize(f), types, args)
