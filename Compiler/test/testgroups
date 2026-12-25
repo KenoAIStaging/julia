@@ -38,6 +38,7 @@ unified/passes
 unified/plan
 unified/readers
 unified/reflection
+unified/regressions
 unified/roundtrip
 unified/run
 unified/semiconcrete
