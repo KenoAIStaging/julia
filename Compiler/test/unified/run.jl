@@ -563,10 +563,24 @@ end
 # The page is in the source tree, but not where Julia is installed.
 const PAGE = joinpath(@__DIR__, "..", "..", "..", "doc", "src", "devdocs", "unifiedir.md")
 
+global LIMIT::Int = 3
+overlimit(x::Int) = abs(x) + LIMIT
+"The interpreter of the page sees another `LIMIT`, and the numbers that it writes down are those of the calls."
+function useinterpreter()
+    interp = MyInterpreter(Base.get_world_counter(), Compiler.InferenceCache(), Dict(), Dict(GlobalRef(@__MODULE__, :LIMIT) => 0.5))
+    mi = Base.method_instance(overlimit, (Int,))
+    n = Compiler.REGION_COUNTS.inferred
+    src = Compiler.typeinf_code(interp, mi, false)
+    @test Compiler.REGION_COUNTS.inferred > n && src.rettype === Float64
+    found = sort!([s => rt for ((m, s), rt) in interp.calls if m === mi]; by=first)
+    @test map(first, found) == findall(x -> Meta.isexpr(x, :call), src.code) && map(last, found) == [Int, Float64]
+    @test Base.infer_return_type(overlimit, (Int,)) === Int && overlimit(-1) == 4
+end
+
 isfile(PAGE) && @testset "examples in the documentation" begin
     blocks = [(m[1], String(m[2])) for m in eachmatch(r"^```(\w+)\n(.*?)^```"ms, read(PAGE, String))]
     texts = [s for (what, s) in blocks if what == "text"]
-    @test length(texts) == 3 && count(b -> b[1] == "julia", blocks) == 5
+    @test length(texts) == 3 && count(b -> b[1] == "julia", blocks) == 6
     for text in texts
         text = replace(text, "Int64" => string(Int))
         @test shown(parse_ir(text; exact=true)) == text
@@ -577,6 +591,7 @@ isfile(PAGE) && @testset "examples in the documentation" begin
     for (what, code) in blocks
         what == "julia" && Base.include_string(@__MODULE__, code, "unifiedir.md")
     end
+    Base.invokelatest(useinterpreter)
 end
 
 ###################

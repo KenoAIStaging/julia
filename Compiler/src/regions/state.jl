@@ -168,7 +168,7 @@ brings it the value of row `same[i]`, which stands before the operation; -1 if t
 known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says.
 A frame that waits for a call has in `env` and `saw_latestworld` what is known at `currpc`; the future is in the `CurrentState`
 that `typeinf_local` returns, as ever. When the frame has ended and its `src` is code again, `rows` has for each statement of that
-the row that it stands for and that in `inferred`, 0 for none. `variables` are those of `source` if `src`
+the row that it stands for and that in `inferred`, 0 for none: see `source_row` and `set_stmt_info!`. `variables` are those of `source` if `src`
 is to be the lowered code then. A `Source` can also have them because somebody else has asked.
 """
 mutable struct RegionState

@@ -1,6 +1,37 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# What a frame on `UnifiedIR` has to say to those who know the lowered code and not the rows, such as who shows inferred code to people.
+# What a frame on `UnifiedIR` has to say to those who know the lowered code and not the rows: the methods of an interpreter of a package,
+# and who shows inferred code to people. The functions are for frames of both kinds.
+
+"""
+    with_lowered_code(interp::AbstractInterpreter, sv::InferenceState, src::CodeInfo)::InferenceState
+
+A frame like `sv`, of which nothing has been inferred yet, but with the lowered code `src`. It has the edges, worlds and effects that `sv` has by now.
+This is for an interpreter that wants other code for some methods, for example with other values for some globals. It changes what
+`retrieve_code_info(sv.linfo, get_inference_world(interp))` returns, which is a copy, and calls this in its method of `InferenceState(result, cache_mode, interp)`.
+What it writes into `sv.src.code` instead reaches inference, but not the code that is compiled.
+"""
+function with_lowered_code(interp::AbstractInterpreter, sv::InferenceState, src::CodeInfo)
+    @assert !is_inferred(sv) && sv.currpc == 1 && isempty(sv.tasks)
+    (; result, cache_mode, regions) = sv
+    src.parent = sv.linfo
+    new = nothing
+    if infers_on_regions(interp) && regions !== nothing
+        try
+            source = Source(src, #=variables=#true) # `show_variables!` could not find them
+            new = InferenceState(result, source, cache_mode, interp)
+            regions.variables === nothing || show_variables!(interp, new)
+        catch e
+            isa(e, UnifiedIR.ImportError) || rethrow()
+            @atomic REGION_COUNTS.refused += 1
+        end
+    end
+    new === nothing && (new = InferenceState(result, src, cache_mode, interp))
+    new.edges = sv.edges
+    new.valid_worlds = intersect(new.valid_worlds, sv.valid_worlds)
+    new.ipo_effects = sv.ipo_effects
+    return new
+end
 
 """
     showsvariables(interp::AbstractInterpreter)::Bool
@@ -28,6 +59,104 @@ function show_variables!(interp::AbstractInterpreter, frame::InferenceState)
     end
     regions.variables = source.variables
     return nothing
+end
+
+"""
+    source_statement(sv::InferenceState, pc::Int=sv.currpc)::Int
+
+The number of the statement in the lowered code that inference is about when `sv.currpc` is `pc`. The number does not change when the
+frame ends, unlike that of a row, so it is what to remember a remark or a call by. A statement can take several rows, such as the load
+of a global, the check that a variable has a value, and the call that needs both.
+"""
+function source_statement(sv::InferenceState, pc::Int=sv.currpc)
+    regions = sv.regions
+    regions === nothing && return pc
+    return Int(location(regions.source.ir.body, pc)[1])
+end
+
+"""
+    lowered_source(sv::InferenceState)::CodeInfo
+
+The lowered code of a frame that shows variables, with all of them, to which the numbers of `source_statement` and `unassigned_variable` belong; also while
+inference works. Nobody may change it. For a frame that does not show variables, it is `sv.src`, which has only the arguments.
+"""
+lowered_source(sv::InferenceState) = (regions = sv.regions; regions === nothing || regions.variables === nothing ? sv.src : regions.variables.src)
+
+"""
+    source_row(sv::InferenceState, s::Int)::Int
+
+What `sv.currpc` was when inference last looked at statement `s` of `sv.src`, for a frame that has ended (after `finishinfer!`). It is 0 if
+control never got there, and for what takes no row, such as `x = 1` or `goto`. Of the rows of a statement it is the one that does what the statement says.
+"""
+function source_row(sv::InferenceState, s::Int)
+    regions = sv.regions
+    regions === nothing && return s in sv.unreachable ? 0 : s
+    rows = regions.rows
+    rows === nothing && return s # not ended: `src` has one statement per row
+    return Int(rows[s][1])
+end
+
+"""
+    set_stmt_info!(sv::InferenceState, s::Int, info::CallInfo)
+
+Puts `info` in the place of `sv.stmt_info[s]` when the frame has ended, also for the optimizer, which need not look at `sv.stmt_info`.
+"""
+function set_stmt_info!(sv::InferenceState, s::Int, info::CallInfo)
+    sv.stmt_info[s] = info
+    regions = sv.regions
+    regions === nothing && return nothing
+    (; inferred, rows) = regions
+    if inferred !== nothing && rows !== nothing
+        row = Int(rows[s][2])
+        row == 0 || UnifiedIR.setinfo!(inferred, row, info)
+    end
+    return nothing
+end
+
+"""
+    state_at(sv::InferenceState, block::Int=sv.currbb)::Union{VarTable,Nothing}
+
+What is known where block `block` of `sv.cfg` starts, `nothing` if control does not get there. It is a table by the numbers of
+slots in `sv.src`. While inference works on `UnifiedIR`, its only slots are the arguments, but the table also has all rows: that of `SSAValue(i)` is at `i`.
+"""
+function state_at(sv::InferenceState, block::Int=sv.currbb)
+    regions = sv.regions
+    if regions !== nothing && regions.rows === nothing
+        return regions.entry[block]
+    end
+    state = sv.bb_states[block]
+    return state === nothing ? nothing : state.vartable
+end
+
+"""
+    unassigned_variable(sv::InferenceState, pc::Int=sv.currpc)::Int
+
+If row `pc` checks that a variable has a value before it is read, the slot of that variable in the lowered code, otherwise 0. The row is a `throw_undef_if_not`, and
+the variable has no value if the condition is `false`. If the lowered code itself has that statement, it is about no slot, and this is 0.
+It is also 0 for frames on lowered code, where whoever reads a slot looks at `VarState.undef`.
+"""
+function unassigned_variable(sv::InferenceState, pc::Int=sv.currpc)
+    regions = sv.regions
+    regions === nothing && return 0
+    (; source, variables) = regions
+    kind(source.ir.body, pc) === UnifiedIR.K_THROW_UNDEF_IF_NOT && variables !== nothing || return 0
+    stmt = variables.src.code[source_statement(sv, pc)]
+    isexpr(stmt, :throw_undef_if_not) && return 0
+    name = auxvalue(source.ir.body, pc)
+    return findslot(stmt, name, variables.src.slotnames)
+end
+"The slot with this name that `x` reads, or 0."
+function findslot(@nospecialize(x), @nospecialize(name), names::Vector{Symbol})
+    isa(x, SlotNumber) && return names[x.id] === name ? x.id : 0
+    isa(x, GotoIfNot) && return findslot(x.cond, name, names)
+    isa(x, ReturnNode) && return isdefined(x, :val) ? findslot(x.val, name, names) : 0
+    isa(x, EnterNode) && return isdefined(x, :scope) ? findslot(x.scope, name, names) : 0
+    isa(x, Expr) || return 0
+    for k in (x.head === :(=) ? 2 : 1):length(x.args)
+        i = findslot(x.args[k], name, names)
+        i == 0 || return i
+    end
+    return 0
 end
 
 """

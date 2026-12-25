@@ -15,6 +15,10 @@ A package that called `ssa_inlining_pass!`, `sroa_pass!` and `adce_pass!` in tur
 OptimizationParams(interp::MyInterpreter) = OptimizationParams(; unified=false)
 ```
 
+### New option `unified` in `InferenceParams`
+
+With `InferenceParams(; unified=true)`, inference works on [`UnifiedIR`](unifiedir.md), too, but only for interpreters with a method `infers_on_regions(::MyInterpreter) = true`. All others get the same frames as before. Until inference of such a frame ends, `sv.currpc` counts rows, there are no slots but the arguments, `sv.bb_states` is empty, and what is written into `sv.src.code` is not compiled. `source_statement`, `source_row`, `lowered_source`, `state_at`, `unassigned_variable`, `with_lowered_code` and `set_stmt_info!` do the same for both kinds of frame, see [Inference on a body, for interpreters of packages](@ref). Afterwards `sv.src` is the lowered code with its variables if `showsvariables(interp)`, as it is by default for interpreters that do not optimize.
+
 ## v1.14
 
 ### `get_inference_cache` now returns `InferenceCache` instead of `Vector{InferenceResult}`

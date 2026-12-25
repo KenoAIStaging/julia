@@ -227,6 +227,76 @@ value that a handler uses directly alive until the function returns. A pass need
 A `GlobalRef` as an operand of an `IRCode` has to be a constant in all worlds, or one of `Core` or `Base`. A pass that puts the value of
 any other global in place of a `getglobal` row uses the `BindingPartition`, which `UnifiedIR` takes as an operand too.
 
+## Inference on a body, for interpreters of packages
+
+With `InferenceParams.unified`, inference works on a body with regions. An `AbstractInterpreter` of a package takes part only if it says so,
+because its methods then see frames (`InferenceState`) of another form until inference of the frame ends:
+
+- `sv.src.code`, `sv.ssavaluetypes`, `sv.stmt_info` and `sv.currpc` are about rows, not about statements of the lowered code;
+- the only slots are the arguments. All other variables have become values, and `sv.bb_states` is empty;
+- what is written into `sv.src.code` does not reach the code that is compiled.
+
+Methods for `abstract_call`, `abstract_call_gf_by_type`, `concrete_eval_eligible`, `add_remark!` and the like stay as they are. These functions, which
+work for frames of both forms, answer what a frame no longer says itself:
+
+| question                                                | function                                           |
+|:------------------------------------------------------- |:-------------------------------------------------- |
+| Which statement of the lowered code is this about?      | `source_statement(sv)`, in place of `sv.currpc`    |
+| What did `sv.currpc` say for statement `s`, afterwards? | `source_row(sv, s)`                                |
+| What is known where a block starts?                     | `state_at(sv, block)`, in place of `sv.bb_states`  |
+| What does the lowered code say?                         | `lowered_source(sv)`                               |
+| Which variable may have no value here?                  | `unassigned_variable(sv)`                          |
+| How can a method get other code?                        | `with_lowered_code(interp, sv, src)`               |
+| How can a call get another `CallInfo`, afterwards?      | `set_stmt_info!(sv, s, info)`                      |
+
+When a frame has ended, that is after `finishinfer!` for `AbstractInterpreter`, `sv.src` is code again. For an interpreter with `showsvariables(interp)`
+it is the lowered code, with its variables, statement numbers and blocks, and with the types that were found: what inference on the lowered code leaves, too.
+That is the default if the interpreter does not optimize. `typeinf_code(interp, mi, false)`, and so `code_typed` with `optimize=false` and
+`code_warntype`, always give it. For all others the names of variables would be wasted time, so import does not keep them.
+
+This interpreter writes down the result of every call, and gives some globals another value:
+
+```julia
+using .Compiler: AbstractInterpreter, ArgInfo, CallMeta, Future, InferenceCache, InferenceParams, InferenceResult, InferenceState, OptimizationParams,
+    StatementState, get_inference_world, retrieve_code_info, source_statement, with_lowered_code
+
+struct MyInterpreter <: AbstractInterpreter
+    world::UInt
+    cache::InferenceCache
+    calls::Dict{Tuple{Core.MethodInstance,Int},Any}
+    values::Dict{GlobalRef,Any}
+end
+Compiler.InferenceParams(::MyInterpreter) = InferenceParams(; unified=true)
+Compiler.OptimizationParams(::MyInterpreter) = OptimizationParams()
+Compiler.get_inference_world(interp::MyInterpreter) = interp.world
+Compiler.get_inference_cache(interp::MyInterpreter) = interp.cache
+Compiler.cache_owner(interp::MyInterpreter) = interp.calls # what it infers is for nobody else
+Compiler.infers_on_regions(::MyInterpreter) = true
+Compiler.showsvariables(::MyInterpreter) = true
+
+function Compiler.abstract_call(interp::MyInterpreter, arginfo::ArgInfo, sstate::StatementState, sv::InferenceState)
+    ret = @invoke Compiler.abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, sstate::StatementState, sv::InferenceState)
+    return Future{CallMeta}(ret, interp, sv) do call, interp, sv
+        interp.calls[(sv.linfo, source_statement(sv))] = call.rt # not `sv.currpc`
+        call
+    end
+end
+function Compiler.InferenceState(result::InferenceResult, cache_mode::UInt8, interp::MyInterpreter)
+    sv = @invoke InferenceState(result::InferenceResult, cache_mode::UInt8, interp::AbstractInterpreter)
+    sv === nothing && return nothing
+    src = retrieve_code_info(sv.linfo, get_inference_world(interp)) # a copy
+    any(x -> haskey(interp.values, x), src.code) || return sv
+    replace!(x -> haskey(interp.values, x) ? QuoteNode(interp.values[x]) : x, src.code)
+    return with_lowered_code(interp, sv, src)
+end
+```
+
+A read of a variable that may have no value is a row of its own, `throw_undef_if_not`, in front of the statement that reads it. So a tool
+that warns about such variables adds a method for `abstract_eval_statement_expr` and asks `unassigned_variable(sv)` there; the condition is `e.args[2]`.
+Without a row for it there is nothing to warn about: import has seen that the variable has a value.
+
+The docstrings of these functions, all in `Compiler/src/regions/variables.jl` but that of `infers_on_regions`, say more.
+
 ## Testing a pass
 
 The tools are in `Compiler/test/unified/`. Include `setup.jl` first; it finds the `Compiler` that is to be tested.

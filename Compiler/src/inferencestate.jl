@@ -770,7 +770,8 @@ end
 
 May methods that `interp` infers have a frame with `regions`, if `InferenceParams.unified` is on? The state of such a frame has
 another form: `bb_states` is empty, there are no variables but the arguments, `currpc` is a row, and until inference of the frame ends
-`src` has one statement per row. So an interpreter whose methods look at that state has to say itself that they can read both forms. All others get frames on lowered code, whatever the parameter says.
+`src` has one statement per row. So an interpreter whose methods look at that state has to say itself that they can read both forms, with
+`source_statement`, `state_at` and `unassigned_variable`, say. All others get frames on lowered code, whatever the parameter says.
 """
 infers_on_regions(::AbstractInterpreter) = false
 infers_on_regions(::NativeInterpreter) = true
