@@ -161,9 +161,24 @@ flush_cstdio() = ccall(:jl_flush_cstdio, Cvoid, ())
 
 ## time-related functions ##
 
-# TODO: check for usleep errors?
 if Sys.isunix()
-    systemsleep(s::Real) = ccall(:usleep, Int32, (UInt32,), round(UInt32, s*1e6))
+    # `struct timespec`; `time_t` is as wide as `long` on the platforms that we support
+    struct TimeSpec
+        sec::Clong
+        nsec::Clong
+    end
+
+    function systemsleep(s::Real)
+        sec, nsec = divrem(round(UInt64, s * 1e9), 1_000_000_000)
+        ts = Ref(TimeSpec(sec, nsec))
+        # A signal (from the profiler, for example) ends `nanosleep` early, which then stores
+        # the remaining time in `ts`.
+        while ccall(:nanosleep, Cint, (Ref{TimeSpec}, Ref{TimeSpec}), ts, ts) != 0
+            err = errno()
+            err == EINTR || systemerror("nanosleep", err)
+        end
+        return Int32(0)
+    end
 elseif Sys.iswindows()
     function systemsleep(s::Real)
         ccall(:Sleep, stdcall, Cvoid, (UInt32,), round(UInt32, s * 1e3))
