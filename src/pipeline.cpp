@@ -17,8 +17,11 @@
 #include <llvm/Analysis/TypeBasedAliasAnalysis.h>
 #include <llvm/Analysis/MemorySSA.h>
 #include <llvm/Analysis/ScopedNoAliasAA.h>
+#include <llvm/Analysis/ScalarEvolution.h>
+#include <llvm/Analysis/ScalarEvolutionExpressions.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/LazyCallGraph.h>
+#include <llvm/IR/ConstantRange.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/IR/Verifier.h>
@@ -434,6 +437,77 @@ static void buildEarlyOptimizerPipeline(ModulePassManager &MPM, PassBuilder *PB,
     MPM.addPass(AfterEarlyOptimizationMarkerPass());
 }
 
+// Whether `L` goes on while `i + step < n` (or the like) and `i + step` can wrap around where
+// that should end the loop. With a step other than 1 and -1, it can go past `n` and past the
+// end of its type, and satisfies the condition again.
+static bool latchMayWrap(Loop &L, ScalarEvolution &SE) JL_NOTSAFEPOINT
+{
+    auto *LatchBr = dyn_cast<CondBrInst>(L.getLoopLatch()->getTerminator());
+    auto *Cond = LatchBr ? dyn_cast<ICmpInst>(LatchBr->getCondition()) : nullptr;
+    // If the condition is the one to leave the loop, IRCE itself checks that the bound is far
+    // enough from the end of the type. It can't use `<=` and `>=`, and `==` and `!=` only with a
+    // step of 1 or -1.
+    if (!Cond || !Cond->isStrictPredicate() || LatchBr->getSuccessor(0) != L.getHeader())
+        return false;
+    auto Pred = Cond->getPredicate();
+    const SCEV *Next = SE.getSCEV(Cond->getOperand(0));
+    const SCEV *Bound = SE.getSCEV(Cond->getOperand(1));
+    if (!isa<SCEVAddRecExpr>(Next)) {
+        std::swap(Next, Bound);
+        Pred = ICmpInst::getSwappedPredicate(Pred);
+    }
+    auto *NextRec = dyn_cast<SCEVAddRecExpr>(Next);
+    // It needs a bound that is known before the loop, too
+    if (!NextRec || NextRec->getLoop() != &L || !NextRec->isAffine() ||
+        !SE.isAvailableAtLoopEntry(Bound, &L))
+        return false;
+    auto *StepC = dyn_cast<SCEVConstant>(NextRec->getStepRecurrence(SE));
+    if (!StepC)
+        return false;
+    const APInt &Step = StepC->getAPInt();
+    // `Range` has the values with which the loop goes on, and to which it adds the step once
+    // more. The first value is one of them, or IRCE leaves the loop alone. No-wrap flags of
+    // `NextRec` don't help: they don't cover the step from the first value to the second.
+    Bound = SE.applyLoopGuards(Bound, &L);
+    ConstantRange::OverflowResult Overflow;
+    if (ICmpInst::isSigned(Pred)) {
+        auto Range = ConstantRange::makeAllowedICmpRegion(Pred, SE.getSignedRange(Bound));
+        Overflow = Range.signedAddMayOverflow(Step);
+    }
+    else {
+        auto Range = ConstantRange::makeAllowedICmpRegion(Pred, SE.getUnsignedRange(Bound));
+        Overflow = Step.isNegative() ? Range.unsignedSubMayOverflow(-Step) :
+                                       Range.unsignedAddMayOverflow(Step);
+    }
+    return Overflow != ConstantRange::OverflowResult::NeverOverflows;
+}
+
+// IRCE splits off a loop for the iterations in which a range check is known to succeed, and
+// drops the check from it. It takes it for granted that the latch condition ends that loop. If
+// the index wraps around instead (see `latchMayWrap`), the loop goes on without the check.
+// Before LLVM 17, IRCE left loops alone if SCEV had no exit count for the latch, which covered
+// nearly all of these; now it is content with the count of any other exit
+// (llvm/llvm-project@2124505fe4c9). Give such loops the mark that IRCE puts on the loops it is
+// done with. Loops with several latches get it, too: IRCE can only use them if it splits them
+// into nested loops first, and then we would not know about those.
+PreservedAnalyses HideLoopsFromIRCEPass::run(Function &F, FunctionAnalysisManager &AM)
+{
+    auto &LI = AM.getResult<LoopAnalysis>(F);
+    if (LI.empty())
+        return PreservedAnalyses::all();
+    auto &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
+    for (Loop *L : LI.getLoopsInPreorder()) {
+        if (L->getLoopLatch() && !latchMayWrap(*L, SE))
+            continue;
+        SmallVector<BasicBlock *, 4> Latches;
+        L->getLoopLatches(Latches);
+        for (BasicBlock *Latch : Latches)
+            Latch->getTerminator()->setMetadata("loop_constrainer.loop.clone",
+                                                MDNode::get(F.getContext(), {}));
+    }
+    return PreservedAnalyses::all();
+}
+
 namespace {
 // IRCE, followed by the SimplifyCFG + InstCombine cleanup its output needs, but only if it
 // changed the function. IRCE runs after that same cleanup of the rotated and unswitched
@@ -524,8 +598,10 @@ static void buildLoopOptimizerPipeline(FunctionPassManager &FPM, PassBuilder *PB
             }
             // Must come before IndVarSimplify, whose LFTR can turn the latch into an
             // equality test IRCE does not handle.
-            if (getSpeedupLevel(O) >= 2)
+            if (getSpeedupLevel(O) >= 2) {
+                FPM.addPass(HideLoopsFromIRCEPass());
                 FPM.addPass(IRCEWithCleanupPass());
+            }
             //We don't know if the loop end callbacks support MSSA
             FPM.addPass(createFunctionToLoopPassAdaptor(std::move(LPM), /*UseMemorySSA = */false));
         }
@@ -549,6 +625,7 @@ static void buildScalarOptimizerPipeline(FunctionPassManager &FPM, PassBuilder *
             FPM.addPass(ADCEPass());
             FPM.addPass(MemCpyOptPass());
             FPM.addPass(DSEPass());
+            FPM.addPass(HideLoopsFromIRCEPass());
             FPM.addPass(IRCEPass());
             FPM.addPass(JumpThreadingPass());
             FPM.addPass(ConstraintEliminationPass());
