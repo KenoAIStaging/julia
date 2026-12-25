@@ -5242,3 +5242,42 @@ issue53590_nsi(a, b, c::Bool) = f53590_nsi(1, a, b; kw = c ? 1 : nothing)
 @test only(code_typed(issue53590_nsi, (Int,Int,Bool))) isa Pair
 @test issue53590_nsi(1, 2, true) === 1
 @test issue53590_nsi(1, 2, false) === nothing
+
+# irinterp doesn't support `try`, so it must leave these functions to constant propagation
+@noinline irinterp_try_second(x) = x[2]
+@inline function irinterp_try_type(x)
+    try
+        error()
+    catch
+    end
+    return irinterp_try_second(x)
+end
+irinterp_try_type_caller(a) = irinterp_try_type((a, true))
+@test only(Base.return_types(irinterp_try_type_caller, (Int,))) === Bool
+@test irinterp_try_type_caller(1)
+
+# the `catch` block gets a constant
+@inline function irinterp_try_value(x::Int, y::Int)
+    v = 0
+    try
+        v = x
+        div(1, y)
+    catch
+    end
+    return v
+end
+irinterp_try_value_caller(y) = irinterp_try_value(41, y)
+@test irinterp_try_value_caller(0) == irinterp_try_value_caller(1) == 41
+
+# the `try` is dead code, because an error comes first
+@noinline irinterp_try_check(flag::Bool) = flag ? error("irinterp_try_check") : 1
+@inline function irinterp_try_dead(flag::Bool, x::Float64)
+    irinterp_try_check(flag)
+    try
+        return sqrt(x)
+    catch
+        return 0.0
+    end
+end
+irinterp_try_dead_caller(x) = irinterp_try_dead(true, x)
+@test_throws ErrorException("irinterp_try_check") irinterp_try_dead_caller(1.0)

@@ -694,6 +694,9 @@ function IRInterpretationState(interp::AbstractInterpreter,
     else
         isa(src, CodeInfo) || return nothing
     end
+    # irinterp doesn't support `UpsilonNode`, `PhiCNode` and dead `catch` blocks,
+    # so leave functions with a `try` to constant propagation
+    any(@nospecialize(x)->isexpr(x, :enter), src.code) && return nothing
     method_info = MethodInfo(src)
     ir = inflate_ir(src, mi)
     return IRInterpretationState(interp, method_info, ir, mi, argtypes, world,
