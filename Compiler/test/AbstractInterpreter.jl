@@ -913,3 +913,16 @@ let
     @test !has_call(src, first; include_invoke=true)
     @test !has_call(src, last; include_invoke=true)
 end
+
+# Code of another cache owner doesn't make the first compilation of a function a recompilation
+@newinterp RecompileInterp
+@noinline recompile_callee(x) = 1
+recompile_caller(x) = recompile_callee(x)
+let
+    code_typed(recompile_caller, (Int,); interp=RecompileInterp())
+    ci = Base.method_instance(recompile_callee, (Int,)).cache
+    @test ci.owner === RecompileInterp && ci.invoke != C_NULL
+    stats = @timed Base.invokelatest(recompile_callee, 1)
+    @test stats.compile_time > 0
+    @test stats.recompile_time == 0
+end
