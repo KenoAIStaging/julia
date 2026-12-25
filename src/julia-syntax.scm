@@ -44,6 +44,12 @@
   (if (eq? arg arg2) expr
       `(block (= ,arg2 ,arg) ,expr)))
 
+;; whether a comparison operator is dotted: either .op or (|.| op), where
+;; op can be any expression. (call (|.| op) a b) is a fusing dot call.
+(define (dotted-comparison-op? op)
+  (or (dotop-named? op)
+      (and (length= op 2) (eq? (car op) '|.|))))
+
 ;; generate first comparison call, converting e.g. (a < b < c)
 ;; to ((call < a b) b < c)
 (define (compare-one e)
@@ -51,10 +57,10 @@
          (arg2  (if (and (pair? arg)
                          (pair? (cdddr e)))
                     (make-ssavalue) arg)))
-    (if (and (not (dotop-named? (cadr e)))
+    (if (and (not (dotted-comparison-op? (cadr e)))
              (length> e 5)
              (pair? (cadddr (cdr e)))
-             (dotop-named? (cadddr (cddr e))))
+             (dotted-comparison-op? (cadddr (cddr e))))
         ;; look ahead: if the 2nd argument of the next comparison is also
         ;; an argument to an eager (dot) op, make sure we don't skip the
         ;; initialization of its variable by short-circuiting
@@ -73,7 +79,7 @@
 (define (expand-scalar-compare e)
   (comp-accum e
               (lambda (a b) `(&& ,a ,b))
-              (lambda (x) (or (not (length> x 2)) (dotop-named? (cadr x))))
+              (lambda (x) (or (not (length> x 2)) (dotted-comparison-op? (cadr x))))
               compare-one))
 
 ;; convert a series of scalar and vector comparisons into & calls,
@@ -84,7 +90,7 @@
               (lambda (a b) `(call .& ,a ,b))
               (lambda (x) (not (length> x 2)))
               (lambda (e)
-                (if (dotop-named? (cadr e))
+                (if (dotted-comparison-op? (cadr e))
                     (compare-one e)
                     (expand-scalar-compare e)))))
 
