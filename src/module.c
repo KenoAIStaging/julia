@@ -950,7 +950,7 @@ void check_safe_newbinding(jl_module_t *m, jl_sym_t *var)
     }
 }
 
-static jl_module_t *jl_binding_dbgmodule(jl_binding_t *b) JL_CANSAFEPOINT JL_GLOBALLY_ROOTED;
+static jl_module_t *jl_binding_dbgmodule(jl_binding_t *b, jl_sym_t **name) JL_CANSAFEPOINT JL_GLOBALLY_ROOTED;
 
 // Raise the error for a write to a binding that is not a writable global.
 static void JL_NORETURN jl_binding_not_writable_error(jl_binding_t *b, jl_module_t *m, jl_sym_t *s, enum jl_partition_kind kind) JL_CANSAFEPOINT
@@ -968,13 +968,14 @@ static void JL_NORETURN jl_binding_not_writable_error(jl_binding_t *b, jl_module
                     jl_symbol_name(m->name), jl_symbol_name(s));
     }
     else {
-        jl_module_t *from = jl_binding_dbgmodule(b);
+        jl_sym_t *from_name;
+        jl_module_t *from = jl_binding_dbgmodule(b, &from_name);
         if (from == m || !from)
             jl_errorf("cannot assign a value to imported variable %s.%s",
                       jl_symbol_name(m->name), jl_symbol_name(s));
         else
             jl_errorf("cannot assign a value to imported variable %s.%s from module %s",
-                      jl_symbol_name(from->name), jl_symbol_name(s), jl_symbol_name(m->name));
+                      jl_symbol_name(from->name), jl_symbol_name(from_name), jl_symbol_name(m->name));
     }
 }
 
@@ -1229,12 +1230,16 @@ JL_DLLEXPORT jl_value_t *jl_bpart_get_restriction_value(jl_binding_partition_t *
 
 // for error message printing: look up the module that exported a binding to m as var
 // this might not be the same as the owner of the binding, since the binding itself may itself have been imported from elsewhere
-static jl_module_t *jl_binding_dbgmodule(jl_binding_t *b)
+// `*name` is set to the name in that module, which is different from var after `using A: x as var`
+static jl_module_t *jl_binding_dbgmodule(jl_binding_t *b, jl_sym_t **name)
 {
+    *name = b->globalref->name;
     jl_binding_partition_t *bpart = jl_get_binding_partition(b, jl_current_task->world_age);
     enum jl_partition_kind kind = jl_binding_kind(bpart);
     if (jl_bkind_is_some_explicit_import(kind) || kind == PARTITION_KIND_IMPLICIT_GLOBAL) {
-        return ((jl_binding_t*)bpart->restriction)->globalref->mod;
+        jl_globalref_t *gr = ((jl_binding_t*)bpart->restriction)->globalref;
+        *name = gr->name;
+        return gr->mod;
     }
     if (kind == PARTITION_KIND_IMPLICIT_CONST) {
         struct implicit_search_resolution resolution = jl_resolve_implicit_import(b, NULL, jl_current_task->world_age, 1);
@@ -1270,10 +1275,11 @@ JL_DLLEXPORT jl_value_t *jl_get_existing_strong_gf(jl_binding_t *b, size_t new_w
             check_safe_newbinding(b->globalref->mod, b->globalref->name);
             return NULL;
         }
-        jl_module_t *from = jl_binding_dbgmodule(b);
+        jl_sym_t *from_name;
+        jl_module_t *from = jl_binding_dbgmodule(b, &from_name);
         assert(from); // Can only be NULL if implicit, which we excluded above
         jl_errorf("invalid method definition in %s: imported function %s.%s does not exist",
-                    jl_module_debug_name(b->globalref->mod), jl_module_debug_name(from), jl_symbol_name(b->globalref->name));
+                    jl_module_debug_name(b->globalref->mod), jl_module_debug_name(from), jl_symbol_name(from_name));
     }
     int istype = f && jl_is_type(f);
     if (!istype) {
@@ -1284,30 +1290,34 @@ JL_DLLEXPORT jl_value_t *jl_get_existing_strong_gf(jl_binding_t *b, size_t new_w
         else if (kind != PARTITION_KIND_IMPORTED) {
             // TODO: we might want to require explicitly importing types to add constructors
             //       or we might want to drop this error entirely
-            jl_module_t *from = jl_binding_dbgmodule(b);
+            jl_sym_t *from_name;
+            jl_module_t *from = jl_binding_dbgmodule(b, &from_name);
             assert(from); // Can only be NULL if implicit, which we excluded above
             jl_errorf("invalid method definition in %s: function %s.%s must be explicitly imported to be extended",
-                        jl_module_debug_name(b->globalref->mod), jl_module_debug_name(from), jl_symbol_name(b->globalref->name));
+                        jl_module_debug_name(b->globalref->mod), jl_module_debug_name(from), jl_symbol_name(from_name));
         }
     }
     else if (kind != PARTITION_KIND_IMPORTED) {
         int should_error = strcmp(jl_symbol_name(b->globalref->name), "=>") == 0;
-        jl_module_t *from = jl_binding_dbgmodule(b);
+        jl_sym_t *from_name;
+        jl_module_t *from = jl_binding_dbgmodule(b, &from_name);
         if (should_error) {
             jl_errorf("invalid method definition in %s: function %s.%s must be explicitly imported to be extended",
-                        jl_module_debug_name(b->globalref->mod), from ? jl_module_debug_name(from) : "<multiple modules>", jl_symbol_name(b->globalref->name));
+                        jl_module_debug_name(b->globalref->mod), from ? jl_module_debug_name(from) : "<multiple modules>", jl_symbol_name(from_name));
         }
         else if (!(jl_atomic_fetch_or_relaxed(&b->flags, BINDING_FLAG_DID_PRINT_IMPLICIT_IMPORT_ADMONITION) &
                                               BINDING_FLAG_DID_PRINT_IMPLICIT_IMPORT_ADMONITION)) {
+            int renamed = from_name != b->globalref->name;
             jl_printf(JL_STDERR, "WARNING: Constructor for type \"%s\" was extended in `%s` without explicit qualification or import.\n"
                                  "  NOTE: Assumed \"%s\" refers to `%s.%s`. This behavior is deprecated and may differ in future versions.\n"
                                  "  NOTE: This behavior may have differed in Julia versions prior to 1.12.\n"
                                  "  Hint: If you intended to create a new generic function of the same name, use `function %s end`.\n"
-                                 "  Hint: To silence the warning, qualify `%s` as `%s.%s` in the method signature or explicitly `import %s: %s`.\n",
+                                 "  Hint: To silence the warning, qualify `%s` as `%s.%s` in the method signature or explicitly `import %s: %s%s%s`.\n",
                 jl_symbol_name(b->globalref->name), jl_module_debug_name(b->globalref->mod),
-                jl_symbol_name(b->globalref->name), jl_module_debug_name(from), jl_symbol_name(b->globalref->name),
-                jl_symbol_name(b->globalref->name), jl_symbol_name(b->globalref->name), jl_module_debug_name(from), jl_symbol_name(b->globalref->name),
-                jl_module_debug_name(from), jl_symbol_name(b->globalref->name));
+                jl_symbol_name(b->globalref->name), jl_module_debug_name(from), jl_symbol_name(from_name),
+                jl_symbol_name(b->globalref->name), jl_symbol_name(b->globalref->name), jl_module_debug_name(from), jl_symbol_name(from_name),
+                jl_module_debug_name(from), jl_symbol_name(from_name),
+                renamed ? " as " : "", renamed ? jl_symbol_name(b->globalref->name) : "");
         }
     }
     return f;
