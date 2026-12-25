@@ -179,8 +179,7 @@ function objectuse(p::Plan, o::MutableObject, i::Int, k::Int)
     end
     k == 2 || return other # `setfield!(o, :x, o)`
     if f === getfield && 3 <= n <= 5
-        # The last one may be the check of the bounds.
-        n >= 4 && !(n == 4 && widenconst(argextype(xs[4], p)) === Bool) && !isnotatomic(p, xs[4]) && return other
+        isplainread(p, xs) || return other
         what = USE_READ
     elseif f === setfield! && 4 <= n <= 5
         n == 5 && !isnotatomic(p, xs[5]) && return other
@@ -200,6 +199,13 @@ function objectuse(p::Plan, o::MutableObject, i::Int, k::Int)
     field === nothing && return other
     what === USE_WRITE && isconst(o.type, field) && return other # throws
     return ObjectUse(i % Int32, field % Int32, what)
+end
+# Behind the field, `getfield` takes the order, whether to check the bounds, or both. Here that must be `:not_atomic` and a `Bool`.
+function isplainread(p::Plan, xs)
+    n = length(xs)
+    n == 3 && return true
+    widenconst(argextype(xs[n], p)) === Bool && return n == 4 || isnotatomic(p, xs[4])
+    return n == 4 && isnotatomic(p, xs[4])
 end
 isnotatomic(p::Plan, x::Operand) = (T = argextype(x, p); isa(T, Const) && T.val === :not_atomic)
 

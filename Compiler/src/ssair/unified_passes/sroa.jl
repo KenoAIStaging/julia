@@ -542,17 +542,15 @@ end
 function readfield!(s::FieldScan, d::Int)
     p = s.p
     n = noperands(p, d)
-    # With five operands, the fourth is the order. That form comes only from calls that name one, for atomic fields.
-    3 <= n <= 4 || return nothing
+    3 <= n <= 5 || return nothing
     x = operand(p, d, 2)
     T = widenconst(argextype(x, p))
     name = argument_datatypename(T)
     name === nothing && return nothing
     name.atomicfields == C_NULL || return nothing
-    if n == 4 # the order, or whether bounds are checked
-        order = argextype(operand(p, d, 4), p)
-        widenconst(order) === Bool || (isa(order, Const) && order.val === :not_atomic) || return nothing
-        mayfold(p, operand(p, d, 4)) || return nothing
+    isplainread(p, operands(p, d)) || return nothing
+    for q in 4:n
+        mayfold(p, operand(p, d, q)) || return nothing
     end
     if ismutabletypename(name)
         s.accessed = true

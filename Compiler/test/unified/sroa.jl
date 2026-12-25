@@ -119,6 +119,10 @@ left(f, text::String; objects=Any[]) = (ir = runpass(sroa!, parse_ir(text; objec
           return %b
         }""", ((3, 4), 2,))
     @test stays("func(%f, %x::Any) {\n %a = call tuple(%x)::Tuple{Any}\n %b = call getfield(%a, 1, :acquire)::Any\n return %b\n}")
+    # the order, whether to check the bounds, or both, in this order
+    for (rest, n) in (":not_atomic" => 0, "%c" => 0, ":not_atomic, %c" => 0, ":not_atomic, %x" => 1, ":not_atomic, :not_atomic" => 1, "%c, :not_atomic" => 1, ":acquire, true" => 1)
+        @test left(getfield, "func(%f, %x::Any, %c::Bool) {\n %a = call tuple(%x)::Tuple{Any}\n %b = call getfield(%a, 1, $rest)::Any\n return %b\n}") == n
+    end
     @test stays("func(%f, %x::Any) {\n %a = call tuple(%x)::Tuple{Any}\n %b = call getfield(%a, 2)::Union{}\n unreachable\n}")
     # what a closure holds
     closure = "%o = new_opaque_closure (Tuple{}, Int, Int, true, nothing, %x, %y)::Core.OpaqueClosure{Tuple{},Int}"

@@ -182,3 +182,13 @@ for form in (:slots, :regions)
         end
     end
 end
+
+# `getfield` with an order and something that says whether to check the bounds: that has to be a `Bool`.
+order_checked(x, check) = getfield(Ref{Any}(x), :x, :not_atomic, check[])
+order_unused(x, check) = (getfield(Ref{Any}(x), :x, :not_atomic, check[]); 1)
+for form in (:slots, :regions), (f, result) in ((order_checked, 5), (order_unused, 1))
+    interp = inference_on(form; opt_params=Compiler.OptimizationParams(; unified=true))
+    ir = only(Base.code_ircode(f, (Int, Base.RefValue{Any}); interp))[1]
+    @test call_optimized(ir, 5, Ref{Any}(true)) === result
+    @test_throws TypeError call_optimized(ir, 5, Ref{Any}(1))
+end
