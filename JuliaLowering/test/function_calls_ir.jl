@@ -517,6 +517,15 @@ ccall(:strlen, Csize_t, (Cstring,), "asdfg", "blah")
 └──────────────────────────────────────────────────┘
 
 ########################################
+# Error: ccall with splat
+ccall(:strlen, Csize_t, (Cstring,), x...)
+#---------------------
+syntax: splatting into a ccall is not supported
+@ :1
+ccall(:strlen, Csize_t, (Cstring,), x...)
+#                                  └───┘
+
+########################################
 # Error: ccall varargs with too few args
 ccall(:foo, Csize_t, (Cstring...,), "asdfg")
 #---------------------
