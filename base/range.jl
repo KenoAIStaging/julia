@@ -1431,11 +1431,26 @@ function vcat(rs::AbstractRange{T}...) where T
     end
     a = Vector{T}(undef, n)
     i = 1
-    for ra in rs, x in ra
-        @inbounds a[i] = x
-        i += 1
+    for ra in rs
+        i = store_range!(a, i, ra)
     end
     return a
+end
+
+# Store the elements of `r` in `a`, the first one at index `i`. Return the index after the last one.
+# The caller makes room for `length(r)` elements, but iteration can give more: that of an
+# `OrdinalRange` only stops at `last(r)`, which it can miss if adding the step rounds.
+function store_range!(a::Array{T,1}, i::Int, r::AbstractRange{T}) where {T}
+    @inline
+    n::Int = length(r)
+    k = 1
+    for x in r
+        # unlike the bounds check of `setindex!`, this one lets LLVM vectorize ranges of floats
+        k <= n || throw_boundserror(r, k)
+        @inbounds a[i + k - 1] = x
+        k += 1
+    end
+    return i + k - 1
 end
 
 # This method differs from that for AbstractArrays as it
@@ -1445,11 +1460,7 @@ end
 # Similarly, collect(r::AbstractRange) uses iteration
 function Array{T,1}(r::AbstractRange{T}) where {T}
     a = Vector{T}(undef, length(r))
-    i = 1
-    for x in r
-        @inbounds a[i] = x
-        i += 1
-    end
+    store_range!(a, 1, r)
     return a
 end
 collect(r::AbstractRange) = Array(r)

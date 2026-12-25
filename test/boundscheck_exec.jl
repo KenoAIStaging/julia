@@ -470,4 +470,23 @@ inbounds_copyto!(a, b, c, d, e, f) = @inbounds copyto!(a, b, c, d, e, f)
     @test_throws ArgumentError inbounds_copyto!(zeros(3), CartesianIndices((1:0,)), zeros(3), CartesianIndices((1:2,)))
 end
 
+struct RoundingNumber <: Number
+    x::Float64
+end
+for op in (:+, :-, :rem)
+    @eval Base.$op(a::RoundingNumber, b::RoundingNumber) = RoundingNumber($op(a.x, b.x))
+end
+Base.div(a::RoundingNumber, b::RoundingNumber, ::RoundingMode{:ToZero}) = div(a.x, b.x)
+Base.isless(a::RoundingNumber, b::RoundingNumber) = isless(a.x, b.x)
+
+@testset "collecting a range whose iteration gives more than `length(r)` elements" begin
+    # Here it gives one element too many. For many other ends, it never stops.
+    r = RoundingNumber(1.0):RoundingNumber(0.3):RoundingNumber(3.0)
+    @test (length(r), count(Returns(true), Iterators.take(r, 10))) == (6, 7)
+    @test_throws BoundsError collect(r)
+    @test_throws BoundsError vcat(r)
+    # also if another range comes before it
+    @test_throws BoundsError vcat(RoundingNumber(1.0):RoundingNumber(1.0):RoundingNumber(2.0), r)
+end
+
 end
