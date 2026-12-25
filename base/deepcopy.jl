@@ -16,13 +16,28 @@ the first two elements of the new array will also be the same `deepcopy`ed objec
 Calling `deepcopy` on an object should generally
 have the same effect as serializing and then deserializing it.
 
-While it isn't normally necessary, user-defined types can override the default `deepcopy`
+Raw pointers ([`Ptr`](@ref), [`Cstring`](@ref) and [`Cwstring`](@ref)) become null pointers in the
+copy, wherever they are stored. A pointer does not tell who owns the memory, so a copied pointer
+could still be used after `x` has freed the memory, for example in a [`finalizer`](@ref).
+
+User-defined types can override the default `deepcopy`
 behavior by defining a specialized version of the function
 `deepcopy_internal(x::T, dict::IdDict)` (which shouldn't otherwise be used),
 where `T` is the type to be specialized for, and `dict` keeps track of objects copied
 so far within the recursion. Within the definition, `deepcopy_internal` should be used
 in place of `deepcopy`, and the `dict` variable should be
-updated as appropriate before returning.
+updated as appropriate before returning. This isn't normally necessary, except for types that
+own memory or other resources outside of Julia, or whose pointers remain valid for the copy.
+For example, a type `Buffer` that owns memory allocated by a C library, and has a `copy` method
+that allocates new memory, can support `deepcopy` with
+
+```julia
+Base.deepcopy_internal(b::Buffer, dict::IdDict) = get!(() -> copy(b), dict, b)::Buffer
+```
+
+!!! compat "Julia 1.15"
+    Before Julia 1.15, raw pointers were copied unchanged, and `deepcopy_internal` was not called
+    for values of an [`isbits`](@ref) type that contains a pointer.
 
 !!! warning
     It is better to avoid this function in favor of custom `copy` methods or use-case-specific
@@ -30,9 +45,29 @@ updated as appropriate before returning.
     object that violates invariants, since it does not respect abstraction boundaries.
 """
 function deepcopy(@nospecialize x)
-    isbitstype(typeof(x)) && return x
+    isplainbitstype(typeof(x)) && return x
     return deepcopy_internal(x, IdDict())::typeof(x)
 end
+
+# Whether values of type `T` are returned as they are: `T` is an isbits type without raw pointers.
+# `deepcopy_internal` is called for the values of every other type, so that a type with pointers
+# can overload it.
+@assume_effects :foldable function isplainbitstype(@nospecialize T)
+    isbitstype(T) || return false
+    T = T::DataType
+    # `T <: Ptr` would be much slower when this runs for each value of an abstractly typed field
+    (T.name === typename(Ptr) || T === Cstring || T === Cwstring) && return false
+    prev = Union{}
+    for ft in datatype_fieldtypes(T)
+        ft === prev && continue # tuples can have many fields of the same type
+        isplainbitstype(ft) || return false
+        prev = ft
+    end
+    return true
+end
+
+# The memory belongs to somebody else, who may free it while the copy is still in use
+deepcopy_internal(x::Union{Ptr,Cstring,Cwstring}, stackdict::IdDict) = typeof(x)(C_NULL)
 
 deepcopy_internal(x::Union{Symbol,Core.MethodInstance,Method,GlobalRef,DataType,Union,UnionAll,Task,Regex,
                            Core.CancellationTokenSource},
@@ -40,6 +75,17 @@ deepcopy_internal(x::Union{Symbol,Core.MethodInstance,Method,GlobalRef,DataType,
 deepcopy_internal(x::Tuple, stackdict::IdDict) =
     ntuple(i->deepcopy_internal(x[i], stackdict), length(x))
 deepcopy_internal(x::Module, stackdict::IdDict) = error("deepcopy of Modules not supported")
+
+# These refer to objects of the operating system or the runtime that cannot be duplicated
+deepcopy_internal(x::Union{IOStream,PipeEndpoint,TTY,Process,CFunction}, stackdict::IdDict) = x
+
+# The pointers of an opaque closure are to compiled code, which is never freed
+function deepcopy_internal(x::Core.OpaqueClosure, stackdict::IdDict)
+    T = typeof(x)
+    flds = Any[getfield(x, i) for i in 1:nfields(x)]
+    flds[fieldindex(T, :captures)] = deepcopy_internal(x.captures, stackdict)
+    return ccall(:jl_new_structv, Any, (Any, Ptr{Any}, UInt32), T, flds, length(flds))::T
+end
 
 function deepcopy_internal(x::SimpleVector, stackdict::IdDict)
     if haskey(stackdict, x)
@@ -71,20 +117,20 @@ function deepcopy_internal(@nospecialize(x), stackdict::IdDict)
         for i in 1:nf
             if isdefined(x, i)
                 xi = getfield(x, i)
-                if !isbits(xi)
+                if !isplainbitstype(typeof(xi))
                     xi = deepcopy_internal(xi, stackdict)::typeof(xi)
                 end
                 ccall(:jl_set_nth_field, Cvoid, (Any, Csize_t, Any), y, i-1, xi)
             end
         end
-    elseif nf == 0 || isbitstype(T)
+    elseif nf == 0 || isplainbitstype(T)
         y = x
     else
         flds = Vector{Any}(undef, nf)
         for i in 1:nf
             if isdefined(x, i)
                 xi = getfield(x, i)
-                if !isbits(xi)
+                if !isplainbitstype(typeof(xi))
                     xi = deepcopy_internal(xi, stackdict)::typeof(xi)
                 end
                 flds[i] = xi
@@ -106,7 +152,7 @@ function deepcopy_internal(x::Memory, stackdict::IdDict)
 end
 
 function _deepcopy_memory_t(@nospecialize(x::Memory), T, stackdict::IdDict)
-    if isbitstype(T)
+    if isplainbitstype(T)
         return (stackdict[x]=copy(x))
     end
     dest = typeof(x)(undef, length(x))
@@ -117,7 +163,7 @@ function _deepcopy_memory_t(@nospecialize(x::Memory), T, stackdict::IdDict)
         xi = Core.memoryrefnew(xr, i, false)
         if Core.memoryref_isassigned(xi, :not_atomic, false)
             xi = Core.memoryrefget(xi, :not_atomic, false)
-            if !isbits(xi)
+            if !isplainbitstype(typeof(xi))
                 xi = deepcopy_internal(xi, stackdict)::typeof(xi)
             end
             di = Core.memoryrefnew(dr, i, false)
@@ -152,7 +198,7 @@ function deepcopy_internal(x::Union{Dict,IdDict}, stackdict::IdDict)
         return stackdict[x]::typeof(x)
     end
 
-    if isbitstype(eltype(x))
+    if isplainbitstype(eltype(x))
         return (stackdict[x] = copy(x))
     end
 

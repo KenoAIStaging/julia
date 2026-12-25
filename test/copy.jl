@@ -310,3 +310,99 @@ end
     @inferred deepcopy(a.lock)
     unlock(a.lock)
 end
+
+# issue #52037
+struct PtrBits52037
+    ptr::Ptr{Cvoid}
+    n::Int
+end
+struct NestedPtr52037
+    bits::PtrBits52037
+    ptr::Union{Ptr{Cvoid},Nothing}
+end
+mutable struct PtrOwner52037
+    const ptr::Ptr{Cvoid}
+    bits::PtrBits52037
+    data::Vector{Int}
+end
+struct StaticPtr52037 # keeps its pointer
+    ptr::Ptr{Cvoid}
+end
+Base.deepcopy_internal(x::StaticPtr52037, ::IdDict) = x
+
+@testset "deepcopy nulls raw pointers (#52037)" begin
+    p = Ptr{Cvoid}(16) # never dereferenced
+    q = StaticPtr52037(p)
+    for (x, y) in Any[
+            p => C_NULL,
+            Ptr{Int}(p) => Ptr{Int}(C_NULL),
+            Cstring(p) => Cstring(C_NULL),
+            Cwstring(p) => Cwstring(C_NULL),
+            PtrBits52037(p, 1) => PtrBits52037(C_NULL, 1),
+            NestedPtr52037(PtrBits52037(p, 1), p) => NestedPtr52037(PtrBits52037(C_NULL, 1), C_NULL),
+            NestedPtr52037(PtrBits52037(p, 1), nothing) => NestedPtr52037(PtrBits52037(C_NULL, 1), nothing),
+            (p, 1) => (C_NULL, 1),
+            (1, (2, (p, p))) => (1, (2, (C_NULL, C_NULL))),
+            (a=p, b=1) => (a=C_NULL, b=1),
+            Some(p) => Some(C_NULL),
+            q => q,
+            (p, q, 1) => (C_NULL, q, 1)]
+        @test (@inferred deepcopy(x)) === y
+        @test deepcopy([x])[1] === y
+        @test deepcopy([x x])[1, 2] === y
+        @test deepcopy(Any[x])[1] === y
+        @test deepcopy(Union{typeof(x),Missing}[missing, x])[2] === y
+        @test deepcopy(Ref(x))[] === y
+        @test deepcopy(Ref{Any}(x))[] === y
+        @test deepcopy(Dict(1 => x))[1] === y
+        @test deepcopy(IdDict(1 => x))[1] === y
+        @test deepcopy(Dict(x => 1))[y] === 1
+        @test deepcopy(Core.svec(x))[1] === y
+    end
+
+    x = PtrOwner52037(p, PtrBits52037(p, 1), [1])
+    a, b = deepcopy((x, x))
+    @test a === b !== x
+    @test a.ptr === a.bits.ptr === C_NULL
+    @test a.data == x.data && a.data !== x.data
+    @test x.ptr === x.bits.ptr === p
+
+    # the decision is made at compile time
+    @test Base.Compiler.is_foldable(Base.infer_effects(Base.isplainbitstype, (Type{PtrBits52037},)))
+    f(x) = deepcopy(x)
+    f(1.0), f((1, 2.0))
+    @test @allocated(f(1.0)) == @allocated(f((1, 2.0))) == 0
+end
+
+@testset "deepcopy of objects of Base with pointers (#52037)" begin
+    # the pointers to compiled code of an opaque closure stay valid
+    y = [1]
+    oc = Base.Experimental.@opaque x::Int -> x + y[1]
+    oc2 = deepcopy(oc)
+    y[1] = 10
+    @test (oc(1), oc2(1)) == (11, 2)
+
+    # streams, processes and C callable closures are shared
+    pipe = Base.link_pipe!(Pipe())
+    pipe2 = deepcopy(pipe)
+    @test pipe2 !== pipe
+    @test pipe2.in === pipe.in && pipe2.out === pipe.out
+    close(pipe)
+    @test deepcopy(stdout) === stdout
+    mktemp() do _, io
+        @test deepcopy(io) === io
+    end
+    proc = run(pipeline(`$(Base.julia_cmd()) --version`, stdout=devnull); wait=false)
+    @test deepcopy(proc) === proc
+    @test success(proc)
+    if Sys.ARCH === :x86_64 || Sys.ARCH === :i686
+        cf = @cfunction($(x -> x + Cint(1)), Cint, (Cint,))
+        @test ccall(deepcopy(cf).ptr, Cint, (Cint,), 1) == 2
+    end
+
+    # the event loop knows only the original timer
+    t = Timer(1000)
+    @test deepcopy(t).handle === C_NULL
+    @test isopen(t)
+    close(t)
+end

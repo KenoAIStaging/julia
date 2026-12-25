@@ -125,6 +125,10 @@ New library features
 Standard library changes
 ------------------------
 
+* `deepcopy` now replaces raw pointers (`Ptr`, `Cstring` and `Cwstring`) with null pointers, like
+  serialization, instead of copying them, since the copy could still use memory that the original
+  has freed. Types that own memory outside of Julia, or have pointers that stay valid, can define
+  a method of `Base.deepcopy_internal` to support `deepcopy` ([#52037]).
 
 #### Dates
 

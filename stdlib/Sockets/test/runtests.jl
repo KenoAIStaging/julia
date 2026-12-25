@@ -942,6 +942,16 @@ end
     @test occursin(r"TCPServer\(.* closed\)$", sprint(show, server))
 end
 
+@testset "deepcopy returns the same socket (JuliaLang/julia#52037)" begin
+    port, server = listenany(ip"127.0.0.1", 11011)
+    client = connect(ip"127.0.0.1", port)
+    udp = UDPSocket()
+    for sock in (server, client, udp)
+        @test deepcopy(sock) === sock
+        close(sock)
+    end
+end
+
 @testset "getipaddrs" begin
     @test getipaddr() in getipaddrs()
 
