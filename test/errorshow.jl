@@ -1793,6 +1793,18 @@ end
 # error message hint from PR #22647
 @test_throws "Many shells" cd("~")
 @test occursin("Many shells", sprint(showerror, Base.IOError("~", Base.UV_ENOENT)))
+@test_throws "Many shells" cd(joinpath("~", "nofile"))
+@test_throws "Many shells" cd(abspath("~", "nofile"))
+@test_throws "Many shells" run(Cmd([joinpath("~", "nofile")]))
+# but not for a `~` elsewhere in a path, which `expanduser` leaves alone
+for name in ("RUNNER~1", "file.txt~", "a ~ b", joinpath("nodir", "~lock"))
+    err = @test_throws Base.IOError cd(name)
+    @test err.value.code == Base.UV_ENOENT
+    @test !occursin("Many shells", sprint(showerror, err.value))
+end
+let err = @test_throws Base.IOError run(`nosuchprogram 'HEAD~1'`)
+    @test !occursin("Many shells", sprint(showerror, err.value))
+end
 
 # issue #47559"
 @test_throws("MethodError: no method matching invoke Returns(::Any, ::Val{N}) where N",
