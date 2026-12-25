@@ -429,7 +429,7 @@ const OtherPeriod = Union{Month, Quarter, Year}
 const zero_or_fixedperiod_seed = UInt === UInt64 ? 0x5b7fc751bba97516 : 0xeae0fdcb
 const nonzero_otherperiod_seed = UInt === UInt64 ? 0xe1837356ff2d2ac9 : 0x170d1b00
 otherperiod_seed(x) = iszero(value(x)) ? zero_or_fixedperiod_seed : nonzero_otherperiod_seed
-# tons() will overflow for periods longer than ~300,000 years, implying a hash collision
+# tons() will overflow for periods longer than ~292 years, implying a hash collision
 # which is relatively harmless given how infrequently such periods should appear
 Base.hash(x::FixedPeriod, h::UInt) = hash(tons(x), h + zero_or_fixedperiod_seed)
 # Overflow can also happen here for really long periods (~8e17 years)
@@ -452,7 +452,7 @@ Base.isless(x::Period, y::CompoundPeriod) = CompoundPeriod(x) < y
 Base.isless(x::CompoundPeriod, y::Period) = x < CompoundPeriod(y)
 Base.isless(x::CompoundPeriod, y::CompoundPeriod) = tons(x) < tons(y)
 # truncating conversions to milliseconds, nanoseconds and days:
-# overflow can happen for periods longer than ~300,000 years
+# for a single period, toms can overflow above ~292 million years, and tons above ~292 years
 toms(c::Nanosecond)  = div(value(c), 1000000, RoundNearest)
 toms(c::Microsecond) = div(value(c), 1000, RoundNearest)
 toms(c::Millisecond) = value(c)
@@ -464,7 +464,9 @@ toms(c::CompoundPeriod) = isempty(c.periods) ? 0.0 : sum(p -> convert(Float64, t
 tons(x)              = toms(x) * 1000000
 tons(x::Microsecond) = value(x) * 1000
 tons(x::Nanosecond)  = value(x)
-tons(c::CompoundPeriod) = isempty(c.periods) ? 0.0 : sum(p -> convert(Float64, tons(p))::Float64, c.periods)
+# isless needs this for periods of any length, so multiply in a wider type than tons(p) does
+tons(c::CompoundPeriod) = isempty(c.periods) ? 0.0 :
+    sum(p -> convert(Float64, widen(value(p)) * tons(oneunit(p)))::Float64, c.periods)
 days(c::Millisecond) = div(value(c), 86400000)
 days(c::Second)      = div(value(c), 86400)
 days(c::Minute)      = div(value(c), 1440)
