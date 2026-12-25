@@ -27,7 +27,7 @@ struct RandomText
     memory::Base.RefValue{String}  # the last value that came from memory, to order the next access
 end
 
-const RANDOMTYPES = (:Int, :Int, :Token, :Token, :Pair, :Pair, :Ints, :Bool)
+const RANDOMTYPES = (:Int, :Int, :Token, :Token, :Pair, :Pair, :Ints, :Bool, :Maybe)
 name!(g::RandomText, c::String="%v") = "$c$(g.names[] += 1)"
 chance(g::RandomText, p) = rand(g.rng) < p
 tag!(g::RandomText) = ":e$(g.names[] += 1)"
@@ -42,7 +42,7 @@ end
 function constant!(g::RandomText, type::Symbol)
     n = string(rand(g.rng, 0:9))
     return type === :Int ? n : type === :Bool ? string(rand(g.rng, Bool)) : type === :Token ? "nothing" :
-        type === :Pair ? "($n, nothing)" : type === :Ints ? "($n, 7)" : "(($n, nothing), 3)"
+        type === :Pair ? "($n, nothing)" : type === :Ints ? "($n, 7)" : type === :Maybe ? rand(g.rng, (n, "nothing")) : "(($n, nothing), 3)"
 end
 function pick!(g::RandomText, p::Place, type::Symbol)
     xs = visible(p, type)
@@ -62,7 +62,7 @@ function somerow!(g::RandomText, p::Place)
     g.size[] -= 1
     int() = pick!(g, p, :Int)
     token() = pick!(g, p, :Token)
-    k = rand(g.rng, 1:30)
+    k = rand(g.rng, 1:37)
     if k <= 2
         addrow!(g, p, :Int, "call emit($(tag!(g)), $(int()))")
     elseif k <= 5
@@ -106,16 +106,43 @@ function somerow!(g::RandomText, p::Place)
         addrow!(g, p, :Pair, "call getfield($(pick!(g, p, :Nested)), 1)")
     elseif k <= 27
         t = rand(g.rng, RANDOMTYPES)
-        addrow!(g, p, t, "call Core.ifelse($(pick!(g, p, :Bool)), $(pick!(g, p, t)), $(pick!(g, p, t)))")
+        # Code generation gets an `ifelse` of two types with a constant condition wrong.
+        addrow!(g, p, t, "call Core.ifelse($(t === :Maybe ? "%c" : pick!(g, p, :Bool)), $(pick!(g, p, t)), $(pick!(g, p, t)))")
     elseif k == 28
         t = rand(g.rng, RANDOMTYPES)
         addrow!(g, p, t, "ext after($(pick!(g, p, t)), $(token()))")
     elseif k == 29
         addrow!(g, p, :Int, "call Core._svec_ref($(addrow!(g, p, :Vector, "call Core.svec($(int()), $(token()))")), 1)", "::Int")
-    else
+    elseif k == 30
         addrow!(g, p, :Int, "call mix($(int()), $(int()))")
+    elseif k <= 32 # a check that holds
+        t, T = rand(g.rng, (:Token => "Nothing", :Int => "Int", :Pair => "Tuple{Int,Nothing}", :Bool => "Bool"))
+        addrow!(g, p, t, "call typeassert($(pick!(g, p, t)), $T)")
+    elseif k <= 34
+        knownrow!(g, p)
+    elseif k == 35 # what it keeps alive makes it wait too
+        xs = [visible(p, :Plain); visible(p, :Pair); visible(p, :Token); visible(p, :Made)]
+        isempty(xs) || addrow!(g, p, :Token, "foreigncall SAFEPOINT ($(rand(g.rng, xs)), $(rand(g.rng, xs)))", "::Nothing")
+    else # what comes with a type for each source
+        x = pick!(g, p, :Maybe)
+        b = addrow!(g, p, :Bool, chance(g, 0.5) ? "call isa($x, Int)" : "call ===($x, nothing)")
+        chance(g, 0.5) && addrow!(g, p, :Token, "call tick($(tag!(g)), $b)")
     end
     return
+end
+"Which field is read, whether its number is checked, or of what type an object is, may be known, and yet be something to wait for."
+function knownrow!(g::RandomText, p::Place)
+    yes = addrow!(g, p, :Bool, "call yes($(tag!(g)), $(pick!(g, p, :Int)))", "::Core.Const(true)")
+    j = rand(g.rng, 1:3)
+    if j == 1
+        T = addrow!(g, p, :Type, "call plain_token($(tag!(g)), $(pick!(g, p, :Int)))", "::Core.Const(Plain)")
+        x = addrow!(g, p, :Plain, "new $T($(pick!(g, p, :Int)), nothing)")
+        return addrow!(g, p, :Int, "call getfield($x, :a)")
+    end
+    xs = visible(p, rand(g.rng, (:Plain, :Plain, :Pair, :Ints)))
+    x = isempty(xs) ? addrow!(g, p, :Plain, "new Plain($(pick!(g, p, :Int)), nothing)") : rand(g.rng, xs)
+    j == 2 && return addrow!(g, p, :Int, "call getfield($x, 1, $yes)", "::Int")
+    return addrow!(g, p, :Int, "call getfield($x, $(addrow!(g, p, :Number, "call Core.ifelse($yes, 1, 2)")))", "::Int")
 end
 
 function memoryrow!(g::RandomText, p::Place)
@@ -244,7 +271,24 @@ function addoperation!(g::RandomText, p::Place, depth::Int)
     end
     push!(p.lines, "}", out)
     p.isunordered && !any(q -> q.isstep, arms) && push!(g.growing, o)
+    # a value that is there only if the first arm was taken, and a flag that says so
+    startswith(head, "if") && chance(g, 0.3) && somewhere!(g, p, arms, exits, out, depth)
     return
+end
+
+function somewhere!(g::RandomText, p::Place, arms, exits, out, depth::Int)
+    t = rand(g.rng, RANDOMTYPES)
+    xs = [x for (x, s) in arms[1].values if s === t] # not what comes after it, such as its other results
+    append!(exits[1], (isempty(xs) ? constant!(g, t) : rand(g.rng, xs), "true"))
+    append!(exits[2], ("undef", "false"))
+    v, there, X = name!(g), name!(g), name!(g, "^")
+    push!(out, "out $v$(suffix(p))", "out $there$(suffix(p))")
+    push!(p.values, (there, :Bool))
+    q = arm(p, p.isunordered)
+    push!(q.values, (v, t))
+    rows!(g, q, 3, depth)
+    mark = q.isunordered ? " unordered" : ""
+    push!(p.lines, "if $X $there$(suffix(p))$mark {", q.lines, "exit $X", "} else$mark {", "exit $X", "}")
 end
 
 showlines(io::IO, x::String) = println(io, x)
