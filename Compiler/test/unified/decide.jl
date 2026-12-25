@@ -176,6 +176,8 @@ callmodify(c::Cell{Int}) = @atomic c.x + 1
 callmodifycall(c::Cell{Int}, f) = modifyfield!(c, :x, f, 1, :sequentially_consistent)
 calltask(x) = Core._task(() -> far(x), 0)
 callclosure(x::Int) = (f = Base.Experimental.@opaque (y::Int) -> far(x) + y; f(2))
+callclosurearg(x) = (Base.Experimental.@opaque (y::Int, z) -> y)(x, x)
+callclosureresult(x) = (Base.Experimental.@opaque Tuple{Any}->Int (y) -> y)(x)
 callclosurebound(x::Int) = Base.Experimental.@opaque Tuple{Int}->_ (y) -> x + y
 callsplat(xs::Tuple{Int,Float64}, y::Vector{Int}) = tuple(xs..., 1, y...)
 callsplatpair(p::Pair{Int,String}) = tuple(1, p...)
@@ -236,6 +238,12 @@ const EXPECTED = Any[
     (callcode, (Int,), none(invoked=[:far])),
     (callcode, (Any,), none(called=[:invoke])), # throws unless `x` is an `Int`
     (callclosure, (Int,), none(inlined=[Symbol("opaque closure")])),
+    # What a call of a closure checks is checked before and behind the body: here the first argument, and the result.
+    (callclosurearg, (Int,), none(inlined=[Symbol("opaque closure")])),
+    (callclosurearg, (Any,), none(inlined=[Symbol("opaque closure")], called=[:typeassert])),
+    (callclosurearg, (String,), none(called=[:unknown])), # always throws
+    (callclosureresult, (Int,), none(inlined=[Symbol("opaque closure")])),
+    (callclosureresult, (Any,), none(inlined=[Symbol("opaque closure")], called=[:typeassert])),
     (callsplat, (Tuple{Int,Float64}, Vector{Int}), none(called=[:_apply_iterate])),
     (callsplatpair, (Pair{Int,String},), none(inlined=[:iterate, :iterate, :iterate])),
     (callsplatunion, (Union{Tuple{Int},Tuple{Int,Int}},), none(called=[:_apply_iterate])),

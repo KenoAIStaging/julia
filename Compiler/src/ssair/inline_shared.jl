@@ -125,3 +125,24 @@ function opaque_closure_call_item(info::OpaqueClosureCallInfo, flag::UInt32, sig
     return analyze_method!(result, info.edge, info.match, sig.argtypes, info, flag, state;
         allow_typevars=false)
 end
+
+# A call of an opaque closure checks its arguments and its result against the type `octype` of the closure. Neither the body
+# of the closure nor an `:invoke` of it does that. So what is inlined needs these checks: the number of each argument and
+# the type to check it against, and the type for the result, or `nothing` if it needs none. Returns `nothing` if the call
+# has to stay as it is: if such a type is only known at run time, or if a check always fails.
+function opaque_closure_typechecks(𝕃ₒ::AbstractLattice, @nospecialize(octype), argtypes::Vector{Any}, @nospecialize(rt))
+    argt, declared = (unwrap_unionall(octype)::DataType).parameters
+    (isa(argt, DataType) && !has_free_typevars(argt)) || return nothing
+    argchecks = Pair{Int,Any}[]
+    for i = 2:length(argtypes)
+        argtype, checktype = argtypes[i], fieldtype(argt, i-1)
+        ⊑(𝕃ₒ, argtype, checktype) && continue
+        tmeet(𝕃ₒ, argtype, checktype) === Bottom && return nothing
+        push!(argchecks, Pair{Int,Any}(i, checktype))
+    end
+    ⊑(𝕃ₒ, rt, isa(declared, TypeVar) ? declared.ub : declared) && return argchecks, nothing
+    # `new_opaque_closure` chooses the value of a variable, depending on the inferred result
+    (isa(declared, TypeVar) || has_free_typevars(declared)) && return nothing
+    tmeet(𝕃ₒ, rt, declared) === Bottom && return nothing
+    return argchecks, declared
+end

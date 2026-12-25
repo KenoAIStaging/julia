@@ -74,7 +74,10 @@ function decidecall!(p::Plan, state::PassState, i::Int)
     info === NoCallInfo() && return nothing
 
     if isa(info, OpaqueClosureCallInfo)
-        carryout!(p, state, i, opaque_closure_call_item(info, flag, sig, inlining))
+        item = opaque_closure_call_item(info, flag, sig, inlining)
+        item === nothing && return nothing
+        d = info.typecheck === nothing ? i : checkclosuretypes!(p, state, i, info.typecheck, sig)
+        d == 0 || carryout!(p, state, d, item)
     elseif isa(info, ModifyOpInfo)
         case = indirect_invoke_case(info.info, inlining)
         case === nothing || replacerow!(p, i, K_INVOKE_MODIFY, operands(p, i), literal!(p, case.invoke))
@@ -250,6 +253,32 @@ function insertgetfield!(p::Plan, state::PassState, i::Int, x::Operand, k::Int, 
     y = insertrow!(p, i, K_CALL, (globalval!(p, GlobalRef(Core, :getfield)), x, literalval!(p, k)), type)
     addeffectflags!(p, state, rowof(y))
     return y
+end
+
+# Row `i` calls an opaque closure of type `octype`: makes the checks of `opaque_closure_typechecks` rows of their own. Returns
+# the row that is the call then, or 0 if the call has to stay as it is.
+function checkclosuretypes!(p::Plan, state::PassState, i::Int, @nospecialize(octype), sig::Signature)
+    𝕃, T = state.lattice, rowtype(p, i)
+    checks = opaque_closure_typechecks(𝕃, octype, sig.argtypes, T)
+    checks === nothing && return 0
+    argchecks, declared = checks
+    xs = collect(Operand, operands(p, i))
+    assertion(x::Operand, @nospecialize(S)) = (globalval!(p, GlobalRef(Core, :typeassert)), x, literalval!(p, S))
+    for (q, S) in argchecks
+        xs[q] = insertrow!(p, i, K_CALL, assertion(xs[q], S), tmeet(𝕃, sig.argtypes[q], S))
+        addeffectflags!(p, state, rowof(xs[q]))
+    end
+    if declared === nothing
+        replacerow!(p, i, K_CALL, xs)
+        return i
+    end
+    y = insertrow!(p, i, K_CALL, xs, T, rowflag(p, i), 0, callinfo(p, i))
+    replacerow!(p, i, K_CALL, assertion(y, declared))
+    settype!(p, i, tmeet(𝕃, T, declared))
+    setinfo!(p, i, nothing)
+    setflag!(p, i, IR_FLAG_NULL)
+    addeffectflags!(p, state, i)
+    return rowof(y)
 end
 
 function splatnew!(p::Plan, state::PassState, i::Int)

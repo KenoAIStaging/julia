@@ -161,3 +161,24 @@ if Compiler.unified_enabled() # irinterp gets the first and the last wrong
     @test map(irinterp_try_dead_caller, (20, 7, 1)) == (1, -1, -1)
     @test map(irinterp_try_undef_caller, (20, 7)) == (-2, -1)
 end
+
+# A call of an opaque closure checks its arguments and its result against the type of the closure, also if it is inlined.
+closure_arg(r) = (Base.Experimental.@opaque (x::Int, y) -> (x, y))(r[], 1)
+closure_result(r) = (Base.Experimental.@opaque Tuple{Any}->Int x -> x)(r[])
+closure_both(r) = (Base.Experimental.@opaque Tuple{Union{Int,Float64}}->Int x -> x)(r[])
+closure_unused(r) = ((Base.Experimental.@opaque Tuple{Union{Int,Float64}}->Int x -> x)(r[]); 1)
+closure_handled(r) = try; (Base.Experimental.@opaque Tuple{Any}->Int x -> x)(r[]); catch e; (e::TypeError).got; end
+for form in (:slots, :regions)
+    interp = inference_on(form; opt_params=Compiler.OptimizationParams(; unified=true))
+    for (f, result) in ((closure_arg, (2, 1)), (closure_result, 2), (closure_both, 2), (closure_unused, 1), (closure_handled, 2))
+        ir = only(Base.code_ircode(f, (Base.RefValue{Any},); interp))[1]
+        Compiler.verify_ir(ir)
+        @test !any(x -> Meta.isexpr(x, (:new_opaque_closure, :invoke)), ir.stmts.stmt)
+        @test call_optimized(ir, Ref{Any}(2)) === result
+        if f === closure_handled
+            @test call_optimized(ir, Ref{Any}(2.5)) === 2.5
+        else
+            @test_throws TypeError(:typeassert, "", Int, 2.5) call_optimized(ir, Ref{Any}(2.5))
+        end
+    end
+end
