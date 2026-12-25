@@ -501,10 +501,11 @@ function anchor(p::Plan, d::Int)
     isadded(p, d) || return d
     b = p.ir.body
     x = addedrow(p, d)
-    x.kind === K_PARAM && return terminator(b, Int(x.place))
-    x.kind === K_OUT && return owner(b, Int(x.place) - nregions(b))
+    isbinder(x.kind) && return joinanchor(p, Int(x.place))
     return Int(x.place)
 end
+"The same for a new column of join `j`."
+joinanchor(p::Plan, j::Int) = (b = p.ir.body; j > nregions(b) ? owner(b, j - nregions(b)) : terminator(b, j))
 @noinline function columnsallow(p::Plan, d::Int, i::Int)
     for c in p.ir.columns
         c.canreplace === nothing || c.canreplace(valuenow(p, c, d), valuenow(p, c, i))::Bool || return false
@@ -516,12 +517,13 @@ May the uses of row `d` name what is going to be made beside row `r`: a new colu
 row behind it?
 """
 @noinline function columnsallownew(p::Plan, d::Int, r::Int)
-    b = p.ir.body
-    k = kind(p, r)
-    # as `anchor` has it for the new one
-    i = isadded(p, r) || !isbinder(k) ? anchor(p, r) : k === K_OUT ? outowner(b, r) : terminator(b, regionof(b, r))
+    j, _ = isbinder(kind(p, r)) ? binderjoin(p, r) : (0, 0)
+    return columnsallow(p, anchor(p, d), isadded(p, d), j == 0 ? anchor(p, r) : joinanchor(p, j), true)
+end
+"May the uses of a row at `d` name one at `i`? Each is a row of the body, or a new one in its place if `isnew` or `isnew2`."
+@noinline function columnsallow(p::Plan, d::Int, isnew::Bool, i::Int, isnew2::Bool)
     for c in p.ir.columns
-        c.canreplace === nothing || c.canreplace(valuenow(p, c, d), valuenow(p, c, i, true))::Bool || return false
+        c.canreplace === nothing || c.canreplace(valuenow(p, c, d, isnew), valuenow(p, c, i, isnew2))::Bool || return false
     end
     return true
 end

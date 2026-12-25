@@ -1256,13 +1256,55 @@ example("a clock on a clock, and state that runs on it", HEADER * """
     call tick(:a, %y) [clock=on(%b, true, on(%c, true))]
     return %n
   }""", tuple => 0, getfield => 0, delay => 1, tick => 1; columns=CLOCK)
+const SIDE = [Column(:side, 0; canreplace = ==, derive=identity)]
 example("a column that forbids to replace", HEADER * """
     %p = call tuple(%n, %x) [side=1]
     %x = call mix(%n, %k) [side=1]
     %y = call getfield(%p, 2) [side=2]
     call tick(:a, %y) [side=2]
     return %n
-  }""", tick => 1; columns=[Column(:side, 0; canreplace = ==)])
+  }""", tick => 1, getfield => 1; columns=SIDE)
+# the same by a value in one arm, and by the place where the `out` would be
+for (name, read, value, n) in (("nothing", 1, 1, 0), ("a source", 1, 2, 1), ("the new `out`", 2, 1, 1))
+    example("a column forbids $name behind a join", HEADER * """
+        if %c [side=1] unordered {
+          %x = call mix(%n, %k) [side=$value]
+          %p = call tuple(%x, 1) [side=1]
+          exit (%p)
+        } else unordered {
+          exit ((7, 1))
+        }
+        out %o [side=1]
+        %y = call getfield(%o, 1) [side=$read]
+        call tick(:a, %y) [side=$read]
+        return %n
+      }""", tick => 1, getfield => n; columns=SIDE)
+end
+for side in (1, 2)
+    example("a column $(side == 1 ? "allows" : "forbids") to name the parts of what is kept", HEADER * """
+        %x = ext after(%m, %c) [side=$side]
+        %p = call tuple(%x, 1) [side=1]
+        foreigncall SAFEPOINT (%p)::Nothing [side=1]
+        return %n
+      }""", tuple => side - 1; columns=SIDE)
+    example("a column $(side == 1 ? "allows" : "forbids") to name the parts of an argument", HEADER * """
+        %x = call mix(%n, %k) [side=$side]
+        %p = call tuple(%x, 1) [side=1]
+        %y = call Core._apply_iterate(Base.iterate, mix, %p)::Int [side=1]
+        call tick(:a, %y) [side=1]
+        return %n
+      }""", tick => 1, tuple => side - 1; columns=SIDE)
+    example("a column $(side == 1 ? "allows" : "forbids") to name the fields of an object that is kept", HEADER * """
+        %a = call tick(:a, %n) [side=$side]
+        block [side=1] {
+          %o = new Plain(3, nothing) [side=1]
+          call setfield!(%o, :b, %a) [side=1]
+          foreigncall SAFEPOINT (%o)::Nothing [side=1]
+          exit
+        }
+        return %n
+      }""", tick => 1, :new => side - 1; columns=SIDE)
+end
 
 ##########################################
 # after the public documentation of Dyad #

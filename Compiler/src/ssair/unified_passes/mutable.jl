@@ -354,6 +354,27 @@ function keepcolumns!(v::FieldColumns, n::Int)
     return nothing
 end
 
+"""
+Do the extra columns of the package allow the new columns? Each may name what feeds it, as a read in its place might, and
+the reads may name them. `values`: which row gets which value.
+"""
+function columnsallowfields(v::FieldColumns, values::Vector{Pair{Int32,Operand}})
+    p = v.plan
+    # the place of `x`, and whether it is new there
+    place(x::Operand) = iscolumn(v, x) ? (UnifiedIR.joinanchor(p, Int(v.joins[rowof(x)-v.new])), true) :
+        (UnifiedIR.anchor(p, rowof(x)), isadded(p, rowof(x)))
+    for (i, x) in values
+        iscolumn(v, x) && kind(p, Int(i)) !== K_FOREIGNCALL || continue
+        UnifiedIR.columnsallow(p, Int(i), false, place(x)...) || return false
+    end
+    for c in 1:length(v.joins), q in v.start[c]:v.start[c+1]-1
+        x = v.feeds[q]
+        isrow(x) || continue
+        UnifiedIR.columnsallow(p, UnifiedIR.joinanchor(p, Int(v.joins[c])), true, place(x)...) || return false
+    end
+    return true
+end
+
 "Make the columns, with the type of what feeds them."
 function makecolumns!(v::FieldColumns, 𝕃::AbstractLattice)
     p = v.plan
@@ -456,10 +477,14 @@ function replacefields!(p::Plan, state::PassState, v::FieldColumns, o::MutableOb
         ok || return nothing
         keepcolumns!(v, nkeep) # The tests need no value.
     end
+    isempty(p.ir.columns) || columnsallowfields(v, values) || return nothing
     # Nothing can fail from here on, unless an extra column forbids it.
     makecolumns!(v, state.lattice)
     for (i, x) in values
-        kind(p, Int(i)) === K_FOREIGNCALL && continue
+        if kind(p, Int(i)) === K_FOREIGNCALL
+            complete &= isempty(p.ir.columns) || !isrow(x) || UnifiedIR.columnsallow(p, o.row, rowof(x))
+            continue
+        end
         complete &= replacevalue!(p, Int(i), x)
     end
     for i in defined

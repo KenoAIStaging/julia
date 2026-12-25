@@ -424,9 +424,9 @@ function askall!(s::FieldScan, w::JoinWalk, q::Question, @nospecialize(T), reade
                     v = answer(s, q, y, x)
                     v === NOVALUE && return noanswer!(w, q, T, n)
                     v === UNDEF && (s.undef = holes = true)
-                    if isrow(y) && isrow(v) && !isempty(p.ir.columns)
-                        UnifiedIR.columnsallow(p, rowof(y), rowof(v)) || return noanswer!(w, q, T, n)
-                    end
+                end
+                if isrow(y) && isrow(v) && !isempty(p.ir.columns) # what named `y` will name `v`
+                    UnifiedIR.columnsallow(p, rowof(y), rowof(v)) || return noanswer!(w, q, T, n)
                 end
             end
             push!(w.given, v)
@@ -459,7 +459,12 @@ function askall!(s::FieldScan, w::JoinWalk, q::Question, @nospecialize(T), reade
     end
     # An `ifelse` may stand where one side is not what the reader wants, and no operand of a call may be undefined.
     holes && choices && return NOVALUE
-    isempty(p.ir.columns) || UnifiedIR.columnsallownew(p, reader, w.joins[1]) || return NOVALUE
+    if !isempty(p.ir.columns)
+        # What is new at a join takes the place of that join where another one names it, and the first that of the reader.
+        for n in 1:length(w.joins)
+            UnifiedIR.columnsallownew(p, n == 1 ? reader : w.joins[n], w.joins[n]) || return NOVALUE
+        end
+    end
     makejoins!(s, w, q, T, R, holes)
     return w.values[1]
 end
@@ -521,7 +526,8 @@ function agreed!(s::FieldScan, w::JoinWalk, @nospecialize(R))
             only === NOVALUE && break
         end
         last = first - 1
-        if only !== NOVALUE && isvisible(p, only, joinrow(p, d)) && ⊑(s.lattice, argextype(only, p), R)
+        if only !== NOVALUE && isvisible(p, only, joinrow(p, d)) && ⊑(s.lattice, argextype(only, p), R) &&
+           (isempty(p.ir.columns) || !isrow(only) || UnifiedIR.columnsallow(p, d, rowof(only)))
             w.values[n] = only
         end
     end
@@ -793,7 +799,7 @@ function tuplestosvecs!(s::FieldScan, d::Int)
         (isa(T, DataType) && T.name === Tuple.name) || continue
         xs = Operand[literalval!(p, Core.svec)]
         c = definition(p, x)
-        if c != 0 && calls(p, c, tuple)
+        if c != 0 && calls(p, c, tuple) && columnsallowparts(p, c)
             for i in 2:noperands(p, c)
                 push!(xs, operand(p, c, i))
             end
@@ -850,10 +856,20 @@ function preserves!(s::FieldScan, d::Int)
     replacerow!(p, d, K_FOREIGNCALL, xs, aux(p, d))
     return nothing
 end
+"May who names row `c` name instead what `c` is made of? That is for the extra columns to say."
+function columnsallowparts(p::Plan, c::Int)
+    isempty(p.ir.columns) && return true
+    for i in 2:noperands(p, c)
+        x = operand(p, c, i)
+        isrow(x) && !UnifiedIR.columnsallow(p, c, rowof(x)) && return false
+    end
+    return true
+end
 iskept(p::Plan, x::Operand) = !isbitstype(widenconst(argextype(x, p))) || !mayfold(p, x)
 # Does row `c` make an object of its operands from the second on, that does not change?
 function iswrapper(s::FieldScan, c::Int)
     p = s.p
+    columnsallowparts(p, c) || return false
     calls(p, c, tuple) && return true
     kind(p, c) === K_NEW || return false
     s.unordered && !has_flag(rowflag(p, c), IR_FLAG_NOTHROW) && return false
