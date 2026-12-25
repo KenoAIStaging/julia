@@ -2207,6 +2207,8 @@ static void jl_write_values(jl_serializer_state *s) JL_CANSAFEPOINT JL_GC_DISABL
                 jl_atomic_store_relaxed(&newci->flags, jl_atomic_load_relaxed(&newci->flags) & (JL_CI_FLAGS_NATIVE_CACHE_VALID | JL_CI_FLAGS_UNIQUE_BACKEDGES));
                 jl_atomic_store_relaxed(&newci->specptr.fptr, NULL);
                 ci_fptrs_t fptrs = ci_native_code(ci);
+                if (fptrs.specptr.kind == FUNCTION_BUILTIN) // jl_update_all_fptrs only sets this for native code
+                    jl_atomic_fetch_or_relaxed(&newci->flags, JL_CI_FLAGS_INVOKE_MATCHES_SPECPTR);
                 write_ci_fptr(s, reloc_offset, offsetof(jl_code_instance_t, invoke), FPTR_INVOKE, fptrs.invoke);
                 write_ci_fptr(s, reloc_offset, offsetof(jl_code_instance_t, specptr.fptr), 0, fptrs.specptr);
             }

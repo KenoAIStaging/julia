@@ -3250,6 +3250,12 @@ g24460() = invoke(f24460, T24460, 1, 2)
     @test invoke(isdefined, Tuple{Any, Symbol}, (a = 1,), :a) == true
     @test invoke(isdefined, Tuple{Any, Symbol}, (a = 1,), :b) == false
     @test invoke(invoke, Tuple{Any, Type, Vararg}, sin, Tuple{Real}, 0) == 0.0
+    # compiled code that calls the method of the builtin
+    invoke_typeof(x) = invoke(typeof, Tuple{Any}, x)
+    @test invoke_typeof(1) === Int
+    invoke_isa(x, T) = invoke(isa, Tuple{Any, Any}, x, T)
+    @test invoke_isa(1, Int) === true
+    @test_throws TypeError invoke_isa(1, 1)
 end
 
 # issue #30679
