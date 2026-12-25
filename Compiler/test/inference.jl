@@ -7890,6 +7890,69 @@ end == Val{1}
 f52168(x, t::Type) = x::NTuple{2, Base.inferencebarrier(t)::Type}
 @test f52168((1, 2.), Any) === (1, 2.)
 
+# A field or element of type `Tuple{T,T}` does not tell that `T` is concrete
+struct DiagonalField{T}
+    x
+    y::Tuple{T,T}
+    z
+    DiagonalField{T}(x, y) where T = new{T}(x, y)
+end
+mutable struct MutableDiagonalField{T}
+    const x
+    y::Tuple{T,T}
+    MutableDiagonalField{T}(x) where T = new{T}(x)
+    MutableDiagonalField{T}(x, y) where T = new{T}(x, y)
+end
+struct DiagonalFieldBound{T,S<:Tuple{T,T}}; y::Vector{S}; end
+is_diagonal(::Tuple{T,T}) where T = true
+is_diagonal(::Tuple) = false
+@eval new_diagonal_field(T, x, y) = $(Expr(:new, :(DiagonalField{T}), :x, :y))
+@eval new_undef_diagonal_field(T, x) = $(Expr(:new, :(MutableDiagonalField{T}), :x))
+let AnyTuple = Tuple{Any,Any}, OC = Core.OpaqueClosure{Tuple{},Tuple{T,T}} where T
+    # fields
+    @test Base.infer_return_type(x -> x.y, (DiagonalField,)) === AnyTuple
+    @test Base.infer_return_type(x -> x.y, (DiagonalField{<:Real},)) === Tuple{Real,Real}
+    @test AnyTuple <: Base.infer_return_type(getfield, (Pair{Tuple{T,T},Int} where T, Int))
+    @test Vector{Tuple{Int,Float64}} <: Base.infer_return_type(x -> x.y, (DiagonalFieldBound,))
+    @test Base.infer_return_type(first, (Tuple{Tuple{T,T},Vector{T}} where T,)) === AnyTuple
+    @test Base.infer_return_type(x -> x.a, (@NamedTuple{a::Tuple{T,T}} where T,)) === AnyTuple
+    @test Compiler.getfield_tfunc(Compiler.fallback_lattice, Pair{Tuple{Vararg{Tuple{T}}},Int} where T<:Union{},
+        Const(1)) <: Tuple # a variable bounded by `Union{}`
+    @test Tuple{Int,Int,Tuple{Int,Float64}} <: Compiler.getfield_tfunc(Compiler.fallback_lattice,
+        Pair{Tuple{T,T,Tuple{A,B}},A} where {T,B,A<:B}, Const(1)) # a variable bounded by another one
+    @test Tuple{Int,Int,Int,Float64} <: Compiler.getfield_tfunc(Compiler.fallback_lattice,
+        Pair{Tuple{Union{T,Vector{S}},T,S,S},S} where {T,S}, Const(1)) # `S` is diagonal once `T` is `Any`
+    # elements of a `Memory`
+    @test Base.infer_return_type(x -> x[1], (Memory{Union{Nothing,Tuple{T,T}}} where T,)) === Union{Nothing,AnyTuple}
+    @test Base.infer_return_type(x -> x[1], (Vector{NTuple{N,T}} where {N,T},)) == Tuple
+    # fields of a `PartialStruct`
+    @test Base.infer_return_type((T, x, y) -> new_diagonal_field(T, x, y).y, (Type, Any, Any)) === AnyTuple
+    @test Base.infer_return_type((T, x, y) -> new_diagonal_field(T, x, y).y, (Type, Any, Tuple{Int,Float64})) ===
+        Tuple{Int,Float64}
+    @test Base.infer_return_type((Type, Bool)) do T, c
+        x = c ? new_diagonal_field(T, 1, (1, 2.0)) : new_diagonal_field(T, 1, (2.0, 1))
+        return x.y
+    end === AnyTuple
+    @test Base.infer_return_type((T, x) -> new_undef_diagonal_field(T, x).y, (Type, Int)) === AnyTuple
+    @test Base.infer_return_type(x -> isdefined(x, :z) ? x.y : (1, 2), (DiagonalField,)) === AnyTuple
+    @test Base.infer_return_type(x -> x.x isa Int ? x.y : (1, 2), (DiagonalField,)) === AnyTuple
+    # splatting
+    @test Base.infer_return_type(x -> tuple(x...)[1], (Tuple{Tuple{T,T},Vector{T}} where T,)) === AnyTuple
+    @test AnyTuple <: Base.infer_return_type(x -> tuple(x...)[1],
+        (Union{Tuple{Tuple{T,T},Int},Tuple{Vector{T},Int}} where T,))
+    # opaque closures
+    @test Base.infer_return_type(f -> f(), (OC,)) === AnyTuple
+    @test Type{AnyTuple} <: Base.infer_return_type(f -> Compiler.return_type(f, Tuple{}), (OC,))
+    @test Base.infer_return_type(f -> Compiler.return_type(f, Tuple{Int,Float64}),
+        (Core.OpaqueClosure{Tuple{T,T},Bool} where T,)) !== Core.TypeofBottom
+end
+let v = Any[DiagonalField{Any}(1, (1, 2.0)), MutableDiagonalField{Any}(1, (1, 1))]
+    f(v) = (y = (v[1]::DiagonalField).y; (y isa Tuple{Int,Float64}, is_diagonal(y)))
+    @test f(v) === (true, false)
+    g(v) = (x = v[2]::MutableDiagonalField; setfield!(x, :y, (1, 2.0)); x.y)
+    @test g(v) === (1, 2.0) # was compiled as unreachable
+end
+
 # Issue #27031
 let x = 1, _Any = Any
     @noinline bar27031(tt::Tuple{T,T}, ::Type{Val{T}}) where {T} = notsame27031(tt)

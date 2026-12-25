@@ -114,6 +114,37 @@ function valid_typeof_tparam(@nospecialize(t))
     return false
 end
 
+# Wrap `t`, the type of a field or element of objects of type `u`, in the type variables of `u`,
+# so that all values that it can have are instances of the result.
+#
+# For `t = Tuple{T,T}`, `rewrap_unionall` does not do that. The `T` of the object can be any type,
+# so the field of an `S{Any}` can be `(1, 2.0)`, but `T` is diagonal in `Tuple{T,T} where T`, and so
+# has to be concrete. This function replaces such variables by their upper bounds.
+function rewrap_fieldtype(@nospecialize(t), @nospecialize(u))
+    isa(u, UnionAll) || return t
+    t = rewrap_fieldtype(t, u.body)
+    var = u.var
+    # A variable bounded by `Union{}` can't be anything else, and is not valid as an element.
+    if !isa(t, TypeVar) && has_typevar(t, var) && var.ub !== Union{}
+        # Use the bound instead of a new variable for each element of a tuple. The results are
+        # equal, but one with many variables, as for an `NTuple{16,T}`, takes a long time to intersect.
+        t′ = widen_diagonal(t, UnionAll(var, Tuple{var}), #=widen2ub=#true)
+        if t′ !== t
+            # This can make another variable diagonal: with `T` replaced by `Any`,
+            # `Tuple{Union{T,Vector{S}},T,S,S}` is `Tuple{Any,Any,S,S}`.
+            t = rewrap_fieldtype(unwrap_unionall(t′), t′)
+        end
+    end
+    return UnionAll(var, t)
+end
+
+# `fieldtype(t, i)`, but widened such that all values of the field are instances of the result even
+# if `t` is a `UnionAll` (see `rewrap_fieldtype`)
+function widened_fieldtype(@nospecialize(t), i::Int)
+    isa(t, UnionAll) || return fieldtype(t, i)
+    return rewrap_fieldtype(fieldtype(unwrap_unionall(t), i), t)
+end
+
 # test if non-Type, non-TypeVar `x` can be used to parameterize a type
 valid_tparam(@nospecialize(x)) = valid_typeof_tparam(typeof(x))
 

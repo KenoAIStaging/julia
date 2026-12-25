@@ -9281,6 +9281,11 @@ let widen_diagonal(x::UnionAll) = Base.rewrap_unionall(Base.widen_diagonal(Base.
     @test Union{Tuple{T}, Tuple{T,Int}} where {T} === widen_diagonal(Union{Tuple{T}, Tuple{T,Int}} where {T})
     @test Tuple === widen_diagonal(Union{Tuple{Vararg{S}}, Tuple{Vararg{T}}} where {S, T})
     @test Tuple{Vararg{Val{<:Set}}} == widen_diagonal(Tuple{Vararg{T}} where T<:Val{<:Set})
+    @test Tuple === widen_diagonal(Tuple{Vararg{Union{Vector{S},T} where S}} where T)
+    # with the upper bounds instead of new variables
+    widen2ub(x::UnionAll) = Base.rewrap_unionall(Base.widen_diagonal(Base.unwrap_unionall(x), x, true), x)
+    @test Tuple{Int,Real,Real} === widen2ub(Tuple{Int,T,T} where T<:Real)
+    @test Tuple{T,T,Vector{T}} where {T} === widen2ub(Tuple{T,T,Vector{T}} where T)
 end
 
 # Test try/catch/else ordering

@@ -7088,6 +7088,10 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
                 type = jl_type_unionall((jl_tvar_t*)newvar, newbody);
             }
         }
+        else {
+            // the var no longer occurs once the body is widened (e.g. `Vector{S}` absorbed by `Any`)
+            type = newbody;
+        }
         JL_GC_POP();
     }
     else if (jl_is_uniontype(type)) {
@@ -7156,17 +7160,17 @@ static jl_value_t *insert_nondiagonal(jl_value_t *type, jl_varbinding_t *troot, 
     return type;
 }
 
-static jl_value_t *_widen_diagonal(jl_value_t *t, jl_varbinding_t *troot) JL_CANSAFEPOINT {
+static jl_value_t *_widen_diagonal(jl_value_t *t, jl_varbinding_t *troot, int widen2ub) JL_CANSAFEPOINT {
     check_diagonal(t, troot, PARAM_NONE);
     int any_concrete = 0;
     for (jl_varbinding_t *v = troot; v != NULL; v = v->prev)
         any_concrete |= cov_count(v) > 1 && v->occurs_inv == 0;
     if (!any_concrete)
         return t; // no diagonal
-    return insert_nondiagonal(t, troot, 0);
+    return insert_nondiagonal(t, troot, widen2ub);
 }
 
-static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding_t *troot) JL_CANSAFEPOINT
+static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding_t *troot, int widen2ub) JL_CANSAFEPOINT
 {
     jl_varbinding_t vb;
     memset(&vb, 0, sizeof(vb));
@@ -7176,9 +7180,9 @@ static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding
     jl_value_t *nt = NULL;
     JL_GC_PUSH2(&vb.innervars, &nt);
     if (jl_is_unionall(u->body))
-        nt = widen_diagonal(t, (jl_unionall_t *)u->body, &vb);
+        nt = widen_diagonal(t, (jl_unionall_t *)u->body, &vb, widen2ub);
     else
-        nt = _widen_diagonal(t, &vb);
+        nt = _widen_diagonal(t, &vb, widen2ub);
     if (vb.innervars != NULL) {
         for (size_t i = 0; i < jl_array_nrows(vb.innervars); i++) {
             jl_tvar_t *var = (jl_tvar_t*)jl_array_ptr_ref(vb.innervars, i);
@@ -7189,9 +7193,11 @@ static jl_value_t *widen_diagonal(jl_value_t *t, jl_unionall_t *u, jl_varbinding
     return nt;
 }
 
-JL_DLLEXPORT jl_value_t *jl_widen_diagonal(jl_value_t *t, jl_unionall_t *ua) JL_CANSAFEPOINT
+// Widen `t` such that the variables of `ua` are not diagonal in it. If `widen2ub`, replace the
+// diagonal ones by their upper bounds, else each of their occurrences by a new variable.
+JL_DLLEXPORT jl_value_t *jl_widen_diagonal(jl_value_t *t, jl_unionall_t *ua, int widen2ub) JL_CANSAFEPOINT
 {
-    return widen_diagonal(t, ua, NULL);
+    return widen_diagonal(t, ua, NULL, widen2ub);
 }
 
 // specificity comparison

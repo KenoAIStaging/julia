@@ -611,8 +611,9 @@ function rename_unionall(@nospecialize(u))
 end
 
 # remove concrete constraint on diagonal TypeVar if it comes from troot
-function widen_diagonal(@nospecialize(t), troot::UnionAll)
-    return ccall(:jl_widen_diagonal, Any, (Any, Any), t, troot)
+# (with a new TypeVar for each of its occurrences, or with its upper bound if `widen2ub`)
+function widen_diagonal(@nospecialize(t), troot::UnionAll, widen2ub::Bool=false)
+    return ccall(:jl_widen_diagonal, Any, (Any, Any, Int32), t, troot, widen2ub)
 end
 
 function isvarargtype(@nospecialize(t))
