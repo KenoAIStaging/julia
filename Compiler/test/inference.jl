@@ -7881,6 +7881,19 @@ end
         Core.Intrinsics.atomic_pointermodify, Any[Ptr{Int}, typeof(+), Int, Symbol], Pair{Int,Int}) === Any
 end
 
+# `Core._svec_ref` throws a `BoundsError` only if the arguments have the right types
+svec_ref(v, i) = Core._svec_ref(v, i)
+@test Base.infer_exception_type(svec_ref, (Core.SimpleVector, Int)) === BoundsError
+@test TypeError <: Base.infer_exception_type(svec_ref, (Any, Int))
+@test TypeError <: Base.infer_exception_type(svec_ref, (Core.SimpleVector, Any))
+@test ArgumentError <: Base.infer_exception_type((Core.SimpleVector, Vector{Int})) do v, is
+    Core._svec_ref(v, is...)
+end
+svec_ref_error(v, i) = try; svec_ref(v, i); catch err; err isa BoundsError; end
+@test svec_ref_error(Core.svec(1), 2) === true
+@test svec_ref_error(1, 1) === false
+@test svec_ref_error(Core.svec(1), 0x01) === false
+
 # semi-concrete interpretation accuracy
 # https://github.com/JuliaLang/julia/issues/50037
 @inline countvars50037(bitflags::Int, var::Int) = bitflags >> 0
