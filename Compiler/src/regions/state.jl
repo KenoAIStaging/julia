@@ -134,13 +134,13 @@ struct Readers
 end
 Readers(n::Int) = Readers(zeros(Int32, n), Int32[], Int32[])
 
-"Visit segment `segment` again when row `row` changes."
+"""
+Visit segment `segment` again when row `row` changes. A segment that comes back to a row after others have read it stands in the list
+twice, which does no harm. To look for it there would make the time quadratic for a row that many segments read.
+"""
 function addreader!(x::Readers, row::Int, segment::Int)
     k = Int(x.first[row])
-    while k != 0
-        Int(x.segment[k]) == segment && return nothing
-        k = Int(x.next[k])
-    end
+    k != 0 && Int(x.segment[k]) == segment && return nothing
     push!(x.next, x.first[row])
     push!(x.segment, segment % Int32)
     x.first[row] = length(x.segment) % Int32
