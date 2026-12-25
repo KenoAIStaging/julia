@@ -89,8 +89,9 @@ typedef struct jl_varbinding_t {
     int8_t pinned;      // an invariant occurrence matched a term free of existential vars
     int8_t occurs_cov;  // # of occurrences in covariant position within the
                         // current consistency-check scope (reset on entry to
-                        // `subtype_ccheck` / `intersect_aside`, restored on
-                        // exit). Saturates at 2. Covariant occurrences inside
+                        // `subtype_ccheck` / `subtype_in_env` /
+                        // `intersect_aside`, restored on exit).
+                        // Saturates at 2. Covariant occurrences inside
                         // nested Tuple{} accumulate into this counter as long
                         // as no consistency check is entered.
     int8_t cov_diag;    // max value `occurs_cov` reached in any (already-closed)
@@ -1205,7 +1206,7 @@ static void record_var_occurrence(jl_varbinding_t *vb, jl_stenv_t *e, jl_param_p
 
 // Scope the diagonal-rule's covariance counter to the surrounding
 // covariant-position context, so that occurrences inside a consistency check
-// (`subtype_ccheck` / `intersect_aside`) of a typevar's bound do not
+// (`subtype_ccheck` / `subtype_in_env` / `intersect_aside`) of a typevar's bound do not
 // contaminate the outer covariance count. Covariant positions in covariant
 // position tuples within the same scope still accumulate as before.
 //
@@ -4184,7 +4185,12 @@ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e2.inputs[0] = e->inputs[0];
     e2.inputs[1] = e->inputs[1];
     e2.Loffset = e->Loffset;
-    return forall_exists_subtype(x, y, &e2, PARAM_NONE);
+    // As in `subtype_ccheck`, covariant occurrences in here don't count for the surrounding scope
+    int8_t *saved_cov = (int8_t*)alloca(current_env_length(e));
+    int nsaved_cov = push_consistency_scope(e, saved_cov);
+    int sub = forall_exists_subtype(x, y, &e2, PARAM_NONE);
+    pop_consistency_scope(e, saved_cov, nsaved_cov);
+    return sub;
 }
 
 JL_DLLEXPORT int jl_subtype(jl_value_t *x, jl_value_t *y)
