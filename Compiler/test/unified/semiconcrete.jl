@@ -233,6 +233,17 @@ Base.@assume_effects :foldable @inline function deeper(c::Bool, y::Int)
     return x
 end
 deeper1(y::Int) = deeper(true, y)
+# What comes back to the start of a loop, and is returned there, is known only after the first walk.
+Base.@assume_effects :foldable @inline function comesback(c::Bool, n::Int)
+    v = nothing
+    while n > 0
+        n % 7 == 3 && return v
+        v = c ? 1.5 : "a"
+        n -= 1
+    end
+    return v
+end
+comesback1(y::Int) = comesback(true, y)
 # an evaluation in an evaluation
 Base.@assume_effects :foldable inner(c::Bool, x::Int) = c ? x + 1 : "s"
 Base.@assume_effects :foldable @inline outer(c::Bool, x::Int) = ((@noinline inner(c, x)), x)
@@ -271,7 +282,7 @@ sparams(y::Int) = sparam(Float64, y, 1, y)
 Base.@assume_effects :foldable Base.@propagate_inbounds bounds(c::Bool, t::NTuple{3,Int}, i::Int) = c ? t[i] : 0
 bounds1(y::Int) = bounds(true, (1, 2, y), y)
 end
-const CALLS = (:returns1, :returns2, :returns3, :returns4, :stops1, :headers1, :headers2, :handler1, :handler2, :deeper1, :outer1, :undefined1, :excluded1, :sparams, :bounds1)
+const CALLS = (:returns1, :returns2, :returns3, :returns4, :stops1, :headers1, :headers2, :handler1, :handler2, :deeper1, :comesback1, :outer1, :undefined1, :excluded1, :sparams, :bounds1)
 
 """
 What `f(y)` does, from its lowered code: only what it calls is optimized. In a build without the passes on `UnifiedIR`, the
@@ -321,6 +332,7 @@ end
     @test x.effects.nothrow && x.effects.noub === Compiler.ALWAYS_TRUE && !isempty(x.ir.skip)
     @test rettype(only1(Evaluated.headers1)) === Int
     @test rettype(only1(Evaluated.handler1)) == Union{Nothing,Int,Float64}
+    @test rettype(only1(Evaluated.comesback1)) == Union{Nothing,Float64}
     @test rettype(only1(Evaluated.outer1)) === Tuple{Int,Int}
     # nothing is left of the call but its value
     ir = Compiler.typeinf_ircode(nativeinterpreter(true), calledinstance(Evaluated.returns1, (Int,)), nothing)[1]
