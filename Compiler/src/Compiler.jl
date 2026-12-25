@@ -174,7 +174,9 @@ include("validation.jl")
 
 include("ssair/basicblock.jl")
 include("ssair/domtree.jl")
+include("ssair/domtree_updates.jl")
 include("ssair/ir.jl")
+include("ssair/compact.jl")
 include("ssair/tarjan.jl")
 
 include("abstractlattice.jl")
