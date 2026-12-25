@@ -424,7 +424,7 @@ function map_cl_convert(ctx::ClosureConversionCtx, ex)
         if isempty(toplevel_stmts)
             res
         else
-            @ast ctx ex [:block toplevel_stmts... res]
+            @ast ctx ex [:block [:lifted toplevel_stmts...] res]
         end
     end
 end
