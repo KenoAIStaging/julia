@@ -1548,12 +1548,17 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
         maybe_strmac_1 = false
         t = peek_token(ps)
         k = kind(t)
+        # Check if this is a dotted operator like .=, .+, .. or ..., not field
+        # access. If so, let the appropriate parser handle it.
+        is_dotop = k == K"." && let k2 = peek(ps, 2)
+            is_operator(k2) && !is_word_operator(k2) && !(k2 in KSet": := $ ' ?")
+        end
         if !is_macrocall && ps.space_sensitive && preceding_whitespace(t) &&
                 k in KSet"( [ { \" \"\"\" ` ```"
             # [f (x)]  ==>  (hcat f (parens x))
             # [f x]    ==>  (hcat f x)
             break
-        elseif is_macrocall && (preceding_whitespace(t) || !(k in KSet"( [ { ' ."))
+        elseif is_macrocall && (preceding_whitespace(t) || is_dotop || !(k in KSet"( [ { ' ."))
             # Macro calls with space-separated arguments
             # @foo a b    ==> (macrocall (macro_name foo) a b)
             # @foo (x)    ==> (macrocall (macro_name foo) (parens x))
@@ -1564,6 +1569,8 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
             # A.@x y      ==> (macrocall (. A (macro_name x)) y)
             # A.@var"#" a ==> (macrocall (. A (macro_name (var #))) a)
             # @+x y       ==> (macrocall (macro_name +) x y)
+            # @foo.+x y   ==> (macrocall (macro_name foo) (dotcall-pre + x) y)
+            # @foo...     ==> (macrocall (macro_name foo) (error (DotsIdentifier-3)))
             # A.@.x       ==> (macrocall (. A (macro_name .)) x)
             maybe_parsed_macro_name(ps, processing_macro_name, mark)
             let ps = with_space_sensitive(ps)
@@ -1666,14 +1673,7 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
                 emit(ps, mark, outk, cflags | set_numeric_flags(dim))
                 check_ncat_compat(ps, mark, ckind)
             end
-        elseif k == K"."
-            # Check if this is a dotted operator, not field access
-            k2 = peek(ps, 2)
-            if is_operator(k2) && !is_word_operator(k2) && k2 != K":" && k2 != K"$" && k2 != K"'" && k2 != K"?"
-                # This is a dotted operator like .=, .+, etc., not field access
-                # Let the appropriate parser handle it
-                break
-            end
+        elseif k == K"." && !is_dotop
             # x .y  ==>  (. x (error-t) y)
             bump_disallowed_space(ps)
             emark = position(ps)
@@ -1780,6 +1780,7 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
                 end
                 # Field/property syntax
                 # f.x.y ==> (. (. f x) y)
+                # A.:=  ==> (. A :=)
                 parse_atom(ps, false)
                 if saw_misplaced_atsym
                     emit(ps, macro_name_mark, K"macro_name")
