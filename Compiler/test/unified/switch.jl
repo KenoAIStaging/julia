@@ -266,6 +266,15 @@ end
     @test only(code_typed(x -> x, (Int,); interp))[1].code == Any[ReturnNode(42)]
 end
 
+# A method with the signature that packages know, where `vtypes` has no type
+@newinterp OwnFinalizer
+Compiler.abstract_finalizer(::OwnFinalizer, ::Vector{Any}, vtypes, ::Compiler.AbsIntState) =
+    Compiler.Future(Compiler.CallMeta(Nothing, DomainError, Compiler.EFFECTS_THROWS, Compiler.NoCallInfo()))
+@testset "a method of `abstract_finalizer`, unified=$on" for on in (false, true)
+    interp = OwnFinalizer(; inf_params=Compiler.InferenceParams(; unified=on))
+    @test Base.infer_exception_type(r -> Core.finalizer(note, r), (Counter,); interp) === DomainError
+end
+
 "The optimizer's input for the only method of `f`, with the statements `code` in place of its own."
 function inferred_code(on::Bool, @nospecialize(f), types, code::Vector{Any})
     interp = unified(on)

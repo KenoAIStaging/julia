@@ -584,9 +584,10 @@ end
     table = Pair{Any,Vector{Any}}[Union{Compiler.VarTable,Nothing} => Any[Vector{Compiler.VarState}, Compiler.Environment, Nothing]]
     for name in (:abstract_call, :abstract_call_known, :abstract_call_unknown, :abstract_call_gf_by_type, :abstract_call_builtin,
                  :abstract_apply, :abstract_invoke, :abstract_iteration, :abstract_modifyop!, :precise_container_type,
-                 :abstract_call_opaque_closure, :abstract_eval_task_builtin, :abstract_finalizer, :from_interprocedural!, :from_interconditional)
+                 :abstract_call_opaque_closure, :abstract_eval_task_builtin, :from_interprocedural!, :from_interconditional)
         @test onebody(name, table)
     end
+    @test onebody(:abstract_finalizer, Pair{Any,Vector{Any}}[Any => last(only(table))])
     @test onebody(:_concrete_eval_call, Pair{Any,Vector{Any}}[
         Union{Nothing,Core.CodeInstance} => Any[Nothing, Core.CodeInstance],
         Compiler.AbsIntState => Any[Compiler.InferenceState{Compiler.NativeInterpreter}, Compiler.IRInterpretationState{Compiler.NativeInterpreter}],

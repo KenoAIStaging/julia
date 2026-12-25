@@ -2677,10 +2677,11 @@ function invoke_rewrite(xs::Vector{Any})
     return newxs
 end
 
-@nospecializeinfer function abstract_finalizer(interp::AbstractInterpreter, argtypes::Vector{Any}, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
+# If `vtypes` had a type here, the method of a package that gives it none would be ambiguous.
+@nospecializeinfer function abstract_finalizer(interp::AbstractInterpreter, argtypes::Vector{Any}, @nospecialize(vtypes), sv::AbsIntState)
     if length(argtypes) == 3
         finalizer_argvec = Any[argtypes[2], argtypes[3]]
-        call = abstract_call(interp, ArgInfo(nothing, finalizer_argvec), StmtInfo(false, false), vtypes, sv, #=max_methods=#1)::Future
+        call = abstract_call(interp, ArgInfo(nothing, finalizer_argvec), StmtInfo(false, false), vtypes::Union{VarTable,Nothing}, sv, #=max_methods=#1)::Future
         return Future{CallMeta}(call, interp, sv) do call, _, _
             return CallMeta(Nothing, Any, Effects(), FinalizerInfo(call.info, call.effects))
         end
