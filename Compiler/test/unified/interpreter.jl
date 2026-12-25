@@ -45,7 +45,7 @@ struct Options
     ext::Any
     foreign::Any
     boundscheck::Bool   # what an inherited `boundscheck` is
-    trace::Union{Nothing,IO}
+    trace::Any
 end
 mutable struct Machine
     const ir::IR
@@ -76,7 +76,8 @@ Run a body. `args` are the values of all parameters of region 1, the function fi
 - `foreign(kind, descriptor, args)` is called for a `foreigncall`, `cfunction`, `foreignglobal`, `expr`
   and `new_opaque_closure`; `compiled` makes such a function.
 - `seed` decides the order in unordered regions. `sparams` are the static parameters, a `TypeVar`
-  for one that is undefined. `trace`: an `IO` for each row that runs, with its value.
+  for one that is undefined. `trace`: an `IO` for each row that runs, with its value, or a function
+  that is called with the `Machine` and the row before the row runs.
 """
 function interpret(ir::IR, args::Vector{Any}; check::Bool=true, seed::Int=1, ext=nothing, foreign=nothing,
                    sparams::Vector{Any}=Any[], limit::Int=100_000, boundscheck::Bool=true, trace=nothing)
@@ -160,7 +161,7 @@ function setvalue!(m::Machine, i::Int, @nospecialize(v))
     if m.options.check && !(v isa Undefined) && !hastype(v, rowtype(m.ir, i))
         throw(Stop(:invalid, i, "the value $(repr(v)) is not of the type $(rowtype(m.ir, i))"))
     end
-    m.options.trace === nothing || println(m.options.trace, "%", i, " = ", repr(v))
+    m.options.trace isa Base.IO && println(m.options.trace, "%", i, " = ", repr(v))
     return nothing
 end
 function setvalues!(m::Machine, i::Int, rows, values)
@@ -174,6 +175,7 @@ end
 
 function step!(m::Machine, i::Int)
     (m.steps[] += 1) > m.options.limit && throw(Stop(:limit, i, "too many rows"))
+    m.options.trace isa Function && m.options.trace(m, i)
     return nothing
 end
 

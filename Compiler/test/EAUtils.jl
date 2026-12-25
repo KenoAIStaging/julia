@@ -21,6 +21,17 @@ using .EA: analyze_escapes, ArgEscapeCache, ArgEscapeInfo, EscapeInfo, EscapeSta
 mutable struct EscapeAnalyzerCacheToken end
 global GLOBAL_EA_CACHE_TOKEN::EscapeAnalyzerCacheToken = EscapeAnalyzerCacheToken()
 
+# With `JULIA_TEST_UNIFIED_ESCAPE=1` the analysis works on `UnifiedIR`, and its result is put in terms of the exported code,
+# so that `EscapeAnalysis.jl` can ask the same questions.
+const UNIFIED = get(ENV, "JULIA_TEST_UNIFIED_ESCAPE", "0") == "1"
+include("unified/escapelib.jl")
+function analyze(ir::IRCode, nargs::Int, 𝕃ₒ, cache)
+    UNIFIED || return ir, analyze_escapes(ir, nargs, 𝕃ₒ, cache)
+    body = Compiler.import_ircode(ir)
+    layout = Compiler.UnifiedIR.layout(body, true)
+    return Compiler.export_ircode(body, layout), onstatements(analyze_escapes(body, 𝕃ₒ, cache).state, layout.row)
+end
+
 struct EscapeResultForEntry
     ir::IRCode
     estate::EscapeState
@@ -56,8 +67,8 @@ function Compiler.ipo_dataflow_analysis!(interp::EscapeAnalyzer, opt::Optimizati
     # run EA on all frames that have been optimized
     nargs = Int(opt.src.nargs)
     𝕃ₒ = Compiler.optimizer_lattice(interp)
-    estate = try
-        analyze_escapes(ir, nargs, 𝕃ₒ, GetEscapeCache())
+    code, estate = try
+        analyze(ir, nargs, 𝕃ₒ, GetEscapeCache())
     catch err
         @error "error happened within EA, inspect `Main.failedanalysis`"
         failedanalysis = FailedAnalysis(caller, ir, nargs)
@@ -66,9 +77,9 @@ function Compiler.ipo_dataflow_analysis!(interp::EscapeAnalyzer, opt::Optimizati
     end
     if caller.linfo === interp.entry_mi
         # return back the result
-        interp.result = EscapeResultForEntry(Compiler.copy(ir), estate, caller.linfo)
+        interp.result = EscapeResultForEntry(Compiler.copy(code), estate, caller.linfo)
     end
-    record_escapes!(caller, estate, ir)
+    record_escapes!(caller, estate, code)
 
     @invoke Compiler.ipo_dataflow_analysis!(interp::AbstractInterpreter, opt::OptimizationState,
                                             ir::IRCode, caller::InferenceResult)
@@ -349,7 +360,7 @@ function code_escapes(ir::IRCode, nargs::Int;
                       world::UInt = get_world_counter(),
                       cache_token::EscapeAnalyzerCacheToken = GLOBAL_EA_CACHE_TOKEN,
                       interp::AbstractInterpreter=EscapeAnalyzer(world, cache_token))
-    estate = analyze_escapes(ir, nargs, Compiler.optimizer_lattice(interp), Compiler.get_escape_cache(interp))
+    ir, estate = analyze(ir, nargs, Compiler.optimizer_lattice(interp), Compiler.get_escape_cache(interp))
     return EscapeResult(ir, estate) # return back the result
 end
 

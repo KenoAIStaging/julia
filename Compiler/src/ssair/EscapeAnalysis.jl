@@ -511,6 +511,8 @@ end
 const ARG_ALL_ESCAPE    = 0x01 << 0
 const ARG_RETURN_ESCAPE = 0x01 << 1
 const ARG_THROWN_ESCAPE = 0x01 << 2
+# Only the analysis of `UnifiedIR` knows this one: nothing that others hold was stored into the argument.
+const ARG_HOLDS_NO_OTHERS = 0x01 << 3
 
 has_no_escape(x::ArgEscapeInfo)     = !has_all_escape(x) && !has_return_escape(x) && !has_thrown_escape(x)
 has_all_escape(x::ArgEscapeInfo)    = x.escape_bits & ARG_ALL_ESCAPE    ≠ 0
