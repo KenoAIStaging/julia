@@ -410,6 +410,8 @@ Base.@elapsed
 Base.@allocated
 Base.@allocations
 Base.@lock_conflicts
+Base.donotdelete
+Base.blackbox
 Base.TRACE_EVAL
 Base.EnvDict
 Base.ENV
