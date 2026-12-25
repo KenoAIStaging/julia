@@ -94,6 +94,12 @@ function bootstrap!()
                     Tuple{typeof(dead!), Plan, State},
                     Tuple{typeof(export_ircode), UnifiedIR.IR},
                     typeinf_ext_tt)
+                # Inference on `UnifiedIR` has more to do for each body, and with these compiled the interpreter does less of it.
+                unified_inference_enabled() && splice!(fs, 2:1, Any[
+                    Tuple{typeof(getindex), Environment, Int},
+                    Tuple{typeof(rowuses), UnifiedIR.Body},
+                    Tuple{typeof(segments), UnifiedIR.Body},
+                    Tuple{typeof(rowcode), UnifiedIR.IR, CodeInfo, Int}])
             end
         else
             pushfirst!(fs, compact!, ssa_inlining_pass!_tt)
