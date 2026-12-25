@@ -190,9 +190,8 @@ function writeglobal!(p::Plan, x::GlobalAccesses, d::Int, k::Kind, f::Symbol, v:
     # A write never goes to what is imported.
     (partition.kind & PARTITION_FLAG_DEPWARN) != 0 && warndeprecated!(p, d, convert(Core.Binding, g))
     y = operand(p, d, v)
-    if f === :setglobal_partition && order === NOVALUE
-        # This row has no value, and that of the call is what it writes.
-        forwardvalue!(p, d, y)
+    # A `setglobal` has no value, and that of the call is what it writes. If a column does not allow that, the call stays.
+    if f === :setglobal_partition && order === NOVALUE && forwardvalue!(p, d, y)
         return replacerow!(p, d, K_SETGLOBAL, (y,), literal!(p, partition))
     end
     cmp = c == 0 ? NOVALUE : operand(p, d, c)

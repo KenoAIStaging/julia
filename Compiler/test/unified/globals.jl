@@ -272,6 +272,17 @@ end
     @test edgesof("loop (1) {\n param %p\n %w = call tuple(%y)::Any $FLAG\n continue (%w)\n }\n unreachable") == all
 end
 
+# A column in which no row may stand for one with another value: then the value of the call has to stay.
+@testset "a write whose value a column keeps: $keeps" for keeps in (false, true)
+    ir = parse_ir("func(%f, %x::Int) {\n %a = call Core.setglobal!(&1, :g, %x)::Int\n %b = call tuple(%a)::Tuple{Int}\n return %b\n}"; objects=Any[Globals])
+    addcolumn!(ir, Column(:clock, 0; canreplace=(old, new) -> old === new, derive=identity)).values[3] = Int(keeps)
+    state = PassState(inferred(calledinstance(Globals.twice, ())))
+    ir.valid_worlds = Compiler.world_range(state.opt.src)
+    new = runpass(Compiler.globals!, ir; state)
+    @test any(i -> kind(new.body, i) === K_SETGLOBAL, 1:nrows(new.body)) === !keeps
+    @test outcome(() -> (Core.setglobal!(Globals, :g, 0); (compile(new)(3), Globals.g))).value === ((3,), 3)
+end
+
 @testset "rows that inference seldom makes" begin
     function globalsof(text, objects)
         ir = parse_ir(text; objects)
