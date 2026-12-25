@@ -5116,7 +5116,9 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
                     set_ivar_slot(btemp, btemp->lb, jl_substitute_var(ilb, vb->var, varval));
                 }
                 JL_CATCH {
-                    res = jl_bottom_type;
+                    // Subtyping does not require that the bound is valid: `M>:Complex{T}` allows
+                    // `T == String`. Leave the bound out, as `inst_type_w_` does for `res`.
+                    set_ivar_slot(btemp, btemp->lb, jl_bottom_type);
                 }
             }
             else if (ilb == (jl_value_t*)vb->var) {

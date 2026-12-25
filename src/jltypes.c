@@ -3776,11 +3776,14 @@ static jl_value_t *inst_type_w_(jl_value_t *t, jl_typeenv_t *env, jl_typestack_t
         jl_value_t *var = NULL;
         jl_value_t *newbody = NULL;
         JL_GC_PUSH3(&lb, &var, &newbody);
-        // set nothrow <= 1 to ensure lb's accuracy.
+        // set nothrow <= 1 to ensure lb's accuracy. An invalid lb is left out if nothrow == 2.
         lb = inst_type_w_(ua->var->lb, env, stack, check, nothrow ? 1 : 0);
         if (lb == NULL) {
             assert(nothrow);
-            t = NULL;
+            if (nothrow == 2)
+                lb = jl_bottom_type;
+            else
+                t = NULL;
         }
         if (t != NULL) {
             var = inst_type_w_(ua->var->ub, env, stack, check, nothrow);
