@@ -115,7 +115,7 @@ static int Elf32_locate_symbol(Elf32_Ehdr *hdr, const char *symbol)
 #error "no ELF machine type is known for this architecture"
 #endif
 
-int jl_loader_locate_symbol(const char *library, const char *symbol)
+JL_DLLEXPORT int jl_loader_locate_symbol(const char *library, const char *symbol)
 {
     size_t library_sz;
     void *elf_file = jl_loader_open_via_mmap(library, &library_sz);
