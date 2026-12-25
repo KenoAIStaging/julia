@@ -1,0 +1,452 @@
+# This file is a part of Julia. License is MIT: https://julialang.org/license
+
+# The local loop of inference on `UnifiedIR`. `typeinf`, cycles, calls and all that is between frames is that of
+# abstractinterpretation.jl and typeinfer.jl. What is known at the current row is in `frame.regions`: `env` and
+# `saw_latestworld`; `frame.currpc` is the row and `frame.currbb` its segment.
+
+"""
+    typeinf_regions(interp, frame::InferenceState, next::CurrentState)::CurrentState
+
+`typeinf_local` for a frame with `regions`: visit the segments in `frame.ip`, the first one first, until there is none or a call
+has to wait. Then the result has its future, `frame.currpc` its row, and `env` and `saw_latestworld` of `frame.regions` what is
+known there. What a row means is in the table of kinds in `visit!`; a row of type `Union{}` that is no binder ends the segment.
+"""
+function typeinf_regions(interp::AbstractInterpreter, frame::InferenceState, next::CurrentState)
+    regions = frame.regions::RegionState
+    body = regions.source.ir.body
+    waiting = isdefined(next, :result) ? next.result : nothing
+    while true
+        if waiting === nothing
+            segment = _bits_findnext(frame.ip.bits, 1)::Int
+            segment == -1 && return CurrentState()
+            delete!(frame.ip, segment)
+            frame.currbb = segment
+            regions.env = regions.entry[segment]::Environment
+            regions.saw_latestworld = frame.bb_saw_latestworld[segment]
+            row = first(frame.cfg.blocks[segment].stmts)
+            starthandler!(interp, frame, row)
+        else
+            row = frame.currpc
+        end
+        final = last(frame.cfg.blocks[frame.currbb].stmts)
+        while row <= final
+            frame.currpc = row
+            kind = UnifiedIR.kind(body, row)
+            if UnifiedIR.isbinder(kind)
+                # its type comes from the edges, and `Union{}` only means that nobody may use it
+            elseif row == final || kind === UnifiedIR.K_STASH
+                visit!(interp, frame, row)
+            else
+                if waiting === nothing
+                    @assert isempty(frame.tasks)
+                end
+                sstate = StatementState(regions.env, regions.saw_latestworld)
+                result = abstract_eval_basic_statement(interp, frame.src.code[row], sstate, frame, waiting)
+                waiting = nothing
+                result isa Future{RTEffects} && return CurrentState(result)
+                finishrow!(interp, frame, row, result) || break
+            end
+            row += 1
+        end
+    end
+end
+
+"""
+    finishrow!(interp, frame::InferenceState, row::Int, result::AbstractEvalBasicStatementResult)::Bool
+
+Apply the result of a statement: effects, exceptions, type, and what it says about its operands. Does control go on?
+"""
+function finishrow!(interp::AbstractInterpreter, frame::InferenceState, row::Int, result::AbstractEvalBasicStatementResult)
+    regions = frame.regions::RegionState
+    (; rt, exct, effects, refinements) = result
+    effects === nothing || merge_override_effects!(interp, effects, frame)
+    if !has_curr_ssaflag(frame, IR_FLAG_NOTHROW)
+        # the handler sees what was known before the row
+        throwto!(interp, frame, regions.env, exct)
+    end
+    if rt === Bottom
+        frame.ssavaluetypes[row] = Bottom
+        return false
+    end
+    regions.saw_latestworld = result.currsaw_latestworld
+    𝕃ᵢ = typeinf_lattice(interp)
+    env = regions.env
+    if refinements isa SlotRefinement
+        env = refine(𝕃ᵢ, frame, env, slot_id(refinements.slot), refinements.typ)
+    elseif refinements isa Vector{Any}
+        for i = 1:length(refinements)
+            refinement = refinements[i]::SlotRefinement
+            env = refine(𝕃ᵢ, frame, env, slot_id(refinement.slot), refinement.typ)
+        end
+    end
+    if UnifiedIR.kind(regions.source.ir.body, row) === UnifiedIR.K_THROW_UNDEF_IF_NOT
+        cond = (frame.src.code[row]::Expr).args[2]
+        known = assume(𝕃ᵢ, frame, env, cond, true)
+        known === nothing || (env = known)
+    end
+    regions.env = env
+    assign!(𝕃ᵢ, frame, row, rt)
+    return true
+end
+
+"""
+    visit!(interp, frame::InferenceState, row::Int)
+
+The rows that are no statements. The caller sends all other kinds through `abstract_eval_basic_statement` with the statement
+that `frame.src.code` has, and `finishrow!` applies the result.
+
+- `param`, `out`: nothing, `followedge!` gave them their types. The first parameter of a handler: see `starthandler!`.
+- `block`: an edge to its region. `loop`: an edge to the first region with the operands. `try`: an edge to its body; the
+  scope as at an `EnterNode`; the operands are a first `stash`.
+- `if`: as at a `GotoIfNot`, with `assume` for each arm that is live.
+- `exit`: an edge to the row after the operation. `continue`: an edge to the region, and `handle_control_backedge!`.
+- `return`: `rekey`, then `update_bestguess!` with `env` as the table. `unreachable`: nothing.
+- `stash`: nothing but that it is reached: its readers are visited again.
+- `throw_undef_if_not`: a statement, and then `assume` that the operand is `true` (rule 4).
+"""
+function visit!(interp::AbstractInterpreter, frame::InferenceState, row::Int)
+    regions = frame.regions::RegionState
+    env = regions.env
+    body = regions.source.ir.body
+    kind = UnifiedIR.kind(body, row)
+    first_visit = !was_reached(frame, row)
+    frame.ssavaluetypes[row] = Any # it is reached
+    if kind === UnifiedIR.K_IF
+        visitif!(interp, frame, env, row)
+    elseif kind === UnifiedIR.K_RETURN
+        visitreturn!(interp, frame, env, row)
+    elseif kind === UnifiedIR.K_UNREACHABLE
+    elseif kind === UnifiedIR.K_STASH
+        first_visit && queuereaders!(frame, row)
+        literaleffects!(interp, frame, UnifiedIR.operands(body, row))
+    else
+        add_curr_ssaflag!(frame, IR_FLAG_NOTHROW)
+        feed = UnifiedIR.feed(body, row)
+        if kind === UnifiedIR.K_EXIT
+            X = UnifiedIR.target(body, row)
+            followedge!(interp, frame, env, UnifiedIR.lastrow(body, X) + 1, X, feed)
+        elseif kind === UnifiedIR.K_CONTINUE
+            r = UnifiedIR.targetregion(body, row)
+            to = first(UnifiedIR.regionrows(body, r))
+            handle_control_backedge!(interp, frame, row, to)
+            followedge!(interp, frame, env, to, UnifiedIR.owner(body, r), feed)
+        else
+            to = row + 1 # the first region follows its operation directly
+            if kind === UnifiedIR.K_TRY
+                visitscope!(interp, frame, env, row)
+                # its operands reach the handler from where it can throw
+                literaleffects!(interp, frame, UnifiedIR.operands(body, row))
+                feed = nothing
+            else
+                @assert kind === UnifiedIR.K_BLOCK || kind === UnifiedIR.K_ANYLOOP
+            end
+            followedge!(interp, frame, env, to, 0, feed)
+        end
+    end
+    return nothing
+end
+
+function visitif!(interp::AbstractInterpreter, frame::InferenceState, env::Environment, row::Int)
+    regions = frame.regions::RegionState
+    body = regions.source.ir.body
+    𝕃ᵢ = typeinf_lattice(interp)
+    cond = (frame.src.code[row]::GotoIfNot).cond
+    condt = abstract_eval_value(interp, cond, StatementState(env, regions.saw_latestworld), frame)
+    if condt === Bottom
+        frame.ssavaluetypes[row] = Bottom
+        empty!(frame.pclimitations)
+        return nothing
+    end
+    condval = maybe_extract_const_bool(condt)
+    if condval !== nothing || ⊑(𝕃ᵢ, condt, Bool)
+        add_curr_ssaflag!(frame, IR_FLAG_NOTHROW)
+    else
+        set_curr_ssaflag!(frame, IR_FLAG_NULL, IR_FLAG_NOTHROW) # the condition can have become wider
+        throwto!(interp, frame, env, TypeError)
+        merge_effects!(interp, frame, EFFECTS_THROWS)
+        if !hasintersect(widenconst(condt), Bool)
+            frame.ssavaluetypes[row] = Bottom
+        end
+    end
+    if !isempty(frame.pclimitations)
+        # we can't model the possible effect of control dependencies on the return
+        # directly to all the return values (unless we error first)
+        condval isa Bool || union!(frame.limitations, frame.pclimitations)
+        empty!(frame.pclimitations)
+    end
+    frame.ssavaluetypes[row] === Bottom && return nothing
+    arms = UnifiedIR.regions(body, row)
+    for k = 1:2
+        value = k == 1
+        condval === !value && continue
+        known = assume(𝕃ᵢ, frame, env, cond, value)
+        known === nothing && continue
+        followedge!(interp, frame, known, first(UnifiedIR.regionrows(body, arms[k])), 0, nothing)
+    end
+    return nothing
+end
+
+function visitreturn!(interp::AbstractInterpreter, frame::InferenceState, env::Environment, row::Int)
+    regions = frame.regions::RegionState
+    val = (frame.src.code[row]::ReturnNode).val
+    rt = abstract_eval_value(interp, val, StatementState(env, regions.saw_latestworld), frame)
+    # the caller knows the arguments, and no other row
+    rt = rekey(typeinf_lattice(interp), frame, env, Int(frame.src.nargs) + 1, nothing, rt)
+    if update_bestguess!(interp, frame, env, rt)
+        update_cycle_worklists!(frame) do caller::InferenceState, caller_pc::Int
+            # no reason to revisit if that call-site doesn't affect the final result
+            return caller.ssavaluetypes[caller_pc] !== Any
+        end
+    end
+    return nothing
+end
+
+function visitscope!(interp::AbstractInterpreter, frame::InferenceState, env::Environment, row::Int)
+    enter = frame.src.code[row]::EnterNode
+    isdefined(enter, :scope) || return nothing
+    𝕃ᵢ = typeinf_lattice(interp)
+    sstate = StatementState(env, (frame.regions::RegionState).saw_latestworld)
+    scopet = abstract_eval_value(interp, enter.scope, sstate, frame)
+    handler = gethandler(frame, row + 1)::TryCatchFrame
+    @assert handler.scopet !== nothing
+    if !⊑(𝕃ᵢ, scopet, handler.scopet)
+        handler.scopet = tmerge(𝕃ᵢ, scopet, handler.scopet)
+        if isdefined(handler, :scope_uses)
+            for segment in handler.scope_uses
+                push!(frame.ip, segment)
+            end
+        end
+    end
+    return nothing
+end
+
+"If a handler starts with `row`: its first parameter is the exception, whose type `update_exc_bestguess!` collects."
+function starthandler!(interp::AbstractInterpreter, frame::InferenceState, row::Int)
+    body = (frame.regions::RegionState).source.ir.body
+    UnifiedIR.kind(body, row) === UnifiedIR.K_PARAM || return nothing
+    r = UnifiedIR.regionof(body, row)
+    r == 1 && return nothing
+    UnifiedIR.kind(body, UnifiedIR.owner(body, r)) === UnifiedIR.K_TRY || return nothing
+    frame.currpc = row
+    (; rt, effects) = abstract_eval_the_exception(interp, frame)
+    isempty(frame.ssavalue_uses[row]) || merge_effects!(interp, frame, effects)
+    assign!(typeinf_lattice(interp), frame, row, rt)
+    return nothing
+end
+
+"The operand `x` of the current row as a statement has it."
+function statementvalue(body::UnifiedIR.Body, x::UnifiedIR.Operand)
+    UnifiedIR.isrow(x) && return SSAValue(UnifiedIR.rowof(x))
+    UnifiedIR.isglobal(x) && return UnifiedIR.literal(body, x)
+    @assert UnifiedIR.isliteral(x)
+    return QuoteNode(UnifiedIR.literal(body, x))
+end
+
+"A constant taints the effects where it is put into a variable, and a `stash` stands where that was."
+function literaleffects!(interp::AbstractInterpreter, frame::InferenceState, xs::UnifiedIR.Operands)
+    regions = frame.regions::RegionState
+    sstate = StatementState(regions.env, regions.saw_latestworld)
+    for x in xs
+        UnifiedIR.isliteral(x) || UnifiedIR.isglobal(x) || continue
+        rte = abstract_eval_special_value(interp, statementvalue(regions.source.ir.body, x), sstate, frame)
+        merge_effects!(interp, frame, rte.effects)
+    end
+    return nothing
+end
+
+"""
+    followedge!(interp, frame::InferenceState, env::Environment, to::Int, X::Int, feed::Union{UnifiedIR.Feed,Nothing})
+
+An edge from the current row to the segment that starts with row `to`. It leaves a region of operation `X`; for an edge into a region
+`X` is 0. The values of `feed` are evaluated in `env` (rule 1), with the effects of those
+that are no rows, and go through `rekey`; each binder gets `tmerge` of its type and the new one, and `same` of it is updated
+(rule 5): when it becomes -1, all users and readers of the binder are visited again. `UNDEF` brings `Union{}`, which does not end
+control flow. Then the entry of the segment becomes `joinfacts` of itself and `crossing`, and the segment is queued if it is new or
+anything changed. The bit of `bb_saw_latestworld` goes along.
+"""
+function followedge!(interp::AbstractInterpreter, frame::InferenceState, env::Environment, to::Int, X::Int,
+                     feed::Union{UnifiedIR.Feed,Nothing})
+    𝕃ᵢ = typeinf_lattice(interp)
+    regions = frame.regions::RegionState
+    changed = false
+    if feed !== nothing
+        body = regions.source.ir.body
+        sstate = StatementState(env, regions.saw_latestworld)
+        for k = 1:feed.count
+            x = UnifiedIR.value(body, feed, k)
+            p = UnifiedIR.binder(feed, k)
+            if x === UnifiedIR.UNDEF
+                changed |= widenbinder!(𝕃ᵢ, frame, feed.target, p, Bottom)
+                continue
+            end
+            rte = abstract_eval_special_value(interp, statementvalue(body, x), sstate, frame)
+            merge_effects!(interp, frame, rte.effects)
+            typ = rte.rt
+            typ = rekey(𝕃ᵢ, frame, env, X == 0 ? feed.target : X, feed, typ, frame.ssavaluetypes[p])
+            changed |= widenbinder!(𝕃ᵢ, frame, feed.target, p, typ)
+        end
+        # `widenbinder!` needs to know what was the same on the edges before this one
+        for k = 1:feed.count
+            changed |= notesource!(frame, UnifiedIR.binder(feed, k), UnifiedIR.value(body, feed, k), feed.target)
+        end
+    end
+    X == 0 || (env = crossing(frame, env, X, to))
+    segment = resume_point(frame, to)
+    changed |= joinentry!(𝕃ᵢ, frame, segment, env, length(frame.cfg.blocks[segment].preds) == 1)
+    changed && push!(frame.ip, segment)
+    return nothing
+end
+
+"What is known where `segment` starts also has to hold if control comes with `env`. Has it changed?"
+function joinentry!(𝕃ᵢ::AbstractLattice, frame::InferenceState, segment::Int, env::Environment, onlyedge::Bool=false)
+    regions = frame.regions::RegionState
+    changed = false
+    if regions.saw_latestworld && !frame.bb_saw_latestworld[segment]
+        frame.bb_saw_latestworld[segment] = true
+        changed = true
+    end
+    old = regions.entry[segment]
+    new = old === nothing ? env : joinfacts(𝕃ᵢ, old, env)
+    if onlyedge && old !== nothing
+        # As for the type of a statement, only the last visit counts. An earlier one can have had nothing to say about a row since
+        # its type was narrower then.
+        new = new === old && joinfacts(𝕃ᵢ, env, old) === env ? old : env
+    end
+    new === old && return changed
+    regions.entry[segment] = new
+    return true
+end
+
+"""
+Binder `p` of operation `X` can also get the value `x`: see `same` in `RegionState`. Only a row before `X` is still the same value
+wherever `p` can be used. Returns whether `p` has got a second source; then all that was concluded from the first is done again.
+"""
+function notesource!(frame::InferenceState, p::Int, x::UnifiedIR.Operand, X::Int)
+    same = (frame.regions::RegionState).same
+    old = Int(same[p])
+    old == -1 && return false
+    row = UnifiedIR.isrow(x) ? UnifiedIR.rowof(x) : 0
+    (row == p || row != 0 && row == old) && return false
+    if old == 0 && 0 < row < X
+        same[p] = row
+        return false
+    end
+    same[p] = -1
+    old == 0 && return false
+    queueusers!(frame, p)
+    return true
+end
+
+"Binder `row` of operation `X` can also get a value of type `typ`. Has its type changed?"
+function widenbinder!(𝕃ᵢ::AbstractLattice, frame::InferenceState, X::Int, row::Int, @nospecialize(typ))
+    old = frame.ssavaluetypes[row]
+    if old === NOT_FOUND
+        new = typ
+    else
+        known = old
+        if isa(old, Union{Conditional,MustAlias}) && isa(typ, Union{Conditional,MustAlias}) && old.slot != typ.slot
+            if typ.slot > X && (frame.regions::RegionState).same[typ.slot] == old.slot
+                # Both are binders of `X`, and got the same value on all edges before this one. That stays true, while `same` of a binder
+                # of another operation can change, and nothing would take back what was concluded from it here.
+                known = withsubject(old, typ.slot)
+            elseif isa(old, Conditional) && isa(typ, Conditional)
+                # Keep the outcomes that are known. What `old` says about its subject need not hold on this edge, so it cannot stay.
+                known, typ = knownoutcome(old), knownoutcome(typ)
+            end
+        end
+        known === old && ⊑(𝕃ᵢ, typ, old) && return false
+        new = tmerge(𝕃ᵢ, known, typ)
+    end
+    frame.ssavaluetypes[row] = new
+    queueusers!(frame, row)
+    return true
+end
+
+function knownoutcome(cond::Conditional)
+    val = maybe_extract_const_bool(cond)
+    return val === nothing ? cond : Const(val)
+end
+
+"Visit all users and readers of binder `row` again, also those in the current segment: they do not come after this, as after a statement."
+function queueusers!(frame::InferenceState, row::Int)
+    for r in frame.ssavalue_uses[row]
+        was_reached(frame, r) && push!(frame.ip, resume_point(frame, r))
+    end
+    queuereaders!(frame, row)
+    return nothing
+end
+
+function queuereaders!(frame::InferenceState, row::Int)
+    readers = (frame.regions::RegionState).readers
+    k = Int(readers.first[row])
+    while k != 0
+        push!(frame.ip, Int(readers.segment[k]))
+        k = Int(readers.next[k])
+    end
+    return nothing
+end
+
+"""
+    throwto!(interp, frame::InferenceState, env::Environment, exct)
+
+The current row may throw a value of type `exct`. After `update_exc_bestguess!`, its handler, if any, starts with the facts of `env`
+about rows before the `try`, and each parameter gets the types of what `Source.stashes` has for it at this row and what has
+been reached (rule 7): the types of the rows, without facts, through `rekey`. The current segment becomes a reader of these
+values and of the `stash` rows (rule 6). `env` is what was known before the row, not what a refinement of it adds. The first
+parameter is the exception and gets its type where the handler starts, with the effects of `the_exception_info` if it is used.
+"""
+function throwto!(interp::AbstractInterpreter, frame::InferenceState, env::Environment, @nospecialize(exct))
+    exct === Union{} || update_exc_bestguess!(interp, exct, frame)
+    handler = gethandler(frame)
+    handler === nothing && return nothing
+    𝕃ᵢ = typeinf_lattice(interp)
+    regions = frame.regions::RegionState
+    body = regions.source.ir.body
+    stashes = regions.source.stashes
+    T = handler.enter_idx
+    segment = handler_entry(frame, handler)
+    changed = false
+    state = Int(stashes.at[frame.currpc])
+    if state != 0
+        plain = Environment(nothing, env.types, env.same)
+        for e = Int(stashes.offsets[state]):Int(stashes.offsets[state + 1]) - 1
+            try_, column, row = stashes.entries[e]
+            try_ == T || continue
+            row = Int(row)
+            if row != T
+                readrow!(frame, row)
+                was_reached(frame, row) || continue
+            end
+            feed = UnifiedIR.feed(body, row)::UnifiedIR.Feed
+            x = UnifiedIR.value(body, feed, Int(column))
+            p = UnifiedIR.binder(feed, Int(column))
+            if x === UnifiedIR.UNDEF
+                typ = Bottom
+            elseif UnifiedIR.isrow(x)
+                readrow!(frame, UnifiedIR.rowof(x))
+                typ = rekey(𝕃ᵢ, frame, plain, T, nothing, plain[UnifiedIR.rowof(x)].typ)
+            else
+                sstate = StatementState(plain, regions.saw_latestworld)
+                typ = abstract_eval_special_value(interp, statementvalue(body, x), sstate, frame).rt
+            end
+            changed |= widenbinder!(𝕃ᵢ, frame, T, p, typ)
+        end
+    end
+    to = first(UnifiedIR.regionrows(body, last(UnifiedIR.regions(body, T))))
+    changed |= joinentry!(𝕃ᵢ, frame, segment, crossing(frame, env, T, to))
+    changed && push!(frame.ip, segment)
+    return nothing
+end
+
+"""
+    assign!(𝕃ᵢ, frame::InferenceState, row::Int, typ)
+
+`record_ssa_assign!`, which queues the segments of the operands, and then those in `readers`. The type may also become
+narrower: a call can have a better result on a later visit.
+"""
+function assign!(𝕃ᵢ::AbstractLattice, frame::InferenceState, row::Int, @nospecialize(typ))
+    old = frame.ssavaluetypes[row]
+    record_ssa_assign!(𝕃ᵢ, row, typ, frame)
+    frame.ssavaluetypes[row] === old || queuereaders!(frame, row)
+    return nothing
+end

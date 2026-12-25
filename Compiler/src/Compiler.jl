@@ -182,6 +182,9 @@ include("ssair/tarjan.jl")
 include("abstractlattice.jl")
 include("stmtinfo.jl")
 include("inferenceresult.jl")
+
+include("unified/UnifiedIR.jl")
+include("regions/state.jl")
 include("inferencestate.jl")
 
 include("typeutils.jl")
@@ -190,8 +193,11 @@ include("typelattice.jl")
 include("tfuncs.jl")
 
 include("abstractinterpretation.jl")
+include("regions/source.jl")
+include("regions/environment.jl")
+include("regions/engine.jl")
+include("regions/results.jl")
 include("typeinfer.jl")
-include("unified/UnifiedIR.jl")
 include("optimize.jl")
 
 include("ssair/unified.jl")

@@ -1000,6 +1000,7 @@ end
 
 """
     export_codeinfo(ir::IR, like::CodeInfo)::CodeInfo
+    export_codeinfo(layout(ir, false), like)
 
 The body `ir` as statements with jumps. `like` is left alone, and all that is not about statements
 is taken from it: the names of the arguments, worlds, edges, settings.
@@ -1011,12 +1012,14 @@ number of a location is a statement there.
 
 Throws an `ExportError` if there is an unordered region or an operation of a package.
 """
-export_codeinfo(ir::IR, like::CodeInfo) =
+export_codeinfo(ir::IR, like::CodeInfo) = export_codeinfo(layout(ir, false), like)
+export_codeinfo(x::Layout, like::CodeInfo) =
     # `copy` would copy the statements of `like` too
-    export_codeinfo!(ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), like), ir)
+    export_codeinfo!(ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), like), x)
 "The same in place: `src` is changed, but not the vectors that it has."
-function export_codeinfo!(src::CodeInfo, ir::IR)
-    x = layout(ir, false)
+export_codeinfo!(src::CodeInfo, ir::IR) = export_codeinfo!(src, layout(ir, false))
+function export_codeinfo!(src::CodeInfo, x::Layout)
+    ir = x.ir
     locs = codelocs(x)
     if ir.meta !== nothing
         for m in ir.meta

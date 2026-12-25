@@ -225,13 +225,15 @@ mutable struct OptimizationState{Interp<:AbstractInterpreter}
     unreachable::BitSet
     bb_states::Vector{Union{Nothing,BBEntryState}}
     insert_coverage::Bool
+    inferred::Union{Nothing,UnifiedIR.IR} # what `src` was made of, if inference worked on `UnifiedIR`; the passes start here
 end
 function OptimizationState(sv::InferenceState, interp::AbstractInterpreter,
                            opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
     inlining = InliningState(sv, interp, opt_cache)
     return OptimizationState(sv.linfo, sv.src, nothing, sv.stmt_info, sv.mod,
                              sv.sptypes, sv.slottypes, inlining, sv.cfg,
-                             sv.unreachable, sv.bb_states, sv.insert_coverage)
+                             sv.unreachable, sv.bb_states, sv.insert_coverage,
+                             sv.regions === nothing ? nothing : sv.regions.inferred)
 end
 function OptimizationState(mi::MethodInstance, src::CodeInfo, interp::AbstractInterpreter,
                            opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
@@ -267,7 +269,7 @@ function OptimizationState(mi::MethodInstance, src::CodeInfo, interp::AbstractIn
             for slot = 1:nslots
         ], nbbstate)
         for _ = 1:length(cfg.blocks)]
-    return OptimizationState(mi, src, nothing, stmt_info, mod, sptypes, slottypes, inlining, cfg, unreachable, bb_states, false)
+    return OptimizationState(mi, src, nothing, stmt_info, mod, sptypes, slottypes, inlining, cfg, unreachable, bb_states, false, nothing)
 end
 function OptimizationState(mi::MethodInstance, interp::AbstractInterpreter)
     world = get_inference_world(interp)

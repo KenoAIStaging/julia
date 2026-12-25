@@ -833,6 +833,7 @@ function finishinfer!(me::InferenceState, interp::AbstractInterpreter, cycleid::
                       opt_cache::IdDict{MethodInstance, CodeInstance})
     # prepare to run optimization passes on fulltree
     @assert isempty(me.ip)
+    finish_regions!(interp, me)
     # inspect whether our inference had a limited result accuracy,
     # else it may be suitable to cache
     bestguess = me.bestguess = cycle_fix_limited(me.bestguess, me, cycleid)

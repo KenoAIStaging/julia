@@ -288,6 +288,7 @@ end
 
 @inline isempty(l::SSAUseList) = l.stop < l.start
 @inline length(l::SSAUseList) = l.stop - l.start + 1
+@inline last(l::SSAUseList) = l.data[l.stop]
 @inline function iterate(l::SSAUseList, i::Int = l.start)
     i > l.stop && return nothing
     return (l.data[i], i + 1)

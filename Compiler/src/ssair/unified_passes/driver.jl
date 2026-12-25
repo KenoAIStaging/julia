@@ -126,7 +126,8 @@ end
 
 "The same before the export."
 function unified_passes(ci::CodeInfo, opt::OptimizationState, stage::Int=STAGE_ALL)
-    @zone "CC: UIR_IMPORT" new = checked(import_inferred(ci, opt))
+    inferred = opt.inferred # changed by nobody: the other passes start from it if these refuse the body
+    @zone "CC: UIR_IMPORT" new = checked(inferred === nothing ? import_inferred(ci, opt) : dropunused!(copy(inferred)))
     return unified_passes(new, opt, stage)
 end
 # From what `convert_to_ircode!` makes of `ci`, to compare with. Goes away with that.

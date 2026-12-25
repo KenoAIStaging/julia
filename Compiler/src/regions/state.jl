@@ -1,0 +1,145 @@
+# This file is a part of Julia. License is MIT: https://julialang.org/license
+
+# Inference on `UnifiedIR`: what a method and a frame have to hold. This is loaded before `InferenceState`.
+# A row of the body stands for a statement, a segment for a basic block, and an argument is the slot and the row
+# with its number, so what today's inference knows of a frame (`currpc`, `ip`, `cfg`, `ssavaluetypes`, `stmt_info`,
+# `cycle_backedges`, ...) keeps its meaning.
+
+"""
+    Fact
+
+"In this place, the value of row `row` has type `typ`", and the facts before it. A list never changes, so states share
+their tails. It is mutable only so that `===` compares objects: for immutable ones it would compare whole lists.
+`depth` is the length of the list.
+"""
+mutable struct Fact
+    const row::Int
+    const typ::Any
+    const next::Union{Fact,Nothing}
+    const depth::Int
+    Fact(row::Int, @nospecialize(typ), next::Union{Fact,Nothing}) =
+        new(row, typ, next, next === nothing ? 1 : next.depth + 1)
+end
+
+"""
+    Environment(facts, types, same)
+
+What is known in one place: the types of all rows and, for some of them, a fact. An absent fact means that nothing is
+known, not that the type is known: the type of the row can still grow. It is a `VarTable`, whose slot `i` is row `i`;
+a row has one definition, so `ssadef` is always 0. `types` is `ssavaluetypes` of the frame and `same` that of its
+`RegionState`: all environments of a frame share them, so they are always up to date.
+"""
+struct Environment
+    facts::Union{Fact,Nothing}
+    types::Vector{Any}
+    same::Vector{Int32}
+end
+
+"The fact about row `row` that counts, which is the last one, or `nothing`."
+function findfact(env::Environment, row::Int)
+    f = env.facts
+    while f !== nothing
+        f.row == row && return f
+        f = f.next
+    end
+    return nothing
+end
+
+function getindex(env::Environment, row::Int)
+    f = findfact(env, row)
+    typ = f === nothing ? env.types[row] : f.typ
+    if env.same[row] > 0
+        f = findfact(env, Int(env.same[row]))
+        if f !== nothing
+            # what holds for the source holds here, but the binder can know more: from the edges on which it came
+            known = f.typ
+            ⊑(fallback_lattice, widenslotwrapper(ignorelimited(known)), widenslotwrapper(ignorelimited(typ))) && (typ = known)
+        end
+    end
+    return VarState(typ === NOT_FOUND ? Bottom : typ, #=ssadef=# 0, #=undef=# false)
+end
+
+"The same, and row `row` has type `typ`. Record the outcome of a test even if it is not news."
+withfact(env::Environment, row::Int, @nospecialize(typ)) = Environment(Fact(row, typ, env.facts), env.types, env.same)
+
+"""
+    StashStates
+
+Which `stash` can be current where: the result of one walk over the body, `stashstates`. Row `i` has state `at[i]`, or 0
+where there is none to know. State `s` has the entries `offsets[s]:offsets[s+1]-1`, each `(try, column, row)`: when
+control is there, column `column` of the `try` in row `try` can have the value that the `stash` in `row` gave it, or
+the `try` itself if `row == try`. It has entries for all `try`s around the row.
+"""
+struct StashStates
+    at::Vector{Int32}
+    offsets::Vector{Int32}
+    entries::Vector{Tuple{Int32,Int32,Int32}}
+end
+
+"""
+    Source
+
+The code of a method for inference: nothing in it depends on the world or on the types of a call. Several frames read it
+at the same time, and nobody changes it.
+"""
+struct Source
+    ir::UnifiedIR.IR       # all types are `Any`; row `i <= nargs` is argument `i`
+    src::CodeInfo          # one statement, flag and location per row, one slot per argument; see `rowstatement`
+    cfg::CFG               # the segments, see `segments`
+    uses::SSAUses          # the rows that name a row as an operand
+    trys::Vector{Int}      # the `try`s with their number in `HandlerInfo.handlers`
+    handler_at::Vector{Tuple{Int,Int}} # for each row, as in `HandlerInfo`
+    stashes::StashStates
+end
+
+"""
+    Readers(n)
+
+For each of `n` rows, the segments to visit again when its type changes, beyond those that `Source.uses` tells: the row
+is no operand there. The segments of row `i` are a list that starts at `first[i]`, 0 for none.
+"""
+struct Readers
+    first::Vector{Int32}
+    next::Vector{Int32}
+    segment::Vector{Int32}
+end
+Readers(n::Int) = Readers(zeros(Int32, n), Int32[], Int32[])
+
+"Visit segment `segment` again when row `row` changes or, if it is a `stash`, is reached."
+function addreader!(x::Readers, row::Int, segment::Int)
+    k = Int(x.first[row])
+    while k != 0
+        Int(x.segment[k]) == segment && return nothing
+        k = Int(x.next[k])
+    end
+    push!(x.next, x.first[row])
+    push!(x.segment, segment % Int32)
+    x.first[row] = length(x.segment) % Int32
+    return nothing
+end
+
+"""
+    RegionState
+
+What a frame has instead of `bb_states` if its code is a `Source`. `entry[s]` is what is known where segment `s` starts,
+`nothing` if control does not get there. If `same[i] > 0`, row `i` is a parameter or `out` row, and each edge that is taken
+brings it the value of row `same[i]`, which stands before the operation; -1 if there are different values, 0 if that is not
+known. Who uses `same[i]` is a reader of row `i`. A frame that waits for a call has in `env` and `saw_latestworld` what
+is known at `currpc`; the future is in the `CurrentState` that `typeinf_local` returns, as ever.
+"""
+mutable struct RegionState
+    const source::Source
+    const entry::Vector{Union{Environment,Nothing}}
+    const readers::Readers
+    const same::Vector{Int32}
+    env::Environment
+    saw_latestworld::Bool
+    inferred::Union{Nothing,UnifiedIR.IR} # for the optimizer, from `finish_regions!` on
+end
+function RegionState(source::Source, types::Vector{Any})
+    same = zeros(Int32, length(types))
+    env = Environment(nothing, types, same)
+    entry = Union{Environment,Nothing}[nothing for _ = 1:length(source.cfg.blocks)]
+    entry[1] = env
+    return RegionState(source, entry, Readers(length(types)), same, env, false, nothing)
+end

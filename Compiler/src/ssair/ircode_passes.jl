@@ -35,8 +35,8 @@ function run_ircode_passes(ci::CodeInfo, sv::OptimizationState, optimize_until::
 
     __stage__ = 0  # used by @pass
     # NOTE: The pass name MUST be unique for `optimize_until::String` to work
-    @pass "CC: CONVERT"   ir = convert_to_ircode!(ci, sv)
-    @pass "CC: SLOT2REG"  ir = slot2reg(ir, ci, sv)
+    @pass "CC: CONVERT"   ir = sv.inferred === nothing ? convert_to_ircode!(ci, sv) : export_ircode(sv.inferred)
+    @pass "CC: SLOT2REG"  ir = sv.inferred === nothing ? slot2reg(ir, ci, sv) : ir
     # TODO: Domsorting can produce an updated domtree - no need to recompute here
     @pass "CC: COMPACT_1" ir = compact!(ir)
     @pass "CC: INLINING"  ir = ssa_inlining_pass!(ir, sv.inlining, ci.propagate_inbounds)

@@ -507,6 +507,7 @@ function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::
     end
     slot = 0
     alias = nothing
+    slotalias = nothing # for a frame on `UnifiedIR`, the field from which the subject `slot` was loaded
     thentype = elsetype = Any
     condval = maybe_extract_const_bool(rt)
     ⊑, ⋤, ⊓ = partialorder(𝕃ᵢ), strictneqpartialorder(𝕃ᵢ), meet(𝕃ᵢ)
@@ -521,6 +522,14 @@ function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::
                 old = argtyp
                 id = subject
                 argalias = nothing
+                if vtypes isa Environment
+                    # two loads of a field that cannot change are the same value
+                    if slot == 0
+                        slotalias = argtyp
+                    elseif issamefield(argtyp, slotalias)
+                        id = slot
+                    end
+                end
             elseif argtyp isa MustAlias && slot == 0
                 # refine the field of slot `argtyp.slot` that this argument aliases:
                 # the field is a different object from that slot, so it can't be
@@ -586,6 +595,8 @@ function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::
     end
     return widenconditional(rt)
 end
+
+issamefield(@nospecialize(a), @nospecialize(b)) = isa(a, MustAlias) && isa(b, MustAlias) && is_same_alias(a, b)
 
 function conditional_argtype(𝕃ᵢ::AbstractLattice, @nospecialize(rt), @nospecialize(sig),
                              argtypes::Vector{Any}, i::Int)
@@ -1669,17 +1680,32 @@ function slot_has_def(slot::SlotNumber, def::Union{Int,Nothing}, vtypes::Union{V
 end
 
 # Whether `arg` holds the value of slot `slot` from its current definition `ssadef`.
-holds_slot_value(@nospecialize(arg), slot::Int, ssadef::Int, sv::InferenceState) =
-    foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
+function holds_slot_value(@nospecialize(arg), slot::Int, ssadef::Int, sv::InferenceState)
+    sv.regions === nothing || return statementrow(arg) == slot
+    return foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
         slot_id(s) == slot && (def === nothing || def == ssadef) ? true : nothing
     end === true
+end
 holds_slot_value(@nospecialize(arg), ::Int, ::Int, ::IRInterpretationState) = false
 
 # A slot whose current value `arg` holds, to attach a `Conditional` or `MustAlias` to.
-ssa_def_slot(@nospecialize(arg), vtypes::Union{VarTable,Nothing}, sv::InferenceState) =
-    foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
+function ssa_def_slot(@nospecialize(arg), vtypes::Union{VarTable,Nothing}, sv::InferenceState)
+    sv.regions === nothing || return region_subject(arg, sv)
+    return foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
         slot_has_def(s, def, vtypes, sv) ? s : nothing
     end
+end
+# In a frame on `UnifiedIR` each row is its own variable. The value of a constant that was loaded is none: a test says
+# something about what it is compared with.
+function region_subject(@nospecialize(arg), sv::InferenceState)
+    row = statementrow(arg)
+    row == 0 && return nothing
+    stmt = sv.src.code[row]
+    if isa(stmt, GlobalRef) || isexpr(stmt, :static_parameter)
+        isa(ignorelimited(sv.ssavaluetypes[row]), Const) && return nothing
+    end
+    return SlotNumber(row)
+end
 
 # The reaching definition of `slot` just before statement `pc` (see `VarState`).
 function slot_ssadef_before(sv::InferenceState, slot::SlotNumber, pc::Int)
@@ -1724,13 +1750,30 @@ end
 
 # The subject that the signature of a call refines when operand `arg` is passed to it, or `nothing`.
 # Other than `refinement_subject` this does not look through SSA values.
-refinable_operand(@nospecialize(arg), ::InferenceState) = isa(arg, SlotNumber) ? slot_id(arg) : nothing
+function refinable_operand(@nospecialize(arg), sv::InferenceState)
+    if sv.regions !== nothing
+        slot = region_subject(arg, sv)
+        return slot === nothing ? nothing : slot_id(slot)
+    end
+    return isa(arg, SlotNumber) ? slot_id(arg) : nothing
+end
 
 # Add `subject => typ` to the refinements that one call makes, `nothing` if there are none yet, and
 # return them. With `replace=false` a refinement of `subject` that is already there stays.
-# Here the refinements are a table indexed by slot. Only `typeinf_local` reads it.
+# Here the refinements are a table indexed by slot, or a list of `SlotRefinement`s for a frame on `UnifiedIR`,
+# where the narrowest one of a subject counts. Only `typeinf_local` reads it.
 function add_refinement!(refinements::Union{Nothing,Vector{Any}}, subject::Int, @nospecialize(typ),
                          sv::InferenceState; replace::Bool=true)
+    if sv.regions !== nothing
+        refinements === nothing && (refinements = Any[])
+        if !replace
+            for refinement in refinements
+                slot_id((refinement::SlotRefinement).slot) == subject && return refinements
+            end
+        end
+        push!(refinements, SlotRefinement(subject, typ))
+        return refinements
+    end
     if refinements === nothing
         refinements = fill!(Vector{Any}(undef, length(sv.slottypes)), nothing)
     end
@@ -2406,12 +2449,15 @@ function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs
                     thentype = widenslotwrapper(aty)
                     elsetype = bty.fldtyp
                     if thentype ⊏ elsetype
+                        # for a frame on `UnifiedIR`, what is known of a row holds for the field, too: see `refine`
+                        isa(vtypes, Environment) && b !== nothing && return Conditional(b, 0, thentype, elsetype)
                         return form_mustalias_conditional(bty, thentype, elsetype)
                     end
                 elseif isa(aty, MustAlias)
                     thentype = widenslotwrapper(bty)
                     elsetype = aty.fldtyp
                     if thentype ⊏ elsetype
+                        isa(vtypes, Environment) && a !== nothing && return Conditional(a, 0, thentype, elsetype)
                         return form_mustalias_conditional(aty, thentype, elsetype)
                     end
                 end
@@ -2486,6 +2532,7 @@ function form_partially_defined_struct(𝕃ᵢ::AbstractLattice, @nospecialize(o
     fldidx === nothing && return nothing
     if isa(obj, PartialStruct)
         _getundefs(obj)[fldidx] === false && return nothing
+        obj.fields[fldidx] === Union{} && return nothing # `Union{}` field never transitions to be defined
         newundefs = copy(_getundefs(obj))
         newundefs[fldidx] = false
         return PartialStruct(𝕃ᵢ, obj.typ, newundefs, copy(obj.fields))
@@ -3429,6 +3476,9 @@ function collect_argtypes(interp::AbstractInterpreter, ea::Vector{Any}, sstate::
             return nothing
         end
         argtypes[i] = widen_stale_slotwrapper(ai, sstate.vtypes, sv)
+        if sv isa InferenceState && sstate.vtypes isa Environment
+            argtypes[i] = operandwrapper(typeinf_lattice(interp), sv, sstate.vtypes, ea, argtypes[i])
+        end
     end
     return argtypes
 end
@@ -4410,6 +4460,8 @@ end
 
 # The type of `s` at the current statement. A lowered or optimized body has one for all uses of `s`.
 abstract_eval_ssavalue(s::SSAValue, ::Union{VarTable,Nothing}, sv::AbsIntState) = abstract_eval_ssavalue(s, sv)
+# On `UnifiedIR`, something can be known about it.
+abstract_eval_ssavalue(s::SSAValue, env::Environment, ::InferenceState) = env[s.id].typ
 
 abstract_eval_ssavalue(s::SSAValue, sv::InferenceState) = abstract_eval_ssavalue(s, sv.ssavaluetypes)
 
@@ -4778,6 +4830,9 @@ function update_exc_bestguess!(interp::AbstractInterpreter, @nospecialize(exct),
             frame.exc_bestguess = tmerge(𝕃ₚ, frame.exc_bestguess, exct)
             update_cycle_worklists!(frame) do caller::InferenceState, caller_pc::Int
                 caller_handler = gethandler(caller, caller_pc)
+                # The handler also has to learn what is known at the call, so its exception type does not tell whether that is
+                # news. TODO: this is also wrong without `regions`
+                caller_handler === nothing || caller.regions === nothing || return true
                 caller_exct = caller_handler === nothing ?
                     caller.exc_bestguess : caller_handler.exct
                 return caller_exct !== Any
@@ -4817,20 +4872,22 @@ end
 # make as much progress on `frame` as possible (without handling cycles)
 struct CurrentState
     result::Future{RTEffects}
-    currstate::VarTable
+    currstate::Vector{VarState}
     slot_aliases::Vector{Int}
     currsaw_latestworld::Bool
     bbstart::Int
     bbend::Int
     CurrentState(
-        result::Future{RTEffects}, currstate::VarTable, slot_aliases::Vector{Int},
+        result::Future{RTEffects}, currstate::Vector{VarState}, slot_aliases::Vector{Int},
         currsaw_latestworld::Bool, bbstart::Int, bbend::Int
     ) = new(result, currstate, slot_aliases, currsaw_latestworld, bbstart, bbend)
+    CurrentState(result::Future{RTEffects}) = new(result) # the rest is in `RegionState`
     CurrentState() = new()
 end
 
 function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextresult::CurrentState)
     @assert !is_inferred(frame)
+    frame.regions === nothing || return typeinf_regions(interp, frame, nextresult)
     W = frame.ip
     ssavaluetypes = frame.ssavaluetypes
     bbs = frame.cfg.blocks

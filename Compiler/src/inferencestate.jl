@@ -200,14 +200,17 @@ const LazyPostDomtree = LazyGenericDomtree{true}
 # ==============
 
 """
-    const VarTable = Vector{VarState}
+    const VarTable = Union{Vector{VarState},Environment}
 
 The extended lattice that maps local variables to inferred type represented as `AbstractLattice`.
 Each index corresponds to the `id` of `SlotNumber` which identifies each local variable.
 Note that `InferenceState` will maintain multiple `VarTable`s at each SSA statement
 to enable flow-sensitive analysis.
+
+A frame that is inferred on `UnifiedIR` has no local variables but its arguments. There, `SlotNumber(i)` is
+row `i`, which is argument `i` if there is one, and the table is an [`Environment`](@ref).
 """
-const VarTable = Vector{VarState}
+const VarTable = Union{Vector{VarState},Environment}
 
 """
     BBEntryState
@@ -217,7 +220,7 @@ Bundles the per-basic-block variable-type table ([`VarTable`](@ref)) and slot-al
 absent together.
 """
 struct BBEntryState
-    vartable::VarTable
+    vartable::Vector{VarState}
     aliases::Vector{Int}
 end
 
@@ -310,6 +313,8 @@ mutable struct InferenceState{I<:AbstractInterpreter}
     # variable `slot_aliases` in `typeinf_local` (analogous to `currstate`).
     # TODO: Could keep this sparsely by doing structural liveness analysis ahead of time.
     bb_states::Vector{Union{Nothing,BBEntryState}}
+    # If this is set, `src` has a statement per row of a `Source`, `cfg` its segments, and `bb_states` is empty.
+    regions::Union{Nothing,RegionState}
 
     bb_saw_latestworld::Vector{Bool}
     ssavaluetypes::Vector{Any}
@@ -359,7 +364,7 @@ mutable struct InferenceState{I<:AbstractInterpreter}
 
     # src is assumed to be a newly-allocated CodeInfo, that can be modified in-place to contain intermediate results
     function InferenceState{I}(result::InferenceResult, src::CodeInfo, cache_mode::UInt8,
-                               interp::I) where {I<:AbstractInterpreter}
+                               interp::I, source::Union{Nothing,Source}=nothing) where {I<:AbstractInterpreter}
         mi = result.linfo
         world = get_inference_world(interp)::UInt
         if world == typemax(UInt)
@@ -369,23 +374,23 @@ mutable struct InferenceState{I<:AbstractInterpreter}
         mod = isa(def, Method) ? def.module : def
         sptypes = sptypes_from_meth_instance(mi)
         code = src.code::Vector{Any}
-        cfg = compute_basic_blocks(code)
+        cfg = source === nothing ? compute_basic_blocks(code) : source.cfg
         spec_info = SpecInfo(src)
 
         currbb = currpc = 1
         ip = BitSet(1) # TODO BitSetBoundedMinPrioritySet(1)
-        handler_info = ComputeTryCatch{TryCatchFrame}()(code)
+        handler_info = source === nothing ? ComputeTryCatch{TryCatchFrame}()(code) : region_handlers(source)
         nssavalues = src.ssavaluetypes::Int
-        ssavalue_uses = find_ssavalue_uses(code, nssavalues)
+        ssavalue_uses = source === nothing ? find_ssavalue_uses(code, nssavalues) : source.uses
         nstmts = length(code)
         edges = []
         stmt_info = CallInfo[ NoCallInfo() for _ = 1:nstmts ]
 
         nslots = length(src.slotflags)
-        slot_defs = find_slot_defs(code, nslots)
+        slot_defs = find_slot_defs(source === nothing ? code : Any[], nslots) # a row is never assigned again
         slottypes = Vector{Any}(undef, nslots)
         bb_saw_latestworld = Bool[false for _ = 1:length(cfg.blocks)]
-        bb_vartable1 = VarTable(undef, nslots)
+        bb_vartable1 = Vector{VarState}(undef, nslots)
         bb_states = Union{Nothing,BBEntryState}[nothing for _ = 1:length(cfg.blocks)]
         bb_states[1] = BBEntryState(bb_vartable1, zeros(Int, nslots))
         argtypes = result.argtypes
@@ -402,6 +407,12 @@ mutable struct InferenceState{I<:AbstractInterpreter}
             bb_vartable1[i] = VarState(argtyp, #= ssadef =# 0, i > nargtypes)
         end
         src.ssavaluetypes = ssavaluetypes = Any[ NOT_FOUND for _ = 1:nssavalues ]
+        regions = nothing
+        if source !== nothing
+            copyto!(ssavaluetypes, 1, slottypes, 1, nslots) # an argument is a slot and a row
+            empty!(bb_states)
+            regions = RegionState(source, ssavaluetypes)
+        end
         ssaflags = copy(src.ssaflags)
 
         unreachable = BitSet()
@@ -435,7 +446,7 @@ mutable struct InferenceState{I<:AbstractInterpreter}
 
         this = new(
             mi, valid_worlds, mod, sptypes, slottypes, src, cfg, spec_info,
-            currbb, currpc, ip, handler_info, ssavalue_uses, slot_defs, bb_states, bb_saw_latestworld, ssavaluetypes, ssaflags, edges, stmt_info,
+            currbb, currpc, ip, handler_info, ssavalue_uses, slot_defs, bb_states, regions, bb_saw_latestworld, ssavaluetypes, ssaflags, edges, stmt_info,
             tasks, pclimitations, limitations, cycle_backedges, limited_results, callstack,
             parentid, frameid, cycleid,
             result, unreachable, bestguess, exc_bestguess, ipo_effects,
@@ -741,10 +752,32 @@ function InferenceState(result::InferenceResult, cache_mode::UInt8, interp::Abst
     # prepare an InferenceState object for inferring lambda
     world = get_inference_world(interp)
     mi = result.linfo
+    if InferenceParams(interp).unified # the one place that chooses the engine
+        frame = region_frame(result, cache_mode, interp)
+        frame === nothing || return frame
+    end
     src = retrieve_code_info(mi, world)
     src === nothing && return nothing
     maybe_validate_code(mi, src, "lowered")
     return InferenceState(result, src, cache_mode, interp)
+end
+"""
+    InferenceState(result::InferenceResult, source::Source, cache_mode::UInt8, interp)
+
+A frame for inference on `UnifiedIR`, see `region_frame`. Its `CodeInfo` is its own, but for the statements and locations, which
+belong to `source`: nobody may change them before `finish_regions!` has replaced them.
+"""
+function InferenceState(result::InferenceResult, source::Source, cache_mode::UInt8, interp::I) where {I<:AbstractInterpreter}
+    src = ccall(:jl_copy_code_info, Ref{CodeInfo}, (Any,), source.src) # shallow: the arrays are still those of `source`
+    src.parent = result.linfo
+    return InferenceState{I}(result, src, cache_mode, interp, source)
+end
+"The handlers of a frame, whose types are its own."
+function region_handlers(source::Source)
+    isempty(source.trys) && return nothing
+    code = source.src.code
+    handlers = TryCatchFrame[TryCatchFrame(code[pc]::EnterNode, pc) for pc in source.trys]
+    return HandlerInfo{TryCatchFrame}(handlers, source.handler_at)
 end
 InferenceState(result::InferenceResult, src::CodeInfo, cache_mode::UInt8, interp::I) where {I<:AbstractInterpreter} =
     InferenceState{I}(result, src, cache_mode, interp)
