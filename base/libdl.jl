@@ -200,6 +200,7 @@ name in future `ccall`'s. On failure, it returns the empty string.
 """
 function find_library(libnames, extrapaths=String[])
     for lib in libnames
+        lib isa Symbol && (lib = string(lib))
         for path in extrapaths
             l = joinpath(path, lib)
             p = dlopen(l, RTLD_LAZY; throw_error=false)
