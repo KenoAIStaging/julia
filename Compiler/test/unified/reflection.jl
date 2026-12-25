@@ -64,17 +64,12 @@ mutable struct Owner end
 types(xs) = map(Core.Typeof, xs)
 throws(f, xs) = try f(xs...); nothing catch e; e end
 
-"Does `g()` infer something on regions, and nothing else?"
-function onregions(g)
-    n = Compiler.REGION_COUNTS.inferred
-    x = g()
-    @test Compiler.REGION_COUNTS.inferred > n
-    return x
-end
-
 @testset "code_typed of $f$(types(xs))" for (f, xs...) in CALLS
     slots, regions = engine(false), engine(true)
-    unopt = onregions(() -> unoptimized(regions, f, types(xs)))
+    for interp in (slots, regions)
+        @test (Compiler.typeinf_frame(interp, Base.method_instance(f, types(xs)), false).regions !== nothing) == (interp === regions)
+    end
+    unopt = unoptimized(regions, f, types(xs))
     rt = unopt.rettype
     old, oldrt = only(code_typed(f, types(xs); optimize=false, interp=slots))
     m = only(methods(f, types(xs)))
@@ -97,7 +92,7 @@ end
         @test unopt.code[i+1] === ReturnNode()
     end
     # who asks for code that is not optimized gets it with all variables, and it is the same from both
-    read, readrt = onregions(() -> only(code_typed(f, types(xs); optimize=false, interp=engine(true))))
+    read, readrt = only(code_typed(f, types(xs); optimize=false, interp=engine(true)))
     @test read.slotnames == old.slotnames && read.slottypes == old.slottypes && read.ssavaluetypes == old.ssavaluetypes && readrt == rt
     @test sprint(show, read) == sprint(show, old)
     opt, optrt = only(code_typed(f, types(xs); interp=regions))
@@ -110,7 +105,7 @@ end
 end
 
 @testset "infer_* of $f$(types(xs))" for (f, xs...) in CALLS
-    ask(g) = (onregions(() -> g(f, types(xs); interp=engine(true))), g(f, types(xs); interp=engine(false)))
+    ask(g) = (g(f, types(xs); interp=engine(true)), g(f, types(xs); interp=engine(false)))
     rt, old = ask(Base.infer_return_type)
     @test rt == old
     new, old = ask(Base.infer_exception_type)
@@ -120,7 +115,7 @@ end
     effects, old = ask(Base.infer_effects)
     @test effects == old
     e === nothing || @test !Compiler.is_nothrow(effects)
-    @test onregions(() -> Base.return_types(f, types(xs); interp=engine(true))) == Any[rt]
+    @test Base.return_types(f, types(xs); interp=engine(true)) == Any[rt]
 end
 @testset "what infer_* says" begin
     interp = engine(true)

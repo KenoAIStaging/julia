@@ -141,7 +141,6 @@ function visit!(interp::AbstractInterpreter, frame::InferenceState, row::Int)
             to = row + 1 # the first region follows its operation directly
             if kind === UnifiedIR.K_TRY
                 visitscope!(interp, frame, env, row)
-                literaleffect!(interp, frame, UnifiedIR.operand(body, row, 1))
                 visitstash!(interp, frame, row, Int(regions.source.stashes.start[first(regions.source.handler_at[to])]))
                 feed = nothing
             else

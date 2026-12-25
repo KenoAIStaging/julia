@@ -7,8 +7,6 @@ using .UnifiedIR: Body, Feed, K_ANYLOOP, K_BLOCK, K_CONTINUE, K_EXIT, K_EXPR, K_
     auxvalue, columnof, feed, isbinder, isoperation, kind, lastrow, location, nregions, nrows, operand, operands, owner,
     regionof, regionrows, regions, target, targetregion, uses
 
-@noinline notwritten(what::String) = throw(ErrorException(what))
-
 """
     Source(src::CodeInfo, variables::Bool=false)::Source
 

@@ -4,13 +4,6 @@
 
 using .UnifiedIR: K_CALL, NOVALUE, Operand, Plan, insertrow!, rowtype, terminator
 
-mutable struct RegionCounts
-    @atomic inferred::Int
-    @atomic refused::Int
-end
-"How many frames have a `Source`, and how many were left to the other engine because their code was refused."
-const REGION_COUNTS = RegionCounts(0, 0)
-
 """
     region_frame(result::InferenceResult, cache_mode::UInt8, interp)::Union{InferenceState,Nothing}
 
@@ -29,11 +22,9 @@ function region_frame(result::InferenceResult, cache_mode::UInt8, interp::Abstra
         should_insert_coverage(def.module, source.src.debuginfo) && return nothing
         frame = InferenceState(result, source, cache_mode, interp)
         showsvariables(interp) && ((frame.regions::RegionState).variables = source.variables)
-        @atomic REGION_COUNTS.inferred += 1
         return frame
     catch e
         isa(e, UnifiedIR.ImportError) || rethrow()
-        @atomic REGION_COUNTS.refused += 1
         return nothing
     end
 end
@@ -200,7 +191,7 @@ function rebuilt_ir(interp::AbstractInterpreter, frame::InferenceState)
                 then = regions.entry[block_for_inst(frame.cfg, i + 1)] !== nothing
                 other = regions.entry[block_for_inst(frame.cfg, first(regionrows(b, last(UnifiedIR.regions(b, i)))))] !== nothing
                 then == other || !has_flag(ir.flag[i], IR_FLAG_NOTHROW) || UnifiedIR.putregion!(p, i, then ? 1 : 2)
-            elseif k === K_TRY && length(UnifiedIR.regions(b, i)) == 2
+            elseif k === K_TRY
                 handler = first(regionrows(b, last(UnifiedIR.regions(b, i))))
                 regions.entry[block_for_inst(frame.cfg, handler)] === nothing && UnifiedIR.drophandler!(p, i)
             end

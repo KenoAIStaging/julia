@@ -23,7 +23,6 @@ function with_lowered_code(interp::AbstractInterpreter, sv::InferenceState, src:
             regions.variables === nothing || show_variables!(interp, new)
         catch e
             isa(e, UnifiedIR.ImportError) || rethrow()
-            @atomic REGION_COUNTS.refused += 1
         end
     end
     new === nothing && (new = InferenceState(result, src, cache_mode, interp))

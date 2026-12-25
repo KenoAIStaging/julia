@@ -344,11 +344,8 @@ function newsubject(frame::InferenceState, X::Int, feed::UnifiedIR.Feed, row::In
         x = UnifiedIR.value(regions.source.ir.body, feed, k)
         UnifiedIR.isrow(x) || continue
         v = UnifiedIR.rowof(x)
-        if v != row
-            # another row with the same value
-            regions.same[v] == row || continue
-            readrow!(frame, v)
-        end
+        # or another row with the same value: if that changes, this edge is followed again, since the current row uses it
+        v == row || regions.same[v] == row || continue
         p = UnifiedIR.binder(regions.source.ir.body, feed, k)
         p == subject && return p
         receiver == 0 && (receiver = p)

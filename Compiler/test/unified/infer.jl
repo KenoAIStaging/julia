@@ -1,24 +1,13 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# Is what inference says true? See inferlib.jl. Both engines have to pass, the one that works on `UnifiedIR` as soon as it is written.
+# Is what inference says true? See inferlib.jl. Both engines have to pass: the one on lowered code, and the one on `UnifiedIR`.
 
 include("setup.jl")
 include("interpreter.jl")
 include("inferlib.jl")
 include("inferprograms.jl")
 
-"Does `InferenceParams(; unified=true)` infer anything on `UnifiedIR`?"
-function iswritten()
-    try
-        s = Session(; unified=true, record=(m -> true))
-        infer(s, identity, (Int,))
-        return haskey(s.counts, :frames_regions)
-    catch e
-        e isa ErrorException && endswith(e.msg, "is not written") || rethrow()
-        return false
-    end
-end
-const ENGINES = iswritten() ? (false, true) : (false,)
+const ENGINES = (false, true) # `unified` of `InferenceParams`
 
 kindsof(faults) = sort!(unique!(Symbol[x.kind for x in faults]))
 

@@ -569,9 +569,9 @@ overlimit(x::Int) = abs(x) + LIMIT
 function useinterpreter()
     interp = MyInterpreter(Base.get_world_counter(), Compiler.InferenceCache(), Dict(), Dict(GlobalRef(@__MODULE__, :LIMIT) => 0.5))
     mi = Base.method_instance(overlimit, (Int,))
-    n = Compiler.REGION_COUNTS.inferred
+    @test Compiler.InferenceState(Compiler.InferenceResult(mi), :no, interp).regions !== nothing
     src = Compiler.typeinf_code(interp, mi, false)
-    @test Compiler.REGION_COUNTS.inferred > n && src.rettype === Float64
+    @test src.rettype === Float64
     found = sort!([s => rt for ((m, s), rt) in interp.calls if m === mi]; by=first)
     @test map(first, found) == findall(x -> Meta.isexpr(x, :call), src.code) && map(last, found) == [Int, Float64]
     @test Base.infer_return_type(overlimit, (Int,)) === Int && overlimit(-1) == 4
