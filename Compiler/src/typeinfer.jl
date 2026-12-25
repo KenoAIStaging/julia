@@ -890,7 +890,7 @@ function finishinfer!(me::InferenceState, interp::AbstractInterpreter, cycleid::
                 me.cache_mode != CACHE_MODE_NULL &&
                 # disable optimization if we've already obtained very accurate result
                 !result_is_constabi(interp, result)
-        if me.regions !== nothing && iscoderead(interp, me)
+        if infers_on_regions(interp) && me.regions !== nothing && iscoderead(interp, me)
             finish_regions!(interp, me)
             src = me.src
         end

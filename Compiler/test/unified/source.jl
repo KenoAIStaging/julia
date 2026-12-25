@@ -243,6 +243,12 @@ end
     frame = Compiler.InferenceState(Compiler.InferenceResult(instance(maybeundefined, Bool)), :no, Overlay{false}())
     # what a package may look at while it infers
     @test frame.regions === nothing && frame.bb_states[1] !== nothing && length(frame.slottypes) == length(code_lowered(maybeundefined)[1].slotnames)
+    # and it does not get the other engine compiled for it
+    calls(f, types, name) = any(x -> occursin(name, string(x)), only(code_typed(f, types))[1].code)
+    for asks in (false, true)
+        @test calls(Compiler.typeinf_local, (Overlay{asks}, Compiler.InferenceState, Compiler.CurrentState), "typeinf_regions") == asks
+        @test calls(Compiler.finishinfer!, (Compiler.InferenceState, Overlay{asks}, Int, IdDict{Core.MethodInstance,Core.CodeInstance}), "finish_regions!") == asks
+    end
 end
 
 ###############

@@ -4887,7 +4887,10 @@ end
 
 function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextresult::CurrentState)
     @assert !is_inferred(frame)
-    frame.regions === nothing || return typeinf_regions(interp, frame, nextresult)
+    # `infers_on_regions` is known when this is compiled, so an interpreter that never asks does not get the other engine compiled
+    if infers_on_regions(interp) && frame.regions !== nothing
+        return typeinf_regions(interp, frame, nextresult)
+    end
     W = frame.ip
     ssavaluetypes = frame.ssavaluetypes
     bbs = frame.cfg.blocks
