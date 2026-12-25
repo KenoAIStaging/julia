@@ -71,6 +71,7 @@ mutable struct Record
     const accesses::Vector{Access}
     const private::IdDict{Any,Bool}          # is this object, made by the body, still unknown outside?
     const stored::IdDict{Any,Dict{Int,Deps}} # by object and field
+    const written::Dict{Int,BitSet}          # by the number of a `setfield!`: what the value depends on, and which field it is
     const returned::BitSet
     const decided::BitSet            # what decides what runs: the conditions of `if`s and clocks, and what a row that may throw uses
     const maybe::Set{Tuple{Int,Int}} # (tick, row): rows that a rule lets run although this run was stopped before them
@@ -78,7 +79,7 @@ mutable struct Record
     steps::Int
     tick::Int
 end
-Record() = Record(Access[], IdDict{Any,Bool}(), IdDict{Any,Dict{Int,Deps}}(), BitSet(), BitSet(), Set{Tuple{Int,Int}}(), false, 0, 0)
+Record() = Record(Access[], IdDict{Any,Bool}(), IdDict{Any,Dict{Int,Deps}}(), Dict{Int,BitSet}(), BitSet(), BitSet(), Set{Tuple{Int,Int}}(), false, 0, 0)
 "What all rows of the region that runs wait for."
 mutable struct Context
     conditions::BitSet
@@ -625,6 +626,9 @@ function recorded(f, m::Machine, i::Int, xs::Vector{Any})
     rec === nothing && (f(); return NODEPS)
     deps = depsof(m, i)
     all = union(BitSet(), map(flat, deps)...)
+    if kind(m.ir.body, i) === K_FOREIGNCALL # what it keeps alive counts with all that was written into it
+        foreach(x -> kept!(all, rec, m.context.before, x), xs[argcount(auxvalue(m.ir.body, i))+1:end])
+    end
     c = m.context
     function new!(kind::Symbol, memory, @nospecialize(value))
         push!(rec.accesses, Access(i, rec.tick, kind, memory, value, memoryorders(m, i, xs), union(all, c.conditions),
@@ -664,6 +668,7 @@ function recorded(f, m::Machine, i::Int, xs::Vector{Any})
         return add(deps[2].fields === nothing || n > length(deps[2].fields) ? NODEPS : deps[2].fields[n], whole)
     elseif g === setfield!
         get!(Dict{Int,Deps}, rec.stored, xs[2])[fieldnumber(xs)] = add(deps[4], flat(deps[3])) # and which field it is
+        rec.written[only(self)] = union(flat(deps[3]), flat(deps[4]))
         haskey(rec.private, xs[2]) || escape!(rec, xs[4])
         return add(deps[4], self)
     elseif k === K_REFINE
@@ -673,6 +678,23 @@ function recorded(f, m::Machine, i::Int, xs::Vector{Any})
     end
     foreach(x -> escape!(rec, x), g isa Core.Builtin && g in (===, isa, isdefined) ? () : passed(m, i, xs))
     return Deps(union(all, self), nothing)
+end
+"""
+Add to `all` what the fields of the object `x` depend on, or of objects in it: what was last written there by one of the
+rows `before`, those that come first because of their place. Another write may as well come later.
+"""
+function kept!(all::BitSet, rec::Record, before::Union{Nothing,BitSet}, @nospecialize(x))
+    (before === nothing || x isa Union{Module,Type,Function,String,Symbol,Number}) && return
+    if ismutable(x)
+        fields = Set{Int}()
+        for n in sort!(collect(before); rev=true)
+            haskey(rec.written, n) || continue
+            object, field = only(rec.accesses[n].memory)
+            object === x && !(field in fields) && (push!(fields, field); union!(all, rec.written[n]))
+        end
+    else
+        foreach(k -> isdefined(x, k) && kept!(all, rec, before, getfield(x, k)), 1:nfields(x))
+    end
 end
 "An object that a `new` made: until it escapes, reads and writes of it order nothing."
 function made!(m::Machine, i::Int)

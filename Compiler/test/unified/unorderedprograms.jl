@@ -298,6 +298,16 @@ example("the same in an ordered block that writes it", HEADER * """
     }
     return %n
   }""", tick => 1, :new => 0, setfield! => 0)
+example("it waits for what the object was made of, also after a write", HEADER * """
+    %a = call tick(:a, %n)
+    block {
+      %o = new Plain(%n, %a)
+      call setfield!(%o, :b, nothing)
+      foreigncall SAFEPOINT (%o)::Nothing
+      exit
+    }
+    return %n
+  }""", tick => 1, :new => 0, setfield! => 0)
 example("which function it is", token("""
     %f = call getter_token(:y, %k)::Core.Const(getfield)
     %p = call tuple(%n, %k)
@@ -324,6 +334,33 @@ example("which type a value has that comes through a join", token("""
     }
     out %o
     %v = call isa(%o, Nothing)"""), tick => 3, isa => 1)
+example("a write of an object by the name that it has outside, stored before all else", HEADER * """
+    block ^B unordered {
+      block {
+        call setfield!(%o, :a, 7)
+        %x = call getfield(%p, :a)
+        exit (%x)
+      }
+      out %y
+      call tick(:a, %y)
+      %p = new Plain(%n, nothing)
+      exit ^B (%p)
+    }
+    out %o
+    return %n
+  }""", tick => 1, setfield! => 0, getfield => 0, :new => 0)
+example("a `foreigncall` waits for a token that was written into what it keeps", HEADER * """
+    %a = call tick(:a, %n)
+    %b = call tick(:b, %n)
+    block {
+      %o = new Plain(%n, %b)
+      call setfield!(%o, :b, %a)
+      foreigncall SAFEPOINT (%o)::Nothing
+      call tick(:c, 1)
+      exit
+    }
+    return %n
+  }""", tick => 3, :new => 0, setfield! => 0)
 example("which field of an object is written", HEADER * """
     %y = call yes(:y, 1)::Core.Const(true)
     %f = call Core.ifelse(%y, 1, 2)

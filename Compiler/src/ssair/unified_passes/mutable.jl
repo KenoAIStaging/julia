@@ -477,6 +477,12 @@ function replacefields!(p::Plan, state::PassState, v::FieldColumns, o::MutableOb
         ok || return nothing
         keepcolumns!(v, nkeep) # The tests need no value.
     end
+    if hasunordered(b) # there, a `foreigncall` waits for what the object was made of, also if that was overwritten
+        for u in o.uses, q in 2:noperands(p, o.row)
+            x = u.row => operand(p, o.row, q)
+            u.what === USE_PRESERVE && !(x in values) && push!(values, x)
+        end
+    end
     isempty(p.ir.columns) || columnsallowfields(v, values) || return nothing
     # Nothing can fail from here on, unless an extra column forbids it.
     makecolumns!(v, state.lattice)

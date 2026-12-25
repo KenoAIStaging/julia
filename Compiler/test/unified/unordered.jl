@@ -59,6 +59,9 @@ const NOTTAKEN = inputs([(false, true, 1, 2), (false, true, 4, 5)])
     object = "%n1 = new Plain(%z1, nothing)\n%x = call setfield!(%n1, :a, 5)\n%r = call getfield(%n1, :a)\nexit (%r)\n"
     yes = "%y = call yes(:y, 1)\n"
     typed = "%p = new %T(3, 1)::Part [flag=0x478]\n%v = call getfield(%p, 1)\n"
+    kept(x) = "%q = new Plain(1, nothing)\n%w = call setfield!(%q, $x)\n"
+    safepoint(x) = "foreigncall SAFEPOINT ($x)::Nothing\n"
+    attempt(x, y, params) = "try ($x) {\n$(y)exit\n} catch {\nparam $params\nexit\n}\n"
     mayfail(T) = "%v = call Core.ifelse(%c, 1, :no)::Union{Int,Symbol}\n%q = new $T(%v, nothing)\n%x = call getfield(%q, 2)\n"
     once(x, t=1) = "ext once($t) {\n$x}\nout %o::Int\n"
     nest = z * step("if %c {\n%b = call tick(:b, %z)\nexit\n} else {\nexit\n}\nexit (1)\n") * "%a = call tick(:a, %o)\n" * r
@@ -134,6 +137,16 @@ const NOTTAKEN = inputs([(false, true, 1, 2), (false, true, 4, 5)])
             (false, "its result waits for all of that", once(a * "return 1\n") * b("%o") * r, once(a * "return 1\n") * b(1) * r),
             (true, "but not for what stands beside it", join("call tick(:x$k, 1)\n" for k in 1:6) * once(a * "return 1\n") * b("%o") * r,
                 join("call tick(:x$k, 1)\n" for k in 1:6) * once(a * "return 1\n") * b("%o") * r),
+            (false, "which field is written", yes * "%i = call Core.ifelse(%y, 1, 2)\n" * step(kept("%i, 7") * "%v = call getfield(%q, 1)\nexit (%v)\n") * b("%o") * r,
+                yes * b(7) * r),
+            (false, "what was written into an object that is kept", a * step(kept(":b, %a") * safepoint("%q") * b(1) * "exit (1)\n") * r,
+                a * step(safepoint("%n") * b(1) * "exit (1)\n") * r),
+            (true, "the same, but what is kept instead waits", a * step(kept(":b, %a") * safepoint("%q") * b(1) * "exit (1)\n") * r,
+                a * step(safepoint("%a") * b(1) * "exit (1)\n") * r),
+            (true, "a write beside it, which may as well come later", a * "%q = new Plain(1, nothing)\n%w = call setfield!(%q, :b, %a)\n" * step(safepoint("%q") * b(1) * "exit (1)\n") * r,
+                a * step(safepoint("%n") * b(1) * "exit (1)\n") * r),
+            (true, "the side of an `ifelse` that is never taken throws", "%s = call strict(%n)\n" * attempt("undef", "%x = call Core.ifelse(false, %s, 0)\n" * b("%x"), "%e") * r,
+                "%s = call strict(%n)\n" * attempt("undef", b(0), "%e") * r, inputs([(true, true, 3, 2)])),
             (false, "a check is gone", "%s = call strict(%n)\n" * b(1) * r, b(1) * r, inputs([(true, true, 3, 2)]))]
         e = judged(right, HEADER * before * "}", HEADER * after * "}", isempty(ticks) ? EVEN : ticks[1])
         (e === nothing) == right || println(name, ": ", something(e, "nothing found"))
