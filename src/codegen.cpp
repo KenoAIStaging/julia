@@ -5517,7 +5517,7 @@ static bool emit_builtin_call(jl_codectx_t &ctx, jl_cgval_t *ret, jl_value_t *f,
             }
         }
         else if (fld.typ == (jl_value_t*)jl_long_type) {
-            if (ctx.vaSlot > 0) {
+            if (ctx.vaSlot > 0 && (order == jl_memory_order_notatomic || order == jl_memory_order_unspecified)) {
                 // optimize VA tuple
                 if (LoadInst *load = dyn_cast_or_null<LoadInst>(obj.V)) {
                     if (load->getPointerOperand() == ctx.slots[ctx.vaSlot].boxroot && ctx.argArray) {
@@ -5592,6 +5592,10 @@ static bool emit_builtin_call(jl_codectx_t &ctx, jl_cgval_t *ret, jl_value_t *f,
                             ptrobj.aliasinfo, nullptr, isboxed, AtomicOrdering::NotAtomic, false);
                     return true;
                 }
+
+                bool maybeatomic = !jl_struct_try_layout(utt) || utt->name->atomicfields != NULL;
+                if (order != jl_memory_order_unspecified && !(order == jl_memory_order_notatomic && !maybeatomic))
+                    return false; // whether the order is allowed depends on the field
 
                 // Unknown object, but field known to be integer
                 vidx = ctx.builder.CreateSub(vidx, ConstantInt::get(ctx.types().T_size, 1));
