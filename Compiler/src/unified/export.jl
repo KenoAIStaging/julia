@@ -913,16 +913,9 @@ end
 "Are there `loopinfo` rows of loop `L`?"
 function hasloopinfo(x::Layout, L::Int)
     for i in x.loopinfo
-        innermostloop(x.ir.body, Int(i)) == L && return true
+        innermostloop(x.ir.body, regionof(x.ir.body, Int(i))) == L && return true
     end
     return false
-end
-function innermostloop(b::Body, i::Int)
-    X = owner(b, regionof(b, i))
-    while X != 0 && kind(b, X) !== K_ANYLOOP
-        X = owner(b, regionof(b, X))
-    end
-    return X
 end
 "The `loopinfo` rows of loop `L` go right before a jump back: code generation gives them to the next one."
 function loopinfo!(x::Layout, L::Int)
@@ -931,7 +924,7 @@ function loopinfo!(x::Layout, L::Int)
     rest = Int32[]
     for j in x.loopinfo
         i = Int(j)
-        X = innermostloop(b, i)
+        X = innermostloop(b, regionof(b, i))
         if X == L
             add!(x, i, auxvalue(b, i), rowtype(x.ir, i), rowflag(x.ir, i))
         elseif X != 0

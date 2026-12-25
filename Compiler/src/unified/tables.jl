@@ -565,6 +565,15 @@ control flow, and `kind(b, i) === K_ANYLOOP` finds both. A pass that has not tho
 headers uses `isloop` and treats the other form as an operation that it does not know.
 """
 isloop(b::Body, i::Int) = kind(b, i) === K_ANYLOOP && length(regions(b, i)) == 1
+"The innermost `loop`, of any form, that region `r` is in; 0 if there is none."
+function innermostloop(b::Body, r::Int)
+    while r != 1
+        X = owner(b, r)
+        kind(b, X) === K_ANYLOOP && return X
+        r = parent(b, r)
+    end
+    return 0
+end
 
 #########
 # joins #

@@ -1443,7 +1443,7 @@ function otherexpression!(c::Import, s::Int, x::Expr, q::Facts)
     elseif head === :cfunction
         return partlyfixed!(c, s, K_CFUNCTION, x, length(args), 2, q)
     elseif head === :loopinfo
-        return valuerow!(c, s, K_LOOPINFO, literal!(c.b, x), noperands(c), q)
+        return ismarking(c, s) ? valuerow!(c, s, K_LOOPINFO, literal!(c.b, x), noperands(c), q) : NOVALUE
     elseif head === :meta
         c.meta === nothing && (c.meta = Expr[])
         push!(c.meta::Vector{Expr}, x)
@@ -1461,6 +1461,13 @@ function otherexpression!(c::Import, s::Int, x::Expr, q::Facts)
         push!(y.args, a)
     end
     return valuerow!(c, s, K_EXPR, literal!(c.b, y), start, q)
+end
+
+"Is the innermost `loop` around the next row the one that the `loopinfo` in statement `s` is about?"
+function ismarking(c::Import, s::Int)
+    l = c.hasloopinfo && c.node != 0 ? Int(c.nodes.marked[s]) : 0
+    r = l == 0 ? 0 : Int(c.walk.region[l])
+    return r != 0 && innermostloop(c.b.ir.body, c.b.region) == owner(c.b.ir.body, r)
 end
 
 "What a `foreigncall` calls: is it a value, and not a name in a `tuple`?"

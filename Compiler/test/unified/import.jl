@@ -836,6 +836,129 @@ end
     @test regionof(ir.body, row(ir, K_RETURN)) in regions(ir.body, row(ir, K_TRY))
 end
 
+"The `loopinfo` rows of `ir`, and what `mark` calls are in the same region: `:inner` or `:outer`."
+function markedloops(ir::IR)
+    b = ir.body
+    return Any[Any[literal(b, operand(b, j, 2)) for j in regionrows(b, UnifiedIR.regions(b, UnifiedIR.innermostloop(b, regionof(b, i)))[1])
+                   if kind(b, j) === K_CALL && noperands(b, j) == 2 && isliteral(operand(b, j, 2))]
+               for i in 1:nrows(b) if kind(b, i) === K_LOOPINFO]
+end
+const LOOPINFO = Expr(:loopinfo, Symbol("julia.simdloop"), nothing)
+@testset "loopinfo" begin
+    fs = @eval Any[
+        # The marked loop is the innermost one around the mark in the text, and it has to be a loop here too.
+        function never_back(x) # both start at the same statement
+            @label outer
+            @label inner
+            x(1)
+            $LOOPINFO
+            false && @goto inner
+            x(2) || return
+            @goto outer
+        end => Any[],
+        function breaks_at_once(x)
+            while x(2)
+                while true
+                    x(1)
+                    $LOOPINFO
+                    break
+                end
+            end
+        end => Any[],
+        function no_loop(x)
+            while true
+                x(1)
+                $LOOPINFO
+                break
+            end
+            while x(2) end
+        end => Any[],
+        function no_control_flow(x)
+            $LOOPINFO
+            x(1)
+        end => Any[],
+        function on_the_way_out(x)
+            while true
+                x(2)
+                while true
+                    x(1) && return
+                    if x(3)
+                        x(4)
+                        $LOOPINFO
+                        break
+                    end
+                end
+            end
+        end => Any[],
+        function same_header(x) # one loop here, but only its inner part is marked
+            @label outer
+            @label inner
+            x(1)
+            $LOOPINFO
+            x(3) && @goto inner
+            x(2) || return
+            @goto outer
+        end => Any[],
+        function inside_another(x) # the end of the outer loop stands in the inner one
+            @label outer
+            x(2)
+            @label inner
+            x(1) || return
+            if x(3)
+                x(5)
+                @goto outer
+            end
+            if x(4)
+                x(6)
+                $LOOPINFO
+                @goto outer
+            end
+            @goto inner
+        end => Any[],
+        # These are marked.
+        function plain(x)
+            while x(1)
+                $LOOPINFO
+            end
+        end => Any[1],
+        function inner(x)
+            while x(2)
+                while x(1)
+                    $LOOPINFO
+                end
+            end
+        end => Any[1],
+        function outer(x)
+            while x(1)
+                while x(2) end
+                $LOOPINFO
+            end
+        end => Any[1],
+        function continues(x)
+            for i in x
+                x(1)
+                i && continue
+                $LOOPINFO
+            end
+        end => Any[1],
+        function several_jumps(x)
+            @label l
+            x(1) && @goto l
+            x(3) || return
+            $LOOPINFO
+            @goto l
+        end => Any[1]]
+    for (f, loops) in fs
+        marked = markedloops(fromlowered(f))
+        @test length(marked) == length(loops) && all(k -> loops[k] in marked[k], eachindex(loops))
+        # The same if the types are known. (`x` is no function then.)
+        marked = markedloops(frominferred(f, (Any,)))
+        @test length(marked) == length(loops) && all(k -> loops[k] in marked[k], eachindex(loops))
+    end
+    # in optimized code a jump leads to a block
+    @test nkind(fromoptimized(fs[end-3][1], (Any,)), K_LOOPINFO) == 1
+end
+
 @testset "expressions" begin
     x = SSAValue
     call = Expr(:foreigncall, Expr(:tuple, QuoteNode(:getpid)), Cint, Core.svec(Any), 0, QuoteNode(:ccall), Argument(2))

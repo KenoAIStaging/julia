@@ -813,7 +813,7 @@ function copyrow!(w::Rewrite, i::Int)
         hashandler(w, aux) || return nothing
     elseif k === K_LOOPINFO
         # It belongs to the innermost loop around it. If that goes, it must not become a part of the next one.
-        L = innerloop(b, i)
+        L = innermostloop(b, regionof(b, i))
         L == 0 || isloopstill(w, L) || return nothing
     end
     pool = w.b.ir.body.operands
@@ -869,15 +869,6 @@ end
 hashandler(w::Rewrite, T::Int) = w.region[regionof(w.old.body, T + 1)+1] != 0
 "Is the operation in row `L`, a `loop`, one in the new body too?"
 isloopstill(w::Rewrite, L::Int) = w.map[L] !== NOVALUE && kind(w.b.ir.body, rowof(w.map[L])) === K_ANYLOOP
-function innerloop(b::Body, i::Int)
-    r = regionof(b, i)
-    while r != 1
-        X = owner(b, r)
-        kind(b, X) === K_ANYLOOP && return X
-        r = parent(b, r)
-    end
-    return 0
-end
 
 # The operands of a row that feeds a join, some of whose columns may be new or gone. Not for a `stash`.
 function feedoperands!(w::Rewrite, f::Feed)

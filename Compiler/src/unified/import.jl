@@ -70,6 +70,7 @@ struct Nodes
     firstphi::Vector{Int32} # those of node `v` are `phis[firstphi[v]:firstphi[v+1]-1]`
     phivalues::Vector{Int32} # see `findphivalues!`
     phioffset::Vector{Int32}
+    marked::Vector{Int32}   # of a `loopinfo` statement: its loop, or 0, see `findmarkedloops!`
 end
 
 "The body of a `try`, or its handler, around some code."
@@ -269,6 +270,7 @@ mutable struct Import
     const g::Graph
     const nodes::Nodes
     hastry::Bool
+    hasloopinfo::Bool
     const handlers::Handlers
     const places::Places
     nlive::Int              # how many variables are live between nodes ...
@@ -376,6 +378,7 @@ function importcode(src::Code, argtypes::Vector{Any}, trace::Union{Nothing,Trace
     end
     if findnodes!(c)
         analyze!(c.g)
+        c.hasloopinfo && findmarkedloops!(c)
         c.hastry && findcontexts!(c)
         isempty(c.nodes.phis) || findphivalues!(c)
         placenodes!(c)
@@ -461,11 +464,14 @@ function findstarts!(c::Import)
     end
     split = length(starts) > 2
     phisfrom, lastphi = 1, 0 # only phis and deleted statements (`nothing`) from the one to the other
-    c.hastry = false
+    c.hastry = c.hasloopinfo = false
     for s in 1:n
         x = code[s]
         if isa(x, Expr) # the usual case
-            x.head === :leave || continue
+            if x.head !== :leave
+                x.head === :loopinfo && (c.hasloopinfo = true)
+                continue
+            end
         elseif isa(x, PhiNode)
             push!(phis, s)
             split = true
@@ -714,6 +720,44 @@ function lastupsilon(c::Import, x::PhiCNode, h::Int, u::Int)
         u = d
     end
     throw(ImportError("a jump back to a handler does not set its state"))
+end
+
+"""
+Find the loop of each `loopinfo`: the innermost one around it in the text of the code, where a loop goes from its header to the jump
+back. That jump is there even if control never gets to it. Then there is no loop, and what is said about it must not become a part
+of the next one around it.
+"""
+function findmarkedloops!(c::Import)
+    code = c.src.stmts
+    marked = zeros!(c.nodes.marked, length(code))
+    jumps = NTuple{2,Int}[] # jumps back, and to where: all those around statement `s`, the innermost last
+    for s in length(code):-1:1
+        x = code[s]
+        isdeleted(c, x) && (x = (x::Core.Const).val)
+        if isa(x, GotoNode)
+            to = c.src.blocklabels ? c.src.starts[x.label] : x.label
+            to <= s && push!(jumps, (s, to))
+        elseif isa(x, Expr) && x.head === :loopinfo
+            while !isempty(jumps) && jumps[end][2] > s
+                pop!(jumps)
+            end
+            isempty(jumps) || (marked[s] = repeatedby(c, nodeof(c, jumps[end][1])))
+        end
+    end
+    return nothing
+end
+"The loop that ends with node `u`, which jumps back to its header, or 0."
+function repeatedby(c::Import, u::Int)
+    g = c.g
+    isreachable(g, u) && c.nodes.ending[u] === END_JUMP || return 0
+    h = Int(g.succ1[u])
+    l = Int(g.headerof[h])
+    l != 0 && !isirreducible(g, l) && dominates(g, h, u) || return 0
+    for e in edges(g, h)
+        v = Int(g.source[e])
+        v > u && dominates(g, h, v) && return 0 # The loop goes on behind `u`: two with one header are one here.
+    end
+    return l
 end
 
 ####################
