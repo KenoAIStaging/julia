@@ -209,6 +209,10 @@ to enable flow-sensitive analysis.
 
 A frame that is inferred on `UnifiedIR` has no local variables but its arguments. There, `SlotNumber(i)` is
 row `i`, which is argument `i` if there is one, and the table is an [`Environment`](@ref).
+
+The rules for calls only pass it on. So they take it as `@nospecialize(vtypes::Union{VarTable,Nothing})`: otherwise each of them, the
+largest functions of inference, is compiled three times. A closure must not capture such an argument, since its type would depend
+on it: it captures a [`StatementState`](@ref) that has it.
 """
 const VarTable = Union{Vector{VarState},Environment}
 
@@ -770,6 +774,16 @@ another form: `bb_states` is empty, there are no variables but the arguments, `c
 """
 infers_on_regions(::AbstractInterpreter) = false
 infers_on_regions(::NativeInterpreter) = true
+
+"""
+    regionstate([interp::AbstractInterpreter,] sv::InferenceState)::Union{RegionState,Nothing}
+
+`sv.regions`. For an interpreter that never asks for it, it is known to be `nothing` where the caller is compiled. So whoever chooses between
+the two forms of a frame has to do it with this, or the code for both is compiled for each interpreter. Give it `interp` if it is there:
+often its type is known better than that of `sv`.
+"""
+regionstate(interp::AbstractInterpreter, sv::InferenceState) = infers_on_regions(interp) ? sv.regions : nothing
+regionstate(sv::InferenceState{I}) where {I<:AbstractInterpreter} = regionstate(sv.interp::I, sv)
 
 function InferenceState(result::InferenceResult, cache_mode::UInt8, interp::AbstractInterpreter)
     # prepare an InferenceState object for inferring lambda

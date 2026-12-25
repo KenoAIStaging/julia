@@ -116,11 +116,12 @@ end
 widen_call_result(::AbstractInterpreter, si::StmtInfo, state::CallInferenceState, ::AbsIntState) =
     call_result_unused(si) && !(state.rettype === Bottom)
 
-function abstract_call_gf_by_type(interp::AbstractInterpreter, @nospecialize(func),
+@nospecializeinfer function abstract_call_gf_by_type(interp::AbstractInterpreter, @nospecialize(func),
                                   arginfo::ArgInfo, si::StmtInfo, @nospecialize(atype),
-                                  vtypes::Union{VarTable,Nothing}, sv::AbsIntState, max_methods::Int)
+                                  @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState, max_methods::Int)
     𝕃ₚ, 𝕃ᵢ = ipo_lattice(interp), typeinf_lattice(interp)
     ⊑ₚ, ⊔ₚ, ⊔ᵢ  = partialorder(𝕃ₚ), join(𝕃ₚ), join(𝕃ᵢ)
+    sstate = StatementState(vtypes, si.saw_latestworld) # for the closures, see `VarTable`
     argtypes = arginfo.argtypes
     if si.saw_latestworld
         add_remark!(interp, sv, "Cannot infer call, because we previously saw :latestworld")
@@ -296,7 +297,7 @@ function abstract_call_gf_by_type(interp::AbstractInterpreter, @nospecialize(fun
             if sv isa InferenceState && fargs !== nothing
                 state.slotrefinements = collect_slot_refinements(𝕃ᵢ, applicable, argtypes, fargs, sv)
             end
-            state.rettype = from_interprocedural!(interp, state.rettype, sv, arginfo, state.conditionals, vtypes)
+            state.rettype = from_interprocedural!(interp, state.rettype, sv, arginfo, state.conditionals, sstate.vtypes)
             if widen_call_result(interp, si, state, sv)
                 add_remark!(interp, sv, "Call result type was widened")
                 # Encode the decision as a local `Any` in `state.rettype`, which flows into
@@ -458,8 +459,8 @@ In such cases `maybecondinfo` should be either of:
 When we deal with multiple `MethodMatch`es, it's better to precompute `maybecondinfo` by
 `tmerge`ing argument signature types of each method call.
 """
-function from_interprocedural!(interp::AbstractInterpreter, @nospecialize(rt), sv::AbsIntState,
-                               arginfo::ArgInfo, @nospecialize(maybecondinfo), vtypes::Union{VarTable,Nothing})
+@nospecializeinfer function from_interprocedural!(interp::AbstractInterpreter, @nospecialize(rt), sv::AbsIntState,
+                               arginfo::ArgInfo, @nospecialize(maybecondinfo), @nospecialize(vtypes::Union{VarTable,Nothing}))
     rt = collect_limitations!(rt, sv)
     if isa(rt, InterMustAlias)
         rt = from_intermustalias(typeinf_lattice(interp), rt, arginfo, vtypes, sv)
@@ -482,7 +483,7 @@ function collect_limitations!(@nospecialize(typ), sv::InferenceState)
     return typ
 end
 
-function from_intermustalias(𝕃ᵢ::AbstractLattice, rt::InterMustAlias, arginfo::ArgInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function from_intermustalias(𝕃ᵢ::AbstractLattice, rt::InterMustAlias, arginfo::ArgInfo, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     fargs = arginfo.fargs
     if fargs !== nothing && 1 ≤ rt.slot ≤ length(fargs)
         subject = refinement_subject(fargs[rt.slot], vtypes, sv)
@@ -497,8 +498,8 @@ function from_intermustalias(𝕃ᵢ::AbstractLattice, rt::InterMustAlias, argin
     return widenmustalias(rt)
 end
 
-function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::AbsIntState,
-                               arginfo::ArgInfo, @nospecialize(maybecondinfo), vtypes::Union{VarTable,Nothing})
+@nospecializeinfer function from_interconditional(𝕃ᵢ::AbstractLattice, @nospecialize(rt), sv::AbsIntState,
+                               arginfo::ArgInfo, @nospecialize(maybecondinfo), @nospecialize(vtypes::Union{VarTable,Nothing}))
     has_conditional(𝕃ᵢ, sv) || return widenconditional(rt)
     (; fargs, argtypes) = arginfo
     fargs === nothing && return widenconditional(rt)
@@ -1669,7 +1670,7 @@ function foreach_slot_source(f::F, @nospecialize(arg), sv::InferenceState) where
 end
 
 # Whether `slot` still has the definition `def` at the current statement.
-function slot_has_def(slot::SlotNumber, def::Union{Int,Nothing}, vtypes::Union{VarTable,Nothing},
+@nospecializeinfer function slot_has_def(slot::SlotNumber, def::Union{Int,Nothing}, @nospecialize(vtypes::Union{VarTable,Nothing}),
                       sv::InferenceState)
     def === nothing && return true
     def == typemin(Int) && return false
@@ -1681,7 +1682,7 @@ end
 
 # Whether `arg` holds the value of slot `slot` from its current definition `ssadef`.
 function holds_slot_value(@nospecialize(arg), slot::Int, ssadef::Int, sv::InferenceState)
-    sv.regions === nothing || return statementrow(arg) == slot
+    regionstate(sv) === nothing || return statementrow(arg) == slot
     return foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
         slot_id(s) == slot && (def === nothing || def == ssadef) ? true : nothing
     end === true
@@ -1689,10 +1690,11 @@ end
 holds_slot_value(@nospecialize(arg), ::Int, ::Int, ::IRInterpretationState) = false
 
 # A slot whose current value `arg` holds, to attach a `Conditional` or `MustAlias` to.
-function ssa_def_slot(@nospecialize(arg), vtypes::Union{VarTable,Nothing}, sv::InferenceState)
-    sv.regions === nothing || return region_subject(arg, sv)
+@nospecializeinfer function ssa_def_slot(@nospecialize(arg), @nospecialize(vtypes::Union{VarTable,Nothing}), sv::InferenceState)
+    regionstate(sv) === nothing || return region_subject(arg, sv)
+    sstate = StatementState(vtypes, false) # for the closure, see `VarTable`
     return foreach_slot_source(arg, sv) do s::SlotNumber, def::Union{Int,Nothing}
-        slot_has_def(s, def, vtypes, sv) ? s : nothing
+        slot_has_def(s, def, sstate.vtypes, sv) ? s : nothing
     end
 end
 # In a frame on `UnifiedIR` each row is its own variable. The value of a constant that was loaded is none: a test says
@@ -1733,25 +1735,27 @@ ssa_def_slot(@nospecialize(arg), ::Union{VarTable,Nothing}, ::IRInterpretationSt
 # whose type the refinement narrows. An operand has a subject if it holds the current value of one.
 
 # The state of variable or argument `e` at the current statement, or `nothing` if it is not known.
-operand_state(e::Union{SlotNumber,Argument}, vtypes::Union{VarTable,Nothing}, ::AbsIntState) =
+operand_state(e::Union{SlotNumber,Argument}, @nospecialize(vtypes::Union{VarTable,Nothing}), ::AbsIntState) =
     vtypes === nothing ? nothing : vtypes[slot_id(e)]
 
 # The subject whose current value operand `arg` holds, or `nothing`.
-function refinement_subject(@nospecialize(arg), vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function refinement_subject(@nospecialize(arg), @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     slot = ssa_def_slot(arg, vtypes, sv)
     return slot === nothing ? nothing : slot_id(slot)
 end
 
 # The definition of `subject` that is current, for the `ssadef` of a new `Conditional` or `MustAlias`.
-function subject_def(subject::Int, vtypes::Union{VarTable,Nothing}, ::AbsIntState)
+@nospecializeinfer function subject_def(subject::Int, @nospecialize(vtypes::Union{VarTable,Nothing}), ::AbsIntState)
     @assert vtypes !== nothing
-    return vtypes[subject].ssadef
+    return current_ssadef(subject, vtypes)
 end
+@nospecializeinfer current_ssadef(slot::Int, @nospecialize(vtypes::VarTable)) =
+    isa(vtypes, Environment) ? 0 : vtypes[slot].ssadef # a row has one definition
 
 # The subject that the signature of a call refines when operand `arg` is passed to it, or `nothing`.
 # Other than `refinement_subject` this does not look through SSA values.
 function refinable_operand(@nospecialize(arg), sv::InferenceState)
-    if sv.regions !== nothing
+    if regionstate(sv) !== nothing
         slot = region_subject(arg, sv)
         return slot === nothing ? nothing : slot_id(slot)
     end
@@ -1764,7 +1768,7 @@ end
 # where the narrowest one of a subject counts. Only `typeinf_local` reads it.
 function add_refinement!(refinements::Union{Nothing,Vector{Any}}, subject::Int, @nospecialize(typ),
                          sv::InferenceState; replace::Bool=true)
-    if sv.regions !== nothing
+    if regionstate(sv) !== nothing
         refinements === nothing && (refinements = Any[])
         if !replace
             for refinement in refinements
@@ -1796,8 +1800,8 @@ AbstractIterationResult(cti::Vector{Any}, info::MaybeAbstractIterationInfo) =
 # refine its type to an array of element types.
 # Union of Tuples of the same length is converted to Tuple of Unions.
 # returns an array of types
-function precise_container_type(interp::AbstractInterpreter, @nospecialize(itft), @nospecialize(typ),
-                                vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function precise_container_type(interp::AbstractInterpreter, @nospecialize(itft), @nospecialize(typ),
+                                @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     if isa(typ, PartialStruct)
         widet = unwrap_unionall(typ.typ)
         if isa(widet, DataType)
@@ -1912,7 +1916,7 @@ mutable struct AbstractIterationState
     const ret::Vector{Any}
     call2future::Future{CallMeta}
     function AbstractIterationState(
-            @nospecialize(iteratef), @nospecialize(itertype), vtypes::Union{VarTable,Nothing},
+            @nospecialize(iteratef), @nospecialize(itertype), @nospecialize(vtypes::Union{VarTable,Nothing}),
             iterateresult::Future{AbstractIterationResult}, call1future::Future{CallMeta}
         )
         return new(
@@ -1932,8 +1936,8 @@ struct InferIterate2Arg
 end
 
 # simulate iteration protocol on container type up to fixpoint
-function abstract_iteration(interp::AbstractInterpreter, @nospecialize(itft), @nospecialize(itertype),
-                            vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_iteration(interp::AbstractInterpreter, @nospecialize(itft), @nospecialize(itertype),
+                            @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     if isa(itft, Const)
         iteratef = itft.val
     else
@@ -2108,8 +2112,9 @@ mutable struct AbstractApplyState
 end
 
 # do apply(af, fargs...), where af is a function value
-function abstract_apply(interp::AbstractInterpreter, argtypes::Vector{Any}, si::StmtInfo,
-                        vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_apply(interp::AbstractInterpreter, argtypes::Vector{Any}, si::StmtInfo,
+                        @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
+    sstate = StatementState(vtypes, si.saw_latestworld) # for the closure, see `VarTable`
     itft = Core.Box(argtype_by_index(argtypes, 2))
     aft = argtype_by_index(argtypes, 3)
     (itft.contents === Bottom || aft === Bottom) && return Future(CallMeta(Bottom, Any, EFFECTS_THROWS, NoCallInfo()))
@@ -2157,7 +2162,7 @@ function abstract_apply(interp::AbstractInterpreter, argtypes::Vector{Any}, si::
                 ti = state.argtypesi[state.j]
                 state.j += 1
                 if !isvarargtype(ti)
-                    state.ctfuture = precise_container_type(interp, itft.contents, ti, vtypes, sv)::Future{AbstractIterationResult}
+                    state.ctfuture = precise_container_type(interp, itft.contents, ti, sstate.vtypes, sv)::Future{AbstractIterationResult}
                     if !isready(state.ctfuture)
                         state.nextstate = 0x1
                         return false
@@ -2165,7 +2170,7 @@ function abstract_apply(interp::AbstractInterpreter, argtypes::Vector{Any}, si::
                     end
                     (;cti, info, ai_effects) = state.ctfuture[]
                 else
-                    state.ctfuture = precise_container_type(interp, itft.contents, unwrapva(ti), vtypes, sv)::Future{AbstractIterationResult}
+                    state.ctfuture = precise_container_type(interp, itft.contents, unwrapva(ti), sstate.vtypes, sv)::Future{AbstractIterationResult}
                     if !isready(state.ctfuture)
                         state.nextstate = 0x2
                         return false
@@ -2238,7 +2243,7 @@ function abstract_apply(interp::AbstractInterpreter, argtypes::Vector{Any}, si::
                     break
                 end
             end
-            state.callfuture = abstract_call(interp, ArgInfo(nothing, ct), si, vtypes, sv)::Future{CallMeta}
+            state.callfuture = abstract_call(interp, ArgInfo(nothing, ct), si, sstate.vtypes, sv)::Future{CallMeta}
             if !isready(state.callfuture)
                 state.nextstate = 0x3
                 return false
@@ -2339,8 +2344,8 @@ end
     return ConditionalTypes(thentype, elsetype)
 end
 
-function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs, argtypes)::ArgInfo,
-                               vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_call_builtin(interp::AbstractInterpreter, f::Builtin, (; fargs, argtypes)::ArgInfo,
+                               @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     @nospecialize f
     la = length(argtypes)
     𝕃ᵢ = typeinf_lattice(interp)
@@ -2617,7 +2622,7 @@ function invoke_ci_argtypes_valid(@nospecialize(argtype), ci::CodeInstance)
     return !isa(defdef, Method) || argtype <: defdef.sig
 end
 
-function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     argtypes = arginfo.argtypes
     ft′ = argtype_by_index(argtypes, 2)
     ft = widenconst(ft′)
@@ -2695,6 +2700,7 @@ function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::Stmt
     ft′_box = Core.Box(ft′)
     lookupsig_box = Core.Box(lookupsig)
     invokecall = InvokeCall(types)
+    sstate = StatementState(vtypes, si.saw_latestworld) # for the closure, see `VarTable`
     return Future{CallMeta}(mresult, interp, sv) do result, interp, sv
         (; rt, exct, effects, edge, call_result) = result
         local ft′ = ft′_box.contents
@@ -2727,7 +2733,7 @@ function abstract_invoke(interp::AbstractInterpreter, arginfo::ArgInfo, si::Stmt
                 call_result = const_result
             end
         end
-        rt = from_interprocedural!(interp, rt, sv, arginfo′, sig, vtypes)
+        rt = from_interprocedural!(interp, rt, sv, arginfo′, sig, sstate.vtypes)
         info = InvokeCallInfo(edge, match, call_result, lookupsig_box.contents,
             result.needs_mi_edge)
         if !match.fully_covers
@@ -2745,7 +2751,7 @@ function invoke_rewrite(xs::Vector{Any})
     return newxs
 end
 
-function abstract_finalizer(interp::AbstractInterpreter, argtypes::Vector{Any}, vtypes, sv::AbsIntState)
+@nospecializeinfer function abstract_finalizer(interp::AbstractInterpreter, argtypes::Vector{Any}, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     if length(argtypes) == 3
         finalizer_argvec = Any[argtypes[2], argtypes[3]]
         call = abstract_call(interp, ArgInfo(nothing, finalizer_argvec), StmtInfo(false, false), vtypes, sv, #=max_methods=#1)::Future
@@ -3072,8 +3078,8 @@ function svec_apply_argtypes(𝕃::AbstractLattice, fargs::Vector{Any}, argtypes
 end
 
 # call where the function is known exactly
-function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
-        arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing},
+@nospecializeinfer function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
+        arginfo::ArgInfo, si::StmtInfo, @nospecialize(vtypes::Union{VarTable,Nothing}),
         sv::AbsIntState, max_methods::Int = get_max_methods(interp, f, sv))
     (; fargs, argtypes) = arginfo # don't reassign `argtypes`: closures below capture it
     la = length(argtypes)
@@ -3248,8 +3254,8 @@ function abstract_call_known(interp::AbstractInterpreter, @nospecialize(f),
     return call
 end
 
-function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::PartialOpaque,
-    arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState, check::Bool=true)
+@nospecializeinfer function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::PartialOpaque,
+    arginfo::ArgInfo, si::StmtInfo, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState, check::Bool=true)
     sig = argtypes_to_type(arginfo.argtypes)
     tt = closure.typ
     ocargsig = rewrap_unionall((unwrap_unionall(tt)::DataType).parameters[1], tt)
@@ -3269,6 +3275,7 @@ function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::Part
     match = MethodMatch(sig, Core.svec(), ocmethod, sig <: ocsig)
     mresult = abstract_call_method(interp, ocmethod, sig, Core.svec(), false, si, sv)
     ocsig_box = Core.Box(ocsig)
+    sstate = StatementState(vtypes, si.saw_latestworld) # for the closure, see `VarTable`
     return Future{CallMeta}(mresult, interp, sv) do result, interp, sv
         (; rt, exct, effects, call_result, edge, edgecycle) = result
         𝕃ₚ = ipo_lattice(interp)
@@ -3300,7 +3307,7 @@ function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::Part
                 exct = exct ⊔ TypeError
             end
         end
-        rt = from_interprocedural!(interp, rt, sv, arginfo, match.spec_types, vtypes)
+        rt = from_interprocedural!(interp, rt, sv, arginfo, match.spec_types, sstate.vtypes)
         info = OpaqueClosureCallInfo(edge, match, call_result, result.needs_mi_edge)
         return CallMeta(rt, exct, effects, info)
     end
@@ -3315,8 +3322,8 @@ function most_general_argtypes(closure::PartialOpaque)
     return Any[argt.parameters...]
 end
 
-function abstract_call_unknown(interp::AbstractInterpreter, @nospecialize(ft),
-                               arginfo::ArgInfo, si::StmtInfo, vtypes::Union{VarTable,Nothing},
+@nospecializeinfer function abstract_call_unknown(interp::AbstractInterpreter, @nospecialize(ft),
+                               arginfo::ArgInfo, si::StmtInfo, @nospecialize(vtypes::Union{VarTable,Nothing}),
                                sv::AbsIntState, max_methods::Int)
     if isa(ft, PartialOpaque)
         newargtypes = copy(arginfo.argtypes)
@@ -3346,8 +3353,8 @@ function abstract_call_unknown(interp::AbstractInterpreter, @nospecialize(ft),
 end
 
 # call where the function is any lattice element
-function abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo,
-                       vtypes::Union{VarTable,Nothing}, sv::AbsIntState, max_methods::Int=typemin(Int))
+@nospecializeinfer function abstract_call(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo,
+                       @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState, max_methods::Int=typemin(Int))
     ft = widenslotwrapper(arginfo.argtypes[1])
     f = singleton_type(ft)
     if f === nothing
@@ -3476,7 +3483,7 @@ function collect_argtypes(interp::AbstractInterpreter, ea::Vector{Any}, sstate::
             return nothing
         end
         argtypes[i] = widen_stale_slotwrapper(ai, sstate.vtypes, sv)
-        if sv isa InferenceState && sstate.vtypes isa Environment
+        if sv isa InferenceState && regionstate(interp, sv) !== nothing && sstate.vtypes isa Environment
             argtypes[i] = operandwrapper(typeinf_lattice(interp), sv, sstate.vtypes, ea, argtypes[i])
         end
     end
@@ -3486,12 +3493,12 @@ end
 # A `Conditional` or `MustAlias` whose slot has been reassigned since it was formed no
 # longer describes the slot's current value, so it must not reach the callee, where it
 # would be applied to whichever argument currently reads that slot (see `find_constrained_arg`).
-function widen_stale_slotwrapper(@nospecialize(typ), vtypes::Union{VarTable,Nothing}, ::AbsIntState)
+@nospecializeinfer function widen_stale_slotwrapper(@nospecialize(typ), @nospecialize(vtypes::Union{VarTable,Nothing}), ::AbsIntState)
     vtypes === nothing && return typ
     if isa(typ, Conditional)
         conditional_valid(typ, vtypes) || return widenconditional(typ)
     elseif isa(typ, MustAlias)
-        vtypes[typ.slot].ssadef == typ.ssadef || return widenmustalias(typ)
+        current_ssadef(typ.slot, vtypes) == typ.ssadef || return widenmustalias(typ)
     end
     return typ
 end
@@ -3734,8 +3741,8 @@ const TASK_BUILTIN_EFFECTS = Effects(EFFECTS_TOTAL;
     consistent=ALWAYS_FALSE, effect_free=ALWAYS_FALSE, nothrow=false,
     notaskstate=false, inaccessiblememonly=ALWAYS_FALSE)
 
-function abstract_eval_task_builtin(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo,
-                                    vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_eval_task_builtin(interp::AbstractInterpreter, arginfo::ArgInfo, si::StmtInfo,
+                                    @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     argtypes = arginfo.argtypes
     la = length(argtypes)
     isva = !isempty(argtypes) && isvarargtype(argtypes[end])
@@ -4887,8 +4894,7 @@ end
 
 function typeinf_local(interp::AbstractInterpreter, frame::InferenceState, nextresult::CurrentState)
     @assert !is_inferred(frame)
-    # `infers_on_regions` is known when this is compiled, so an interpreter that never asks does not get the other engine compiled
-    if infers_on_regions(interp) && frame.regions !== nothing
+    if regionstate(interp, frame) !== nothing
         return typeinf_regions(interp, frame, nextresult)
     end
     W = frame.ip
@@ -5267,9 +5273,9 @@ if cond          # conditional_valid returns false here
 end
 ```
 """
-function conditional_valid(condt::Conditional, currstate::VarTable)
+@nospecializeinfer function conditional_valid(condt::Conditional, @nospecialize(currstate::VarTable))
     @assert condt.ssadef != typemin(Int)
-    return currstate[condt.slot].ssadef == condt.ssadef
+    return current_ssadef(condt.slot, currstate) == condt.ssadef
 end
 
 function conditional_change(𝕃ᵢ::AbstractLattice, currstate::VarTable, condt::Conditional, then_or_else::Symbol)

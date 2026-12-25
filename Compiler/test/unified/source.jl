@@ -270,6 +270,8 @@ end
     for asks in (false, true)
         @test calls(Compiler.typeinf_local, (Overlay{asks}, Compiler.InferenceState, Compiler.CurrentState), "typeinf_regions") == asks
         @test calls(Compiler.finishinfer!, (Compiler.InferenceState, Overlay{asks}, Int, IdDict{Core.MethodInstance,Core.CodeInstance}), "finish_regions!") == asks
+        # the same where only the type of the frame says it
+        @test (Base.infer_return_type(Compiler.regionstate, (Compiler.InferenceState{Overlay{asks}},)) === Nothing) == !asks
     end
 end
 
@@ -505,4 +507,32 @@ end
         Compiler.verify_ir(ir)
         @test true
     end
+end
+
+# The largest functions of inference pass some of their arguments on only. What these are must not make more bodies of the functions.
+@testset "one body for all forms of an argument" begin
+    # what inference takes a call with arguments of these types for
+    body(m::Method, @nospecialize sig) = Compiler.is_nospecializeinfer(m) ? Compiler.get_nospecializeinfer_sig(m, sig, Core.svec()) : sig
+    function onebody(name::Symbol, forms::Vector{Pair{Any,Vector{Any}}})
+        ms = filter(m -> parentmodule(m) === Compiler, collect(Method, methods(getfield(Compiler, name)))) # another test file may add some
+        for m in copy(ms) # with keywords the code is in a function of its own
+            isempty(Base.kwarg_decl(m)) || append!(ms, methods(Base.bodyfunction(m)))
+        end
+        n = 0
+        for m in ms, (declared, types) in forms
+            params = Any[m.sig.parameters...]
+            for i in findall(==(declared), params)
+                n += 1
+                allequal(Any[body(m, Tuple{setindex!(copy(params), T, i)...}) for T in types]) || return false
+            end
+        end
+        return n > 0
+    end
+    table = Pair{Any,Vector{Any}}[Union{Compiler.VarTable,Nothing} => Any[Vector{Compiler.VarState}, Compiler.Environment, Nothing]]
+    for name in (:abstract_call, :abstract_call_known, :abstract_call_unknown, :abstract_call_gf_by_type, :abstract_call_builtin,
+                 :abstract_apply, :abstract_invoke, :abstract_iteration, :abstract_modifyop!, :precise_container_type,
+                 :abstract_call_opaque_closure, :abstract_eval_task_builtin, :abstract_finalizer, :from_interprocedural!, :from_interconditional)
+        @test onebody(name, table)
+    end
+    @test !onebody(:stupdate!, Pair{Any,Vector{Any}}[Compiler.VarTable => Any[Vector{Compiler.VarState}, Compiler.Environment]]) # it works on the table
 end

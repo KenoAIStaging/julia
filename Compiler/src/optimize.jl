@@ -232,8 +232,8 @@ end
 function OptimizationState(sv::InferenceState, interp::AbstractInterpreter,
                            opt_cache::IdDict{MethodInstance,CodeInstance}=IdDict{MethodInstance,CodeInstance}())
     inlining = InliningState(sv, interp, opt_cache)
-    inferred = sv.regions === nothing ? nothing : sv.regions.inferred
-    hascode(sv) || (inferred = inferred_ir(interp, sv))
+    regions = regionstate(interp, sv)
+    inferred = regions === nothing ? nothing : hascode(sv) ? regions.inferred : inferred_ir(interp, sv)
     return OptimizationState(sv.linfo, sv.src, nothing, sv.stmt_info, sv.mod,
                              sv.sptypes, sv.slottypes, inlining, sv.cfg,
                              sv.unreachable, sv.bb_states, sv.insert_coverage, inferred)

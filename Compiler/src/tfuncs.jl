@@ -1525,7 +1525,7 @@ end
     return Bool
 end
 
-@nospecs function abstract_modifyop!(interp::AbstractInterpreter, ff, argtypes::Vector{Any}, si::StmtInfo, vtypes::Union{VarTable,Nothing}, sv::AbsIntState)
+@nospecializeinfer function abstract_modifyop!(interp::AbstractInterpreter, @nospecialize(ff), argtypes::Vector{Any}, si::StmtInfo, @nospecialize(vtypes::Union{VarTable,Nothing}), sv::AbsIntState)
     if ff === modifyfield!
         minargs = 5
         maxargs = 6
