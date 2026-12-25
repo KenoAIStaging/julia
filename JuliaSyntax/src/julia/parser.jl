@@ -1667,9 +1667,12 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
                 check_ncat_compat(ps, mark, ckind)
             end
         elseif k == K"."
-            # Check if this is a dotted operator, not field access
-            k2 = peek(ps, 2)
-            if is_operator(k2) && !is_word_operator(k2) && k2 != K":" && k2 != K"$" && k2 != K"'" && k2 != K"?"
+            # Check if this is a dotted operator, not field access. In a dotted
+            # operator there's no whitespace after the dot.
+            t2 = peek_token(ps, 2)
+            k2 = kind(t2)
+            if !preceding_whitespace(t2) && is_operator(k2) && !is_word_operator(k2) &&
+                    k2 != K":" && k2 != K"$" && k2 != K"'" && k2 != K"?"
                 # This is a dotted operator like .=, .+, etc., not field access
                 # Let the appropriate parser handle it
                 break
@@ -1780,6 +1783,7 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
                 end
                 # Field/property syntax
                 # f.x.y ==> (. (. f x) y)
+                # A. *  ==> (. A *)
                 parse_atom(ps, false)
                 if saw_misplaced_atsym
                     emit(ps, macro_name_mark, K"macro_name")
