@@ -55,8 +55,8 @@ end
 
 """
 Give each row the flags of the statement that it was made for. The import does that where a row *is* the statement. But
-what a user says of a statement, like `@assume_effects :nothrow`, today also counts for the loads and checks in its
-arguments, which are rows of their own, and what is said of a jump, like `:terminates_locally`, is needed at the `continue`.
+what a user says of a statement, like `@assume_effects :nothrow`, also counts for the loads and checks in its
+arguments, which are rows of their own here, and what is said of a jump, like `:terminates_locally`, is needed at the `continue`.
 """
 function statementflags!(ir::UnifiedIR.IR, src::CodeInfo)
     b = ir.body
@@ -162,8 +162,8 @@ end
 """
     rowstatement(x::UnifiedIR.Layout, i::Int)
 
-What `abstract_eval_basic_statement` and the overloads of `abstract_call` see for row `i`: the statement that today's
-lowering has, with `SlotNumber(k)` for argument `k` and `SSAValue(j)` for any other row `j`, as `x.value` has them. Rows with
+What `abstract_eval_basic_statement` and the overloads of `abstract_call` see for row `i`: the statement that lowered
+code has, with `SlotNumber(k)` for argument `k` and `SSAValue(j)` for any other row `j`, as `x.value` has them. Rows with
 regions and terminators are for readers only: the engine looks at their kind. They are `GotoIfNot(x, first row of the other arm)`,
 `EnterNode(first row of the handler, scope)` (`update_exc_bestguess!` looks at it), `ReturnNode`, and `nothing`.
 """
@@ -351,7 +351,7 @@ const NOSTASHES = StashStates(StashNode[], Int32[], Int32[])
 """
     stashstates(b::UnifiedIR.Body, cfg::CFG, trys, handler_at)::StashStates
 
-Rule 7 of the design, the part that needs no types. At each place there is for each `try` around it a tree of what its handler can get from
+The part of rule 7 in environment.jl that needs no types. At each place there is for each `try` around it a tree of what its handler can get from
 there. A `stash` puts its values in, which makes new nodes on the way to them and leaves all others as they are. Where control comes
 together, trees are joined, and only where they differ. At the start of a region of a loop there is a join from the beginning for each
 column that a `stash` in the loop sets, and each `continue` adds to it what it brings, so one walk in the order of the rows is enough.

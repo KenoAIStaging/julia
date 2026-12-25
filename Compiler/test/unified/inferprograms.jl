@@ -94,7 +94,7 @@ end
 const CASES = Case[]
 case!(name, rule, body::Expr, more...; master=Symbol[], shared=Symbol[]) = push!(CASES, Case(name, rule, Any[define(:f1, looks(body)), map(looks, more)...], master, shared))
 
-# The rules have the numbers of section 6.2 of the design.
+# The numbers are those of the rules at the start of `Compiler/src/regions/environment.jl`.
 case!(:carried_test, "2: a carried `Bool` that is about the variable of the round before", quote
     p = u; c = false; i = 0
     while i < n

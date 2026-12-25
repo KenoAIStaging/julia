@@ -2,14 +2,16 @@
 
 # The local loop of inference on `UnifiedIR`. `typeinf`, cycles, calls and all that is between frames is that of
 # abstractinterpretation.jl and typeinfer.jl. What is known at the current row is in `frame.regions`: `env` and
-# `saw_latestworld`; `frame.currpc` is the row and `frame.currbb` its segment.
+# `saw_latestworld`; `frame.currpc` is the row and `frame.currbb` its segment. The rules with numbers are those at the start of
+# environment.jl.
 
 """
     typeinf_regions(interp, frame::InferenceState, next::CurrentState)::CurrentState
 
 `typeinf_local` for a frame with `regions`: visit the segments in `frame.ip`, the first one first, until there is none or a call
 has to wait. Then the result has its future, `frame.currpc` its row, and `env` and `saw_latestworld` of `frame.regions` what is
-known there. What a row means is in the table of kinds in `visit!`; a row of type `Union{}` that is no binder ends the segment.
+known there. A `param` or `out` has its type from `followedge!`, or from `starthandler!`. The last row of a segment and each `stash` go to
+`visit!`. All others are statements, for `abstract_eval_basic_statement` and `finishrow!`; one of type `Union{}` ends the visit.
 """
 function typeinf_regions(interp::AbstractInterpreter, frame::InferenceState, next::CurrentState)
     regions = frame.regions::RegionState
@@ -54,7 +56,8 @@ end
 """
     finishrow!(interp, frame::InferenceState, row::Int, result::AbstractEvalBasicStatementResult)::Bool
 
-Apply the result of a statement: effects, exceptions, type, and what it says about its operands. Does control go on?
+Apply the result of a statement: effects, exceptions, type, and what it says about its operands. Behind a `throw_undef_if_not` the operand is
+`true` (rule 4). Does control go on?
 """
 function finishrow!(interp::AbstractInterpreter, frame::InferenceState, row::Int, result::AbstractEvalBasicStatementResult)
     regions = frame.regions::RegionState
@@ -99,17 +102,14 @@ end
 """
     visit!(interp, frame::InferenceState, row::Int)
 
-The rows that are no statements. The caller sends all other kinds through `abstract_eval_basic_statement` with the statement
-that `frame.src.code` has, and `finishrow!` applies the result.
+A row with regions, a terminator or a `stash`:
 
-- `param`, `out`: nothing, `followedge!` gave them their types. The first parameter of a handler: see `starthandler!`.
 - `block`: an edge to its region. `loop`: an edge to the first region with the operands. `try`: an edge to its body; the
   scope as at an `EnterNode`; the operands are a first `stash`.
 - `if`: as at a `GotoIfNot`, with `assume` for each arm that is live.
 - `exit`: an edge to the row after the operation. `continue`: an edge to the region, and `handle_control_backedge!`.
 - `return`: `rekey`, then `update_bestguess!` with `env` as the table. `unreachable`: nothing.
 - `stash`: its values go to the handler, if a row that throws has been found behind it: see `showstashes!`. So do those of a `try`.
-- `throw_undef_if_not`: a statement, and then `assume` that the operand is `true` (rule 4).
 """
 function visit!(interp::AbstractInterpreter, frame::InferenceState, row::Int)
     regions = frame.regions::RegionState

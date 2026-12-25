@@ -53,7 +53,7 @@ const BROKEN = Dict{Symbol,Broken}(
         [:merge_effects! => (old, interp, frame, x) -> old(interp, frame, Compiler.Effects(x; consistent=Compiler.ALWAYS_TRUE))]),
     :terminates => Broken(:both, "each loop ends", [:handle_control_backedge! => (old, args...) -> nothing]),
     :edges => Broken(:both, "no result knows which calls it came from: see `CHANGES`", [:compute_edges! => (old, args...) -> nothing]),
-    # section 6.2 of the design
+    # the rules are at the start of `Compiler/src/regions/environment.jl`
     :rekey => Broken(:regions, "rule 2: a condition keeps its subject on each edge",
         [:rekey => (old, 𝕃, frame, env, X, feed, typ, more...) -> typ]),
     :rekey_handler => Broken(:regions, "rule 7: a condition keeps its subject on the way into a handler",

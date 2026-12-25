@@ -2,7 +2,7 @@
 
 # Inference on `UnifiedIR`: what a method and a frame have to hold. This is loaded before `InferenceState`.
 # A row of the body stands for a statement, a segment for a basic block, and an argument is the slot and the row
-# with its number, so what today's inference knows of a frame (`currpc`, `ip`, `cfg`, `ssavaluetypes`, `stmt_info`,
+# with its number, so what an `InferenceState` has for lowered code (`currpc`, `ip`, `cfg`, `ssavaluetypes`, `stmt_info`,
 # `cycle_backedges`, ...) keeps its meaning.
 
 """
@@ -171,7 +171,7 @@ brings it the value of row `same[i]`, which stands before the operation; -1 if t
 known. Who uses `same[i]` is a reader of row `i`. `shown[k]`: the handler gets all that node `k` of `source.stashes` says. `stashed[k]` is what was known where the
 `stash` of that node was visited last.
 A frame that waits for a call has in `env` and `saw_latestworld` what is known at `currpc`; the future is in the `CurrentState`
-that `typeinf_local` returns, as ever. When the frame has ended and its `src` is code again, `rows` has for each statement of that
+that `typeinf_local` returns. When the frame has ended and its `src` is code again, `rows` has for each statement of that
 the row that it stands for and that in `inferred`, 0 for none: see `source_row` and `set_stmt_info!`. `variables` are those of `source` if `src`
 is to be the lowered code then. A `Source` can also have them because somebody else has asked.
 """

@@ -241,7 +241,7 @@ If the frame is to show the variables, see `finish_variables!`. Otherwise it
 puts the inferred body into `regions.inferred`, where the optimizer takes it, and back into the goto form in `frame`: `src`, `cfg`,
 `ssavaluetypes`, `ssaflags`, `stmt_info`, `handler_info`, `ssavalue_uses` and `bb_states` then describe the same new code, whose only
 slots are the arguments. So every reader of `code_typed` without the optimizer, and every package that asks for inference on
-`UnifiedIR`, finds what the other engine leaves. `finishinfer!` calls this if `iscoderead`. Without it `src` keeps one
+`UnifiedIR`, finds what inference on lowered code leaves. `finishinfer!` calls this if `iscoderead`. Without it `src` keeps one
 statement per row of the `Source`, which is no code.
 """
 function finish_regions!(interp::AbstractInterpreter, frame::InferenceState)

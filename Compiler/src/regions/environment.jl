@@ -1,7 +1,23 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# The rules for facts (section 6.2 of the design). `env` is what is known at the current row. Whatever reads the type
-# of a row here that is no operand of the current row makes the current segment a reader of it (rule 6).
+# What is known of a value besides the type of its row. `env` is what is known at the current row. Comments and tests name these
+# rules by their numbers:
+#
+# 1. What an edge brings to a binder is evaluated with what is known on that edge.
+# 2. What a `Conditional`, a `MustAlias` or a fact is about has to be the same value behind an edge. If the edge leaves operation `X`
+#    or starts a round of loop `X`, that is so for the rows before `X`. In the place of any other row comes the binder that gets its value
+#    on this edge, or else the row or the object that the value came from. If there is none, nothing is said any more. Otherwise a
+#    condition that a loop carries would tell something about the value of the next round.
+# 3. The outcome of a test tells something about the tested value and, if that was loaded from a field that cannot change, about the
+#    object and the other loads of the field. A load of a global is not followed.
+# 4. The tested `Bool` itself is known, too: in the arms of an `if`, and behind a `throw_undef_if_not`. So `@isdefined(x)` also tells
+#    that later reads of `x` do not throw.
+# 5. A binder that gets the same value on all edges is that value, as long as no other edge has been found: see `same` in `RegionState`.
+#    What follows from this has to be found again when it ends.
+# 6. Whoever reads here what is known of a row that is no operand of the current row makes the current segment a reader of it
+#    (`readrow!`), so that it is visited again when that changes.
+# 7. A parameter of a handler gets each value, from the start of the `try` or from a `stash`, that can be current at a row that throws. No
+#    condition or fact from the body becomes one about the parameter: which of the values it has depends on the row that threw.
 
 const MAX_REFINEMENT_STEPS = 8
 
