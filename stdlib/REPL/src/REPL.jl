@@ -1004,19 +1004,31 @@ mutable struct REPLHistoryProvider <: HistoryProvider
     last_buffer::IOBuffer
     last_mode::Union{Nothing,Prompt}
     mode_mapping::Dict{Symbol,Prompt}
+    # Indices in `history` of the inputs of this session. They need not be consecutive, since
+    # `history` also gets what other sessions add to the history file. The source of `REPL[n]`
+    # is `history[session_idxs[n]].content`.
+    session_idxs::Vector{Int}
 end
 REPLHistoryProvider(mode_mapping::Dict{Symbol}) =
     REPLHistoryProvider(HistoryFile(), 1, 1, -1, IOBuffer(),
-                        nothing, mode_mapping)
+                        nothing, mode_mapping, Int[])
 
 function add_history(hist::REPLHistoryProvider, s::PromptState)
     str = rstrip(takestring!(copy(s.input_buffer)))
     isempty(strip(str)) && return
     mode = mode_idx(hist, LineEdit.mode(s))
-    !isempty(hist.history) && isequal(mode, hist.history[end].mode) &&
-        str == hist.history[end].content && return
-    entry = HistEntry(mode, now(UTC), str, 0)
-    push!(hist.history, entry)
+    if isempty(hist.history) || !isequal(mode, hist.history[end].mode) ||
+            str != hist.history[end].content
+        # This first reads the new entries of other sessions, so ours is always the last one
+        push!(hist.history, HistEntry(mode, now(UTC), str, 0))
+    end
+    idx = length(hist.history)
+    if isempty(hist.session_idxs)
+        hist.start_idx = idx
+    elseif idx == hist.session_idxs[end]
+        return # the same input again
+    end
+    push!(hist.session_idxs, idx)
     nothing
 end
 
@@ -1346,7 +1358,7 @@ function mode_keymap(julia_prompt::Prompt)
     end)
 end
 
-repl_filename(repl, hp::REPLHistoryProvider) = "REPL[$(max(length(hp.history)-hp.start_idx+1, 1))]"
+repl_filename(repl, hp::REPLHistoryProvider) = "REPL[$(max(length(hp.session_idxs), 1))]"
 repl_filename(repl, hp) = "REPL"
 
 const JL_PROMPT_PASTE = Ref(true)
@@ -1904,7 +1916,7 @@ using ..REPL
 __current_ast_transforms() = Base.active_repl_backend !== nothing ? Base.active_repl_backend.ast_transforms : REPL.repl_ast_transforms
 
 function repl_eval_counter(hp)
-    return length(hp.history) - hp.start_idx + 1
+    return length(hp.session_idxs)
 end
 
 function out_transform(@nospecialize(x), n::Ref{Int})
