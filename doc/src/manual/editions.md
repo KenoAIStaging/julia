@@ -111,3 +111,7 @@ The only changes in edition 1.14 are parsing changes.
 - Wrapping arithmetic operators (e.g. `+%`) are now supported
 - Space-separated macrocall arguments may now span multiple lines when the
   macrocall is wrapped with parentheses
+- `return`, `break` and `continue` are now allowed in some places where they used
+  to be syntax errors, such as `x ? return 0 : y`, `[break]` and `a[return end]`
+  (where `end` is the last index of `a`).  In turn, `break : x` is now a syntax
+  error instead of a range
