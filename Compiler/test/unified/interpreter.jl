@@ -858,6 +858,8 @@ function couldrun!(m::Machine, tasks::Vector{Pending})
             return part(have(xs[2]), n)
         elseif g === Core.ifelse && !(isrow(xs[2]) && m.values[rowof(xs[2])] isa NotRun)
             return have(xs[usevalue(m, i, xs[2]) === true ? 3 : 4])
+        elseif g === typeassert && whole(have(xs[3]))
+            return have(xs[2])
         elseif g === setfield! && isrow(xs[2]) && kind(b, rowof(xs[2])) === K_NEW
             return have(xs[4])
         elseif k === K_REFINE || k === K_OUT && length(t.needs) == 1
@@ -911,10 +913,6 @@ field, or 0 for all of it.
 """
 function needed(m::Machine, is::UnitRange{Int})
     b = m.ir.body
-    given = Dict{Int,Vector{Int}}() # what is fed to each binder
-    for f in feeds(b), k in 1:f.count
-        append!(get!(Vector{Int}, given, binder(f, k)), rowsin((value(b, f, k),)))
-    end
     function orders(i) # a read counts if something that counts needs it
         k = kind(b, i)
         (isoperation(k) || isbinder(k) || isterminator(k) || k in (K_NEW, K_STASH, K_REFINE, K_NOP)) && return false
@@ -932,6 +930,11 @@ function needed(m::Machine, is::UnitRange{Int})
         end
         return true
     end
+    given = Dict{Int,Vector{Int}}() # what is fed to each binder; a `continue` may never run
+    for f in feeds(b), k in 1:f.count
+        kind(b, f.row) === K_CONTINUE && !certain(Int(f.row)) && continue
+        append!(get!(Vector{Int}, given, binder(f, k)), rowsin((value(b, f, k),)))
+    end
     seen = Set{Tuple{Int,Int}}()
     todo = Tuple{Int,Int}[]
     for i in is
@@ -947,6 +950,11 @@ function needed(m::Machine, is::UnitRange{Int})
         k, g = kind(b, d), callee(m, d)
         if n != 0 && (g === tuple || g === Core.svec || k === K_NEW)
             append!(todo, ((e, 0) for e in rowsin((operand(b, d, n + 1),))))
+        elseif g === Core.ifelse && !(isrow(operand(b, d, 2)) && m.values[rowof(operand(b, d, 2))] isa NotRun)
+            # only the side that is taken, and what decides that
+            c = operand(b, d, 2)
+            append!(todo, ((e, n) for e in rowsin((operand(b, d, usevalue(m, d, c) === true ? 3 : 4),))))
+            append!(todo, ((e, 0) for e in rowsin((c,))))
         elseif (j = literalfield(m, d)) !== nothing
             push!(todo, (rowof(operand(b, d, 2)), j))
         elseif k === K_REFINE || isbinder(k)

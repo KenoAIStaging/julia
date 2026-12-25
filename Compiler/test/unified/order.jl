@@ -189,6 +189,7 @@ mayrun(x::Run, t::Int, e) = any(x.record.maybe) do (tick, i)
     tick == t && any(o -> isliteral(o) && literal(x.ir.body, o) === e[1], operands(x.ir.body, i))
 end
 
+times(@nospecialize(v), events) = count(w -> samevalue(v, w), events)
 """
     lost(before::Run, outcomes::Vector{Outcome})
 
@@ -218,7 +219,9 @@ function lost(x::Run, outcomes::Vector{Outcome})
                 return "tick $t: native code has the event $e"
             end
             late = filter(d -> xs[d].tick == t && xs[d].kind === :effect && !isempty(xs[d].value) && !(d in done), X.waits[mine[k]])
-            caught && filter!(d -> any(v -> any(w -> samevalue(v, w), b.events[m+1:end]), xs[d].value), late)
+            # and if one of several that are equal did not run, it is not known which one
+            caught && filter!(d -> any(v -> any(w -> samevalue(v, w), b.events[m+1:end]) &&
+                times(v, b.events) == sum(n -> times(v, xs[n].value), mine), xs[d].value), late)
             isempty(late) || return "tick $t: as native code, $e comes before $(xs[first(late)].value)"
             push!(done, mine[k])
         end

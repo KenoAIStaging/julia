@@ -986,6 +986,18 @@ example("the scope of a `try` and of its handler", HEADER * """
     }
     return %n
   }""", tick => 3, Core.current_scope => 1)
+example("a side that is never taken throws, in front of a `try`", HEADER * """
+    %s = call strict(%n)
+    try (undef) {
+      %x = call Core.ifelse(false, %s, 0)
+      call tick(:a, %x)
+      exit
+    } catch unordered {
+      param %e
+      exit
+    }
+    return %k
+  }""", tick => 1, Core.ifelse => 0)
 example("a `try` with an unordered region", HEADER * """
     %t = call tick(:t, %n)
     try (undef) unordered {
