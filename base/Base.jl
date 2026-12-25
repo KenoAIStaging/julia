@@ -590,6 +590,11 @@ precompile(Tuple{typeof(redeliver!), CancellationTokenSource})
 # called only through `invokelatest`, so nothing else compiles them into the image.
 precompile(Tuple{typeof(wait_forever_handle_error), Any})
 precompile(Tuple{typeof(report_task_failure), Task})
+# `@timed` and `@allocations` call these while they measure, and would count the allocations for
+# compiling them, or for looking them up, if the caller is compiled without inference.
+precompile(Tuple{typeof(timed_start), RefValue{TimedCounters}})
+precompile(Tuple{typeof(timed_stop)})
+precompile(Tuple{typeof(gc_num), RefValue{GC_Num}})
 
 function start_sigint_listener()
     cond = AsyncCondition()
