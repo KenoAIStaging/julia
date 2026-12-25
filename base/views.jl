@@ -14,9 +14,28 @@ should transform to
     A[B[lastindex(B)]]
 
 """
-replace_ref_begin_end!(__module__::Module, @nospecialize ex) =
-    replace_ref_begin_end_!(__module__, macroexpand!(__module__, ex), nothing, 0)[1]
+function replace_ref_begin_end!(__module__::Module, @nospecialize ex)
+    ex = macroexpand!(__module__, ex)
+    return replace_ref_begin_end_!(__module__, ex, nothing, begin_end_escapes(ex, 0, 0))[1]
+end
+# How many scopes further out than the whole expression the outermost `begin` or `end`, or an
+# expression around it, is. This is not 0 if another macro made the expression from its own escaped
+# arguments. `escs` is this number for the parent of `ex`, `outermost` the largest one so far.
+function begin_end_escapes(@nospecialize(ex), escs::Int, outermost::Int)
+    isa(ex, Expr) || return (ex === :begin || ex === :end) ? outermost : 0
+    ex.head in (:meta, :inert, :quote) && return 0
+    escs += (ex.head === :escape) - (ex.head === :var"hygienic-scope")
+    outermost = max(escs, outermost)
+    found = 0
+    for arg in ex.args
+        found = max(found, begin_end_escapes(arg, escs, outermost))
+    end
+    return found
+end
 # replace_ref_begin_end_!(...) returns (new ex, whether withex was used)
+# The temporary variables are in the scope that `begin_end_escapes` finds, since names can only be
+# escaped outwards. `escs` is the number of escapes that lead from `ex` to this scope. It is negative
+# if `ex` is further out, where nothing has to be replaced.
 function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
     @nospecialize
     used_withex = false
@@ -26,13 +45,17 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
         end
         return ex
     end
-    # retrieve `ex` at depth `escs`
-    function unwrap_scopes(@nospecialize(ex), escs::Int)
-        while isexpr(ex, :var"hygienic-scope") || (escs > 0 && isexpr(ex, :escape))
-            escs += isexpr(ex, :escape) ? -1 : 1
+    # like lowering, look for indexing expressions and splats in any scope
+    function unwrap_scopes(@nospecialize(ex))
+        while isexpr(ex, :var"hygienic-scope") || isexpr(ex, :escape)
             ex = (ex::Expr).args[1]
         end
         return ex
+    end
+    # Escape the whole declaration: with `local $(esc(var)) = val`, flisp lowering makes `var` a
+    # global variable if it is in the scope of another macro.
+    function assign_temp(var::Symbol, @nospecialize(val), escs::Int)
+        return Any[escapes(Expr(:local, var), escs), Expr(:(=), escapes(var, escs), val)]
     end
     function handle_refexpr!(__module__::Module, ref_ex::Expr, main_ex::Expr, withex, escs::Int)
         local used_withex
@@ -46,7 +69,7 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
 
         # First pass: determine if any argument will needs temporaries
         for j = 2:nargs+1
-            exj = unwrap_scopes(ref_ex.args[j], escs)
+            exj = unwrap_scopes(ref_ex.args[j])
             if isexpr(exj, :...)
                 ref_ex.args[j] = Expr(:..., Meta.reescape(exj.args[1], ref_ex.args[j]))
                 need_temps = true
@@ -65,7 +88,7 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
             # Second pass: if any need temps, create temps for all args
             temp_vars = Tuple{Int,Symbol}[]
             for j = 2:J
-                n = nx === 0 ? ni : :($nx + $ni)
+                n = nx === 0 ? ni : :($(+)($nx, $ni))
                 exj, used_arg = replace_ref_begin_end_!(__module__, ref_ex.args[j], (:($firstindex($S,$n)),:($lastindex($S,$n))), escs)
                 used_S |= used_arg
                 ref_ex.args[j] = exj
@@ -81,7 +104,7 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
                     end
                     if isva
                         ni -= 1
-                        nx = nx === 0 ? :(length($exj)) : :($nx + length($exj))
+                        nx = nx === 0 ? :($length($exj)) : :($(+)($nx, $length($exj)))
                     end
                 end
             end
@@ -94,28 +117,27 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
                     if isva
                         exj = exj.args[1]
                     end
-                    # like S, at depth 0, since `withex` may refer to it
-                    temp_var = escapes(temp_var, escs)
-                    push!(assignments, :(local $temp_var = $exj))
-                    ref_ex.args[j] = isva ? Expr(:..., temp_var) : temp_var
+                    # in the same scope as S, since `withex` may refer to it
+                    append!(assignments, assign_temp(temp_var, exj, escs))
+                    temp_ex = escapes(temp_var, escs)
+                    ref_ex.args[j] = isva ? Expr(:..., temp_ex) : temp_ex
                 end
             end
         end
 
         if used_S
-            S0 = ref_ex.args[1]
-            S = escapes(S, escs)
-            ref_ex.args[1] = S
-            main_ex = :(local $S = $S0; $(assignments...); $main_ex)
+            prepend!(assignments, assign_temp(S, ref_ex.args[1], escs))
+            ref_ex.args[1] = escapes(S, escs)
+            main_ex = :($(assignments...); $main_ex)
         end
         return main_ex, used_withex
     end
     if isa(ex,Symbol)
-        if ex === :begin
-            withex === nothing && error("Invalid use of begin outside []")
+        # If there is no `withex`, then it can only belong to an indexing expression around the
+        # macro call. Lowering will replace it.
+        if ex === :begin && withex !== nothing
             return escapes((withex::NTuple{2,Expr})[1], escs), true
-        elseif ex === :end
-            withex === nothing && error("Invalid use of end outside []")
+        elseif ex === :end && withex !== nothing
             return escapes((withex::NTuple{2,Expr})[2], escs), true
         end
     elseif isa(ex,Expr)
@@ -125,16 +147,15 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
             # no longer our expression
             escs += 1
         elseif ex.head === :escape
-            # our expression again once zero
-            escs == 0 && return ex, used_withex
+            # one scope further out
             escs -= 1
         elseif ex.head === :meta || ex.head === :inert || ex.head === :quote
             # not executable (`macroexpand!` leaves a `quote` only inside `module` or `toplevel`)
             return ex, used_withex
         elseif last(string(ex.head)) == '=' &&
-               Meta.isexpr(unwrap_scopes(ex.args[1], escs), :ref)
+               Meta.isexpr(unwrap_scopes(ex.args[1]), :ref)
             lhs = ex.args[1]
-            ref_ex = ex.args[1] = unwrap_scopes(lhs, escs)::Expr
+            ref_ex = ex.args[1] = unwrap_scopes(lhs)::Expr
             ref_ex.args = Any[Meta.reescape(a, lhs) for a in ref_ex.args]
             for i = eachindex(ex.args)
                 if i == 1
