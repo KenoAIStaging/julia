@@ -4745,7 +4745,17 @@ function update_bestguess!(interp::AbstractInterpreter, frame::InferenceState,
     𝕃ₚ = ipo_lattice(interp)
     if !⊑(𝕃ₚ, rt, bestguess)
         # TODO: if bestguess isa InterConditional && !interesting(bestguess); bestguess = widenconditional(bestguess); end
-        frame.bestguess = tmerge(𝕃ₚ, bestguess, rt) # new (wider) return type for frame
+        merged = tmerge(𝕃ₚ, bestguess, rt)
+        if merged === Bool && frame.regions !== nothing && bestguess isa InterConditional && rt isa InterConditional && bestguess.slot == rt.slot
+            # What both sides know about the argument is the same now, and `tmerge` drops it. A `return` that is visited later can
+            # still tell them apart. Inference on statements mostly meets that one first, since it goes by their order.
+            thentype, elsetype = tmerge(𝕃ₚ, bestguess.thentype, rt.thentype), tmerge(𝕃ₚ, bestguess.elsetype, rt.elsetype)
+            if thentype !== Bottom
+                thentype === bestguess.thentype && elsetype === bestguess.elsetype && return false
+                merged = InterConditional(rt.slot, thentype, elsetype)
+            end
+        end
+        frame.bestguess = merged # new (wider) return type for frame
         return true
     else
         return false

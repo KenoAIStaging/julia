@@ -246,6 +246,29 @@ end
     end
 end
 
+# What a `Bool` says about an argument does not depend on the order in which the `return`s are visited.
+@testset "conditions in results, unified=$unified" for unified in ENGINES
+    m = load(Any[:(@noinline p(n) = Base.inferencebarrier(n == 1)::Bool),
+        :(f1(n::Int, u, v) = u isa Expr && p(1) && (p(3) || p(n))),
+        :(f2(n::Int, u, v) = u isa Expr && (u.args[1] isa Symbol || f2(n, u.args[1], v)) && (u.args[2] isa QuoteNode || u.args[2] isa Int)),
+        :(f3(n::Int, u, v) = u isa Expr && p(1) && (p(3) ? v isa Int : v isa String)), # two arguments: the first one is taken
+        :(g1(n::Int, u, v) = f1(n, u, v) ? u : nothing),
+        :(g2(n::Int, u, v) = f2(n, u, v) ? u : nothing)])
+    s = Session(; unified, watch=isprogram, fixpoint=unified)
+    Base.invokelatest() do
+        for f in (m.f1, m.f2)
+            result = infer(s, f, (Int, Any, Any)).result.result
+            @test result isa Core.InterConditional && result.slot == 3 && result.thentype === Expr && result.elsetype === Any
+        end
+        @test Compiler.widenconst(infer(s, m.g1, (Int, Any, Any)).result.result) === Union{Nothing,Expr}
+        @test Compiler.widenconst(infer(s, m.g2, (Int, Any, Any)).result.result) === Union{Nothing,Expr}
+        for n in 1:4, u in (1, Expr(:a), Expr(:a, :b, 1), Expr(:a, 2, 3), Expr(:a, :b, "c")), v in (1, "a")
+            foreach(f -> run!(s, f, n, u, v), length(Meta.isexpr(u, :a) ? u.args : [1, 2]) == 2 ? (m.f1, m.f2, m.f3, m.g1, m.g2) : (m.f1, m.f3, m.g1))
+        end
+        @test isempty(s.faults)
+    end
+end
+
 # What the checker itself got wrong once.
 @testset "which results hold for a call" begin
     m = load(Any[:(g(a, b) = a ? b : 0), :(function f1(n::Int, u, v); g(u isa Int, u); end), # `a` is a condition about `b` in there
