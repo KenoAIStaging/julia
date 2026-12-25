@@ -1701,6 +1701,16 @@ end
 @test assumed_try("5") == 5
 @test assumed_try("a") == 0
 
+# nor what must stay together with another statement of the block
+let code = code_typed1((Vector{Int},)) do x
+        Base.@assume_effects :total GC.@preserve x unsafe_load(pointer(x))
+    end.code
+    @test any(@nospecialize(x) -> isexpr(x, :gc_preserve_begin), code)
+    @test any(@nospecialize(x) -> isexpr(x, :gc_preserve_end), code)
+end
+@test any(@nospecialize(x) -> isexpr(x, :pop_exception), code_typed1(assumed_try, (String,)).code)
+@test fetch(@async (assumed_try(Base.inferencebarrier("a")::String), length(current_exceptions()))) == (0, 0)
+
 # https://github.com/JuliaLang/julia/issues/52531
 const a52531 = Core.Ref(1)
 @eval getref52531() = $(QuoteNode(a52531)).x
