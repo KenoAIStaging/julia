@@ -46,8 +46,8 @@ function ipo_dataflow_analysis!(interp::AbstractInterpreter, opt::OptimizationSt
     readflags!(s) || return false
     s.consistent = !is_consistent(effects) && isconsistent(s)
     if !is_effect_free(effects) && s.effect_free && !isempty(s.pending)
-        escapes = ArgumentEscapes(interp, ir)
-        stack_analysis_result!(result, EscapeAnalysis.ArgEscapeCache(escapes.state))
+        escapes = EscapeAnalysis.analyze_escapes(ir, optimizer_lattice(interp), get_escape_cache(interp))
+        stack_analysis_result!(result, EscapeAnalysis.ArgEscapeCache(escapes))
         s.effect_free = arelocal!(s, escapes)
     end
     improves = !is_consistent(effects) & s.consistent | !is_effect_free(effects) & s.effect_free |
@@ -293,33 +293,12 @@ end
 ###############
 
 """
-Which of the rows and arguments do not escape. The analysis of today, on the exported body: all that is asked of it is here,
-in the fields and in the call of a row.
-"""
-struct ArgumentEscapes
-    state::EscapeAnalysis.EscapeState
-    value::Vector{Any} # row: what stands for it in the exported body
-end
-function ArgumentEscapes(interp::AbstractInterpreter, ir::UnifiedIR.IR)
-    layout = UnifiedIR.layout(ir, true)
-    code = export_ircode(ir, layout)
-    state = EscapeAnalysis.analyze_escapes(code, length(code.argtypes), optimizer_lattice(interp), get_escape_cache(interp))
-    return ArgumentEscapes(state, layout.value)
-end
-"Does the object of row `d` stay in this function? For an argument: does the function do nothing to let it escape?"
-function staysinside(x::ArgumentEscapes, d::Int)
-    v = x.value[d]
-    isa(v, SSAValue) || isa(v, Argument) || return false
-    return EscapeAnalysis.has_no_escape(EscapeAnalysis.ignore_argescape(x.state[v]))
-end
-
-"""
 Do the rows in `s.pending` get only objects that are made here and stay here, or that cannot change? Then nobody can see what the
 rows do to them. If the first thing that is neither is an argument, the best to say is `effect_free_if_argmem_only`: each row
 has no effect if it only gets at memory that nobody else sees, so the function has none if that is so of it. What is asked first
 decides that, so the order is that of today: row after row, and each operand with all that it is made of before the next one.
 """
-function arelocal!(s::OptimizedEffects, escapes::ArgumentEscapes)
+function arelocal!(s::OptimizedEffects, escapes::EscapeAnalysis.RowEscapes)
     ir = s.ir
     nargs = length(params(ir.body, 1))
     seen = zeros(Bool, nrows(ir.body))
@@ -331,7 +310,7 @@ function arelocal!(s::OptimizedEffects, escapes::ArgumentEscapes)
             is_mutation_free_argtype(argextype(x, ir)) && continue
             isrow(x) || return false
             d = rowof(x)
-            stays = staysinside(escapes, d)
+            stays = EscapeAnalysis.staysinside(escapes, ir, d)
             if d <= nargs
                 s.effect_free_if_argmem_only = stays
                 return false
