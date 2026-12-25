@@ -933,6 +933,12 @@ end
     kept(rows) = line("$register\n %t = gc_preserve_begin (%o)\n $rows")
     @test finalizersturn(kept("call note(1)\n gc_preserve_end %t"), line("%t = gc_preserve_begin (%o)\n call note(1)\n gc_preserve_end %t\n $run"))
     @test finalizersturn(kept("call note(1)")) # the end is not known
+    # a way out of the loop on which the object stays preserved, and one behind the end
+    leave = "if ^X %c {\n exit ^L\n } else {\n exit ^X\n }"
+    rounds(rows) = "loop ^L {\n %t = gc_preserve_begin (%o)\n $rows\n continue ^L\n }"
+    @test finalizersturn(line("$register\n $(rounds("$leave\n gc_preserve_end %t"))\n call note(1)"))
+    @test finalizersturn(line("$register\n $(rounds("gc_preserve_end %t\n $leave"))\n call note(1)"),
+        line("$(rounds("gc_preserve_end %t\n $leave"))\n $run\n call note(1)"))
     @test finalizersturn(line("$register\n if ^X %c {\n exit ^X (%o)\n } else {\n exit ^X (nothing)\n }\n out %q::Union{Nothing,REF}\n call event(%q)"))
     # The object of one round is alive in the next one, before that makes its own ...
     round(first, rows, start="", next="") = """

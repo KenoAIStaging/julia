@@ -673,11 +673,16 @@ function isleftbehind(p::Plan, X::Int, r::Int, i::Int)
     end
     return true
 end
-# The end of what row `i` preserves, if all ways lead there. The import may have dropped one.
+# The end of what row `i` preserves, if all ways lead there. The import may have dropped one. On a way out without an end, as with a
+# `return` in a loop, the object is preserved until the function returns.
 function preserveend(b::Body, i::Int)
     for j in i+1:terminator(b, regionof(b, i))
-        kind(b, j) === K_GC_PRESERVE_END && operand(b, j, 1) === rowval(i) || continue
-        regionof(b, j) == regionof(b, i) && return j
+        k = kind(b, j)
+        if k === K_EXIT || k === K_CONTINUE
+            target(b, j) > i || return 0
+        elseif k === K_GC_PRESERVE_END && operand(b, j, 1) === rowval(i)
+            regionof(b, j) == regionof(b, i) && return j
+        end
     end
     return 0
 end
