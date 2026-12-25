@@ -885,3 +885,16 @@ let (match, worlds) = Core.Compiler._findsup(Tuple{typeof(ambigpair_f), Int, Int
     @test match === nothing
     @test worlds.min_world > wc_ambigpair
 end
+
+# a definition must not extend a dispatch cache entry that ended at an earlier definition
+recapped() = 1
+call_recapped(fs) = fs[1]()
+const wc_recapped1 = get_world_counter()
+recapped() = 2
+const wc_recapped2 = get_world_counter()
+# the second call puts the entry, which ends before `recapped() = 2`, into the cache of the call site
+@test Base.invoke_in_world(wc_recapped1, call_recapped, Any[recapped]) === 1
+@test Base.invoke_in_world(wc_recapped1, call_recapped, Any[recapped]) === 1
+@test recapped() === 2 # makes the specialization that the next definition shadows
+recapped() = 3
+@test Base.invoke_in_world(wc_recapped2, call_recapped, Any[recapped]) === 2
