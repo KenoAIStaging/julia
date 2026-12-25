@@ -14,11 +14,12 @@ copy(c::Column) = Column(c.name, copy(c.values), c.default, c.remap, c.derive, c
 
 """
 An `IR` without rows that is otherwise like `ir`: the same `sptypes` and so on, and the same
-extra columns, without values. A walk that copies `ir` builds this.
+extra columns, without values. A walk that copies `ir` builds this. With a copy of the `literals`
+of `ir`, their numbers stay valid.
 """
-function emptycopy(ir::IR)
+function emptycopy(ir::IR, literals::Vector{Any}=Any[])
     columns = isempty(ir.columns) ? NOCOLUMNS : Column[emptycolumn(c) for c in ir.columns]
-    return IR(Body(), Any[], UInt32[], Any[], columns,
+    return IR(Body(Stmt[], Operand[], literals, Region[], false), Any[], UInt32[], Any[], columns,
         ir.sptypes, ir.valid_worlds, ir.edges, ir.debuginfo, ir.meta)
 end
 

@@ -10,7 +10,7 @@ This module is loaded before the compiler can infer anything, and needs nothing 
 (`show.jl` is loaded later, like `ssair/show.jl`), and as in `Compiler` an assignment to a
 field does not convert the value.
 
-The functions that `tables.jl`, `builder.jl` and `edit.jl` document are the interface for passes.
+The functions that `tables.jl`, `builder.jl`, `edit.jl` and `plan.jl` document are the interface for passes.
 How the rows are packed is private to this module: `verify.jl`, the import (`import.jl`,
 `importrows.jl`) and the export (`export.jl`) read the tables directly.
 """

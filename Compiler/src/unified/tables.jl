@@ -39,7 +39,7 @@ const NOVALUE = Operand(TAG_OTHER | 0x00000002)
 
 "The value of row `i`."
 rowval(i::Int) = Operand(UInt32(i))
-"The static parameter `i`, which is known to be defined."
+"The static parameter `i`, which is known to be defined. For packages: import makes a row `sparam`, or a literal if the value is known."
 sparamval(i::Int) = Operand(UInt32(i) | TAG_SPARAM)
 "The `k`-th column of the state of a `try`. Not a value: in a `stash` it says what the operand behind it is for."
 columnval(k::Int) = Operand(UInt32(k) | TAG_COLUMN)
@@ -706,8 +706,8 @@ end
 
 Does the order of the rows put row `i` before row `j`? In a body without unordered regions this
 is `i < j`. In general, it is false both ways if the two stand in an unordered region, or in
-different operations of one. It says nothing of which one depends on the other. Passes ask this
-instead of comparing row numbers.
+different operations of one. It says nothing of which one depends on the other. For packages with
+unordered regions: no pass of the compiler needs it.
 """
 function isbefore(b::Body, i::Int, j::Int)
     i < j || return false
@@ -851,14 +851,4 @@ function columnrows(f, c::Column, i::Int)
         return x
     end)
     return nothing
-end
-
-"Do the extra columns allow that the uses of row `i` name row `j` instead?"
-function canreplace(ir::IR, i::Int, j::Int)
-    for c in ir.columns
-        if c.canreplace !== nothing
-            c.canreplace(c.values[i], c.values[j])::Bool || return false
-        end
-    end
-    return true
 end

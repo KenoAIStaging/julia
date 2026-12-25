@@ -425,14 +425,13 @@ end
     remap(v, f) = Operand[f(x) for x in v]
     ir = gcdlike()
     @test isempty(ir.columns) && column(ir, :clock) === nothing
-    c = addcolumn!(ir, Column(:clock, Operand[]; remap, uses=true, canreplace = (a, b) -> a == b))
+    c = addcolumn!(ir, Column(:clock, Operand[]; remap, uses=true))
     @test column(ir, :clock) === c && length(c.values) == 14
     @test_throws AssertionError addcolumn!(ir, Column(:clock, 0))
     c.values[7] = Operand[rowval(6), rowval(5)]
     found = Int[]
     columnuses(d -> push!(found, d), ir, 7)
     @test found == [6, 5]
-    @test UnifiedIR.canreplace(ir, 5, 6) && !UnifiedIR.canreplace(ir, 7, 6)
     @test isempty(verify(ir))
     @test isempty(gcdlike().columns)
     # a deleted row names no others any more

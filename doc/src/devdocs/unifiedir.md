@@ -68,8 +68,8 @@ nesting. A value that is computed inside of an operation and used after it has t
 
 An operation that nothing exits is followed by `unreachable`. A `loop` may have several regions, which stand for irreducible control flow: it is entered at the first, and `continue ^L.2` goes to
 the second. This is so rare that a pass would forget it. Therefore the name of the kind is `K_ANYLOOP`, and `isloop(body, i)` is true
-only for loops with one region: a pass either uses `isloop` and treats the others as an operation that it does not know, or handles all
-of them.
+only for loops with one region: a pass that has not thought of the others uses `isloop` and treats them as an operation that it does not
+know. The compiler's own passes handle all of them.
 
 ### Exceptions
 
@@ -205,8 +205,8 @@ each kind. It takes time linear in the size. It cannot see the following, which 
    carry the same one.
 9. **No recursion on the nesting.** 20,000 levels are possible.
 
-Where there are unordered regions, or extra columns (`ir.columns`), a pass also asks `canreplace(ir, i, j)` before it lets the users of
-row `i` use row `j`, and it keeps a dependency on a call that has an effect even if it knows the value.
+Where there are unordered regions, a pass also keeps a dependency on a call that has an effect, even if it knows the value. Extra columns
+(`ir.columns`) can forbid that the users of one row use another: `forward!` asks them, and returns `false` then.
 
 ## From and to code with jumps
 

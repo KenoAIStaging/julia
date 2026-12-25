@@ -377,6 +377,7 @@ end
 A new `stash` before row `i`, in the body of the `try` in row `T`: the parameter `param1` of its
 handler, an old one or a new column, becomes `x1`, and so on, in any order, but each parameter once. The
 others keep what they have. This is the only way to set a new column in the body: no old `stash` gets it.
+No pass of the compiler makes columns of a handler yet.
 """
 function insertstash!(p::Plan, i::Int, T::Int, xs::Operand...)
     @assert kind(p.ir.body, T) === K_TRY && iseven(length(xs)) && !isbinder(kind(p.ir.body, i))
@@ -676,12 +677,9 @@ rebuild(p::Plan) = rebuild(nothing, p)
 "What the operand `x` of the old body is in the new one, by the map that `rebuild` returned. Only for rows: literals keep their number."
 newvalue(map::Vector{Operand}, x::Operand) = isrow(x) && !isempty(map) ? map[rowof(x)] : x
 
-# Like `emptycopy`, but with the literals, whose numbers stay valid.
 function newbody(p::Plan, extra::Int)
     old = p.ir
-    columns = isempty(old.columns) ? NOCOLUMNS : Column[emptycolumn(c) for c in old.columns]
-    new = IR(Body(Stmt[], Operand[], copy(old.body.literals), Region[], false), Any[], UInt32[], Any[], columns,
-        old.sptypes, old.valid_worlds, old.edges, old.debuginfo, old.meta)
+    new = emptycopy(old, copy(old.body.literals))
     n = nnumbers(p) + extra
     sizehint!(new.body.stmts, n)
     sizehint!(new.body.operands, length(old.body.operands) + length(p.values) + 2extra)

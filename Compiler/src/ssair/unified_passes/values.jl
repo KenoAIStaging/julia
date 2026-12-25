@@ -4,21 +4,21 @@
 # this value take the place of that one. A pass gets a `Plan` and a `PassState`. It reads the
 # body through the plan, so it sees what earlier passes with the same plan have changed.
 
-using .UnifiedIR: AUX_LITERAL, BOUNDSCHECK_INHERITED, BOUNDSCHECK_OFF, BOUNDSCHECK_ON, Body, Builder, FLAGS_VALUE, Feed,
-    HOLE, K_ALIASSCOPE_BEGIN, K_ALIASSCOPE_END, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CFUNCTION, K_CONTINUE,
+using .UnifiedIR: BOUNDSCHECK_INHERITED, BOUNDSCHECK_OFF, BOUNDSCHECK_ON, Body, Builder, FLAGS_VALUE, Feed,
+    HOLE, K_ANYLOOP, K_BLOCK, K_BOUNDSCHECK, K_CALL, K_CFUNCTION, K_CONTINUE,
     K_COPYAST, K_COVERAGE, K_EXIT, K_EXPR, K_EXT, K_EXTOP, K_FOREIGNCALL, K_FOREIGNGLOBAL, K_GC_PRESERVE_BEGIN,
     K_GC_PRESERVE_END, K_GETGLOBAL, K_IF, K_INVOKE, K_INVOKE_MODIFY, K_LATESTWORLD, K_LOOPINFO, K_NEW,
     K_NEW_OPAQUE_CLOSURE, K_NOP, K_OUT, K_PARAM, K_REFINE, K_RETURN, K_SETGLOBAL, K_SPARAM, K_SPARAM_ISDEFINED, K_SPLATNEW,
     K_STASH, K_THROW_UNDEF_IF_NOT, K_TRY, K_UNREACHABLE, Kind, NOVALUE, Operand, Operands, Plan, Rewrite, UNDEF, activation,
-    aux, auxkind, auxvalue, binder, binderjoin, callback!, canreplace, close!, columnfeed, columnuses, copyrow!, countholes,
-    cut!, cutafter!, defsfirst, deleterow!, drophandler!, drop!, emit!, extent, feed, feeder, feeds, forward!, globalval!,
-    hasunordered, hasvalue, insertafter!, insertrow!, insertstash!, isactivation, isadded, isbefore, isbinder,
-    isdeletable, isdropped, isglobal, isliteral, isloop, isoperation, ispositional, isreplaceable, isrow, issame,
+    aux, auxvalue, binder, binderjoin, callback!, close!, columnfeed, columnuses, copyrow!, countholes,
+    cut!, cutafter!, defsfirst, deleterow!, drophandler!, drop!, extent, feed, feeder, feeds, forward!, globalval!,
+    hasunordered, hasvalue, insertafter!, insertrow!, isactivation, isadded, isbinder,
+    isdeletable, isdropped, isglobal, isliteral, isoperation, ispositional, isrow, issame,
     issparam, isvisible, joincolumn!, joinof, kind, literal, literal!, literalval!, location, nfeeders, nnumbers, noperands,
     nregions, nrows, nsupplied, open!, operand, operand!, operands, operation!, outjoin, outowner, outs, owner, paramjoin,
     params, putregion!, rebuild, regionnumber, regionof, regionrows, regions, replacerow!, replacewith!, resolve, row!,
     rowflag, rowinfo, rowof, rows, rowtype, rowval, setfeed!, setflag!, setinfo!, setoperand!, settype!, sparamof,
-    sparamval, splicebody!, stashedvalue, stashesof, target, targetregion, terminator, uses, value
+    splicebody!, stashedvalue, stashesof, target, targetregion, terminator, uses, value
 # These have another meaning in `Compiler`: write `UnifiedIR.isterminator(k)`, `UnifiedIR.isunordered(b, r)`,
 # `UnifiedIR.parent(b, r)`, `UnifiedIR.finish!(b)`.
 
