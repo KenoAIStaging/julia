@@ -1123,7 +1123,7 @@ function concrete_eval_call(
         interp, f, result.edge, result.effects, arginfo, sv, invokecall; proof)
 end
 
-# One body for all calls: of these arguments only `interp` decides what is called here.
+# One body for all calls: of the types of these arguments only that of `interp` selects methods of the compiler here.
 @nospecializeinfer function _concrete_eval_call(
         interp::AbstractInterpreter, @nospecialize(f), @nospecialize(edge::Union{Nothing,CodeInstance}), effects::Effects,
         arginfo::ArgInfo, @nospecialize(sv::AbsIntState), @nospecialize(invokecall::Union{InvokeCall,Nothing} = nothing);

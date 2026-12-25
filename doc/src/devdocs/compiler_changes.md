@@ -6,7 +6,11 @@ The Julia compiler is not part of the public interface of Julia's `Core`, and ma
 
 ### New option `unified` in `OptimizationParams`
 
-`OptimizationParams` has the new option `unified::Bool`, a keyword and the last positional argument. If it is `true`, the optimizer works on [`UnifiedIR`](unifiedir.md) in place of `IRCode`. It is `false` by default, and then nothing changes.
+`OptimizationParams` has the new option `unified::Bool`, a keyword and the last positional argument. If it is `true`, the optimizer works on [`UnifiedIR`](unifiedir.md) in place of `IRCode`. It is `false` by default, and then the same passes run as before.
+
+Whatever the option is, two things change for packages that make objects of the compiler themselves:
+- `VarTable` is now a `Union`. It still works in signatures, but in place of `VarTable(undef, n)` write `Vector{Compiler.VarState}(undef, n)`.
+- `OptimizationState` and `InferenceCache` have a new last field each, `inferred` and `decoded`. Whoever calls the constructor with all fields has to add `nothing` or `IdDict{Core.CodeInstance,Any}()`.
 
 With the option on, `run_passes_ipo_safe` still returns an `IRCode`. But the passes on `IRCode` (`slot2reg`, `ssa_inlining_pass!`, `sroa_pass!`, `adce_pass!`) need not run, and `optimize_until` counts the passes on `UnifiedIR`, of which there are fewer: `Compiler.pass_names(interp)` has their names. The name of a pass on `IRCode` still works and stops after the pass that has done the same. There is no code before `slot2reg` any more to stop at. `Base.code_ircode(f, types; unified=true)` gives the `UnifiedIR` itself.
 
