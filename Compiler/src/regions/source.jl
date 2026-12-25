@@ -537,13 +537,20 @@ function stashloop!(x::StashWalk, X::Int)
     b = x.body
     n = length(x.now)
     first_ = numberoftry(x.stashes, X) # the first `stash` behind `X`, if there is one
+    last_ = length(x.stashes)
+    known = StashHeader[] # of the region before this one: each has the same columns
     for r in regions(b, X)
         s = block_for_inst(x.cfg, first(regionrows(b, r)))
         isempty(x.cfg.blocks[s].preds) && continue # control never gets there
         entry = copy(x.now)
         headers = StashHeader[]
         old = length(x.states.nodes)
-        for q in first_:length(x.stashes)
+        for h in known
+            node = stashnode!(x, 0, 0, 0)
+            push!(headers, StashHeader(h.depth, h.column, node))
+            entry[h.depth] = settree!(x, entry[h.depth], x.height[x.around[h.depth]], h.column - 1, node)
+        end
+        for q in first_:last_
             i = x.stashes[q]
             X < i <= lastrow(b, X) || break
             j = numberoftry(x.trys, target(b, i))
@@ -559,7 +566,8 @@ function stashloop!(x::StashWalk, X::Int)
             end
         end
         x.entry[s] = entry
-        x.headers[s] = headers
+        x.headers[s] = known = headers
+        last_ = 0 # the others need not look
     end
     return nothing
 end

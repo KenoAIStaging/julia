@@ -70,6 +70,9 @@ const SHAPES = [
     Shape("n nested ifs", n -> [nest((ex, i) -> :(if op(x) == $i; $ex; else; x += 1; end), n)], 25, 8),
     Shape("n checks, then n tests", n -> [[:($(v(i)) = un(x); $(v(i)) isa Int || return 0) for i in 1:n]; [:(if op(x) == $i; x += $(v(i)); end) for i in 1:n]], 25, 9),
     Shape("n nested tries", n -> [nest((ex, i) -> :(try; op(x); $ex; catch; x += $i; end), n)], 10, 10),
+    # one loop with 2n regions
+    Shape("n labels in a try", n -> [:(v1 = 1); :(try; $([Expr(:block, Expr(:symboliclabel, Symbol(:L, i)), :(v1 = op(x)), :(op(x) == $i && $(Expr(:symbolicgoto, Symbol(:L, max(1, i - 2))))),
+        :(op(x) == $(-i) && $(Expr(:symbolicgoto, Symbol(:L, min(n, i + 3)))))) for i in 1:n]...); catch; x += v1; end)], 80, 5.5),
     Shape("tries and loops, nested", n -> [:(v1 = 1); nest((ex, i) -> iseven(i) ? :(while op(x) > $i; $ex; end) : :(try; v1 = op(x); $ex; catch; x += v1; end), n)], 6, 9),
 ]
 
@@ -136,6 +139,37 @@ const SLOW = [
             a = jointrees!(x, p.a, q.a, height - 1)
             b = jointrees!(x, p.b, q.b, height - 1)
             return stashnode!(x, 0, a, b)
+        end
+    end,
+    "each region of a loop looks at all stashes" => ["n labels in a try"] => quote
+        function stashloop!(x::StashWalk, X::Int)
+            b = x.body
+            n = length(x.now)
+            for r in regions(b, X)
+                s = block_for_inst(x.cfg, first(regionrows(b, r)))
+                isempty(x.cfg.blocks[s].preds) && continue
+                entry = copy(x.now)
+                headers = StashHeader[]
+                old = length(x.states.nodes)
+                for q in numberoftry(x.stashes, X):length(x.stashes)
+                    i = x.stashes[q]
+                    X < i <= lastrow(b, X) || break
+                    j = numberoftry(x.trys, target(b, i))
+                    d = x.depth[j]
+                    d <= n && x.around[d] == j || continue
+                    f = feed(b, i)::Feed
+                    for k in 1:f.count
+                        value(b, f, k) === KEEP && continue
+                        treeleaf(x, entry[d], x.height[j], k - 1) > old && continue
+                        node = stashnode!(x, 0, 0, 0)
+                        push!(headers, StashHeader(d, k, node))
+                        entry[d] = settree!(x, entry[d], x.height[j], k - 1, node)
+                    end
+                end
+                x.entry[s] = entry
+                x.headers[s] = headers
+            end
+            return nothing
         end
     end,
     "each throw shows all values again" => ["n changes of a variable in a try", "n variables change twice, then n branches throw"] => quote
