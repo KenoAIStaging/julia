@@ -3836,7 +3836,8 @@ static int obvious_subtype(jl_value_t *x, jl_value_t *y, jl_value_t *y0, int *su
     }
     if (jl_is_intersecttype(x))
         return 0;
-    if (!jl_is_type(x) || !jl_is_type(y)) {
+    // a value that is not a type matches only itself or, handled below, a typevar in a `Union`
+    if (!jl_is_type(y) || (!jl_is_type(x) && !jl_is_uniontype(y))) {
         *subtype = jl_egal(x, y);
         return 1;
     }
