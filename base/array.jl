@@ -1567,6 +1567,17 @@ function _prepend!(a::Vector, ::IteratorSize, iter)
     reverse!(a, 1, n)
     a
 end
+# for the types that have a method `pushfirst!(a, item)`
+function _prepend!(a::AbstractVector, ::IteratorSize, iter)
+    # `pushfirst!(a, item)` calls this if it has no method for the type of `a`. So this must
+    # throw, also for `prepend!(a, (item,))`, which cannot be told apart
+    iter isa Tuple{Any} && throw(MethodError(pushfirst!, (a, iter...)))
+    items = iter isa Tuple ? iter : collect(iter)
+    for i in length(items):-1:1
+        pushfirst!(a, items[i])
+    end
+    a
+end
 
 """
     resize!(a::Vector, n::Integer; first::Bool=false) -> a
