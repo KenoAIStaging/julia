@@ -1430,16 +1430,25 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
     // join picking `a` proves `lb <= a`, i.e. `a` respells the same type: keep
     // the existing spelling unless `a`'s is more authoritative (see `lb_spell`)
     int pinned = (bb->lb == bb->ub && bb->lb != jl_bottom_type);
-    jl_value_t *lb = simple_join(bb->lb, a);
-    JL_GC_PUSH1(&lb);
+    jl_value_t *lb = NULL;
+    JL_GC_PUSH2(&lb, &a);
+    if (e->intersection && reachable_var(a, b, e)) {
+        // The lower bound of `b` must not lead back to `b`, so only join the other members of `a`
+        jl_value_t *all = a;
+        a = jl_bottom_type;
+        for (int i = 0, n = jl_count_union_components(all); i < n; i++) {
+            jl_value_t *member = jl_nth_union_component(all, i);
+            if (!reachable_var(member, b, e))
+                a = simple_join(a, member);
+        }
+    }
+    lb = simple_join(bb->lb, a);
     if (pinned && lb == a && e->spell_channel <= bb->lb_spell) {
         // keep bb->lb (and bb->ub) as-is
     }
-    else if (!e->intersection || !jl_is_typevar(lb) || !reachable_var(lb, b, e)) {
-        if (bb->lb != lb) {
-            bb->lb = lb;
-            bb->lb_spell = e->spell_channel;
-        }
+    else if (bb->lb != lb) {
+        bb->lb = lb;
+        bb->lb_spell = e->spell_channel;
     }
     JL_GC_POP();
     // this bound should not be directly circular

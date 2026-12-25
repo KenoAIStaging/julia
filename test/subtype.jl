@@ -3835,6 +3835,14 @@ let A = Tuple{V, Tuple{S, S} where S>:Tuple{Tuple{T, T} where T<:V}} where V, B 
     @test X <: typeintersect(B, A)
 end
 
+# a var isn't added to the lower bound of a var that it is equal to, but the rest of a union is
+let A = Pair{T, Union{Vector{T}, Set{T}}} where T, B = Pair{T, Union{Vector{Ref{<:T}}, Set{Ref{<:T}}}} where T
+    @test typeintersect(A, B) == Union{}
+end
+let A = Pair{Ref{<:T}, Pair{T, Ref{<:Union{Nothing, T}}}} where T, B = Pair{Ref{<:T}, Pair{T, Ref{T}}} where T
+    @test typeintersect(A, B) == Union{}
+end
+
 abstract type A64753{T,N} end
 struct B64753{T,N,R} <: A64753{T,N} end
 @testset "issue #64718" begin
