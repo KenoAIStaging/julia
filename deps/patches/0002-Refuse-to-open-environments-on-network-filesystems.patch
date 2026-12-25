@@ -19,8 +19,8 @@ that cannot be identified are presumed to be local.
 Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
 ---
  libraries/liblmdb/lmdb.h |  4 ++-
- libraries/liblmdb/mdb.c  | 72 ++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 75 insertions(+), 1 deletion(-)
+ libraries/liblmdb/mdb.c  | 83 ++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 86 insertions(+), 1 deletion(-)
 
 diff --git a/libraries/liblmdb/lmdb.h b/libraries/liblmdb/lmdb.h
 index 164caa9..9693f08 100644
@@ -50,7 +50,7 @@ index c20786d..cff8140 100644
  };
  
  char *
-@@ -6249,6 +6250,73 @@ mdb_env_envflags(MDB_env *env)
+@@ -6249,6 +6250,84 @@ mdb_env_envflags(MDB_env *env)
  # error "Persistent DB flags & env flags overlap, but both go in mm_flags"
  #endif
  
@@ -80,7 +80,9 @@ index c20786d..cff8140 100644
 +	return GetDriveTypeW(vol) == DRIVE_REMOTE;
 +#elif defined(__linux__)
 +	/* Linux statfs(2) has no local/remote flag; compare f_type against
-+	 * the known network filesystem magic numbers from statfs(2).
++	 * the known network filesystem magic numbers (those that are not in
++	 * the kernel's source are from src/stat.c of GNU coreutils).
++	 * FUSE (0x65735546) is not listed: it can be local or remote.
 +	 */
 +	static const unsigned long remote_magics[] = {
 +		0x6969,		/* NFS */
@@ -96,7 +98,16 @@ index c20786d..cff8140 100644
 +		0x00c36400,	/* Ceph */
 +		0x01161970,	/* GFS2 */
 +		0x7461636f,	/* OCFS2 */
++		0x20030528,	/* OrangeFS */
++		0x47504653,	/* GPFS (IBM Storage Scale) */
++		0x19830326,	/* BeeGFS */
++		0xaad7aaea,	/* PanFS */
++		0xbeefdead,	/* StorNext (SNFS) */
++		0x013111a8,	/* IBRIX */
++		0x61636673,	/* Oracle ACFS */
 +		0x786f4256,	/* VirtualBox shared folders */
++		0xbacbacbc,	/* VMware shared folders */
++		0x7c7c6673,	/* Parallels shared folders */
 +	};
 +	struct statfs st;
 +	unsigned i;
@@ -124,7 +135,7 @@ index c20786d..cff8140 100644
  int ESECT
  mdb_env_open(MDB_env *env, const char *path, unsigned int flags, mdb_mode_t mode)
  {
-@@ -6304,6 +6372,10 @@ mdb_env_open(MDB_env *env, const char *path, unsigned int flags, mdb_mode_t mode
+@@ -6304,6 +6383,10 @@ mdb_env_open(MDB_env *env, const char *path, unsigned int flags, mdb_mode_t mode
  			flags |= MDB_RAWPART | MDB_NOSUBDIR;
  	}
  #endif
