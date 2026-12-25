@@ -1896,6 +1896,17 @@ static jl_value_t *eq_pinned_envout_marker(jl_unionall_t *u, jl_varbinding_t *vb
     return NULL;
 }
 
+// Whether a call leaves no type for `u->var` but the declared lower bound: `Vector{Int} <:
+// (Vector{>:T} where T>:Int)` needs `T = Int`. A `t` that isn't a single call can include
+// one that leaves more, as `Type{<:Ref{Int}}` includes `Type{Union{}}` for `Type{<:Ref{>:T}}`.
+// With `tainted_inner`, `vb->ub` can be too small.
+static int only_declared_lb(jl_value_t *t, jl_unionall_t *u, jl_varbinding_t *vb) JL_CANSAFEPOINT
+{
+    jl_value_t *lb = u->var->lb;
+    return lb != jl_bottom_type && !vb->tainted_inner && jl_is_dispatch_tupletype(t) &&
+        !jl_has_free_typevars(lb) && !jl_has_free_typevars(vb->ub) && jl_subtype(vb->ub, lb);
+}
+
 static jl_value_t *subtype_unionall_envout_value(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e,
                                                  jl_varbinding_t *vb, jl_value_t *lb,
                                                  jl_value_t **new_tvar JL_REQUIRE_ROOTED_SLOT,
@@ -2142,8 +2153,11 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         int eff_constrained = (vb.occurs_inv ||
             (cov_count(&vb) && u->var->lb == jl_bottom_type &&
              (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
-        jl_value_t *val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar,
-                                                        eff_constrained);
+        jl_value_t *val;
+        if (!eff_constrained && only_declared_lb(t, u, &vb))
+            val = u->var->lb;
+        else // if `eff_constrained`, this returns the type as spelled in `t`
+            val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar, eff_constrained);
         jl_value_t *oldval = e->envout[e->envidx];
         // if we try to assign different variable values (due to checking
         // multiple union members), consider the value unknown. Use AND
