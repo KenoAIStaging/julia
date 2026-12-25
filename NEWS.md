@@ -24,6 +24,8 @@ Language changes
   `missing`, as it already did for tuples with more than 32 elements and for arrays. Tuples
   with fewer elements used to treat any such result as `true`, so that, for example, two tuples
   of SIMD vectors compared as equal when their elements differed ([#65678]).
+* `...` is no longer accepted as the name of a macro, so `@...` is a syntax error, as `macro ...() end`
+  already was. A macro that was defined as `macro var"..."() end` can be called as `@var"..."` ([#58892]).
 
 Compiler/Runtime improvements
 -----------------------------
