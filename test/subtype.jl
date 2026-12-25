@@ -3818,6 +3818,10 @@ end
     @test Ref{Pair{S, S} where S>:Int} <: (Ref{Pair{S, S} where S>:T} where T)
     @test !(Ref{Ref{S} where S>:Int} <: (Ref{Ref{S} where S>:T} where T<:String))
     @test !(Ref{Ref{S} where S>:Integer} <: (Ref{Ref{S} where S>:T} where T<:Int))
+    # the lower bound of the inner var can be another inner var, or the outer var itself
+    @test Ref{Pair{S, R} where {R>:Int, S>:R}} <: (Ref{Pair{S, R} where {R>:T, S>:R}} where T)
+    @test Tuple{Type{Union{Pair{S, T} where S>:T, R} where {T, R}}, Int} <:
+        (Tuple{Type{Union{Pair{S, T} where S>:T, R} where R}, T} where T)
     let s = TypeVar(:s, Real), S = TypeVar(:S, s, Any)
         A = UnionAll(s, AbstractVecOrMat{UnionAll(S, Ref{S})})
         B = UnionAll(s, Vector{UnionAll(S, Ref{S})})

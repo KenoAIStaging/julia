@@ -3098,9 +3098,13 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
                 if (yy) {
                     record_var_occurrence(yy, e, param);
                     // An outer existential var below an inner forall var must lie below
-                    // every value of it, so it is bounded by its lower bound.
+                    // every value of it, that is, below its lower bound. `var_lt` can't
+                    // record a bound with variables: they can be other inner vars, which
+                    // end before `x`, or `x` itself. For a closed bound, `subtype` gives
+                    // the same result, but tries the members of a union one by one.
                     if (!yr && xx->depth0 < yy->depth0)
-                        return var_lt((jl_tvar_t*)x, yy->lb, e, param, xx, xinner);
+                        return jl_has_free_typevars(yy->lb) ? subtype(x, yy->lb, e, param) :
+                            var_lt((jl_tvar_t*)x, yy->lb, e, param, xx, xinner);
                 }
                 return var_lt((jl_tvar_t*)x, y, e, param, xx, xinner);
             }
