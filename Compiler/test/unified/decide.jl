@@ -193,7 +193,7 @@ callquiet(x::Vector) = quiet(x, true)
 callsplatonce(x::Once) = tuple(1, x...)
 callsplatnoinline(x::Once) = @noinline tuple(1, x...)
 calltypename(@nospecialize(x)) = Base.typename(x)
-callcode(x::Int) = invoke(far, FARCODE, x)
+callcode(x) = invoke(far, FARCODE, x)
 calltry(x) = try; two(x::Union{Int,String}); catch e; e isa TypeError ? 1 : near(2); end
 callloop(xs) = (s = 0; for x in xs; s += two(x)::Int; end; s)
 far(1); const FARCODE = Base.method_instance(far, (Int,)).cache
@@ -234,6 +234,7 @@ const EXPECTED = Any[
     (callinvokeconst, (), none()),
     (callinvokelate, (Any,), none(called=[:invoke])),
     (callcode, (Int,), none(invoked=[:far])),
+    (callcode, (Any,), none(called=[:invoke])), # throws unless `x` is an `Int`
     (callclosure, (Int,), none(inlined=[Symbol("opaque closure")])),
     (callsplat, (Tuple{Int,Float64}, Vector{Int}), none(called=[:_apply_iterate])),
     (callsplatpair, (Pair{Int,String},), none(inlined=[:iterate, :iterate, :iterate])),
@@ -313,6 +314,11 @@ end
     @test length(rows) == 1 && UnifiedIR.auxvalue(p, rows[1][1]) isa Core.CodeInstance && length(rows[1][2]) == 6
     p, rows, _ = after(K_CALL, calltask, (Int,))
     @test any(((_, xs),) -> length(xs) == 4 && xs[3] === 0 && xs[4] isa Core.CodeInstance, rows)
+    # The runtime takes no `MethodInstance`: in a world without code for the task the call stays.
+    ir, inlining = beforeinlining(calledinstance(calltask, (Int,)))
+    s = PassState(optimizer_lattice(inlining.interp), Compiler.InliningState(Any[], NativeInterpreter(UInt(1)), inlining.opt_cache, true))
+    ir = runpass(decide!, ir; state=s)
+    @test only(noperands(ir.body, i) for i in 1:nrows(ir.body) if Compiler.iscallto(Plan(ir), i, Core._task)) == 3
     p, rows, _ = after(K_NEW_OPAQUE_CLOSURE, callclosurebound, (Int,))
     @test length(rows) == 1 && rows[1][2][2] === Union{} && rows[1][2][3] === Int
 end
@@ -418,7 +424,7 @@ end
     for (f, args...) in Any[(callnear, 3), (callnoinline, 3), (callbounds, [4, 5]), (callsplit, 2.5), (callsplit, "a"), (callnone, "a"), (callnone, 1), (callnever, "a"), (callconst,), (callinvokenear, 1),
             (callinvokelate, 1), (callinvokelate, "a"), (callmodify, Cell{Int}(1)), (callmodifycall, Cell{Int}(1), +), (callsplat, (1, 2.0), [3]), (callsplatpair, 1 => "a"), (callsplatonce, Once(3)), (callsplatnoinline, Once(3)), (callsplatunion, (1, 2)),
             (callsplatsplit, (2.5,)), (Pt, (1, 2.0)), (Pt, (1,)), (callkw, 3), (callsparam, "a"), (callsparam, 1), (callreturntype, 1), (calltypes, Integer, Int), (calltypes, 1, 2), (calltry, "a"), (callloop, Any[1, 2.0]),
-            (callcode, 1), (gcd, 12, 18), (div, 1, 0), (string, 1, "a", 2.5), (join, ["a", "b"], ","), (sort, [3, 1, 2])]
+            (callcode, 1), (callcode, "a"), (gcd, 12, 18), (div, 1, 0), (string, 1, "a", 2.5), (join, ["a", "b"], ","), (sort, [3, 1, 2])]
         d = withpasses(() -> sourceruns(f, args...); inline=:new)
         @test d === nothing
         d === nothing || println(f, args, ": ", d)

@@ -311,6 +311,14 @@ end
     b = globalsof("func(%f, %x::Int) {\n %a = invoke_modify &1 modifyglobal!(&2, :g, +, %x)\n return %a\n}", Any[mi, Globals])
     @test kind(b, 3) === K_INVOKE_MODIFY && auxvalue(b, 3) === mi
     @test literal(b, operand(b, 3, 1)) === GlobalRef(Core, :modifyglobal_partition) && noperands(b, 3) == 4 && operand(b, 3, 4) === rowval(2)
+    # with a wrong number of arguments it throws, or it is another method that is asked
+    for call in ("getglobal(&1)", "getglobal(&1, :g, :monotonic, 1)", "getfield(&1, :g, :monotonic)", "isdefined(&1, :g, :monotonic)",
+            "isdefinedglobal(&1, :g, true, :monotonic, 1)", "setglobal!(&1, :g)", "setglobal!(&1, :g, %x, :release, 1)", "swapglobal!(&1, :g)",
+            "swapglobal!(&1, :g, %x, :release, 1)", "replaceglobal!(&1, :g, %x)", "replaceglobal!(&1, :g, %x, %x, :release, :monotonic, 1)",
+            "modifyglobal!(&1, :g, +)", "modifyglobal!(&1, :g, +, %x, :release, 1)", "setglobalonce!(&1, :g)", "setglobalonce!(&1, :g, %x, :release, :monotonic, 1)")
+        b = globalsof("func(%f, %x::Int) {\n %a = call $call\n return %a\n}", Any[Globals])
+        @test (call, kind(b, 3)) == (call, K_CALL) && !endswith(string(literal(b, operand(b, 3, 1))), "_partition")
+    end
     # the target of a call into C: the body shares it with others, and there is no place for a warning
     ref(m, name) = Expr(:foreigncall, Expr(:tuple, QuoteNode(:jl_cpu_threads), GlobalRef(m, name)), Cint, Core.svec(), 0, QuoteNode(:ccall))
     ex, old = ref(Globals, :lib), ref(Globals.Inner, :oldlib)

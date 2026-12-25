@@ -341,6 +341,9 @@ end
     ks = [kind(ir.body, i) for i in 1:nrows(ir.body)]
     @test ks[4:end] == [K_BLOCK, K_CALL, K_IF, K_REFINE, K_INVOKE, K_EXIT, K_EXIT, K_CALL, K_UNREACHABLE, K_OUT, K_RETURN]
     @test literal(ir.body, operand(ir.body, 11, 1)) === Core.throw_methoderror && rowtype(ir, 11) === Union{}
+    # All are covered, but not all cases are here: the last one that is here needs its test.
+    ir = runpass(inlining(UnionSplit(false, true, atype, [invoked])), parse_ir(caller); state=inliningstate())
+    @test [kind(ir.body, i) for i in 5:nrows(ir.body)] == [K_CALL, K_IF, K_REFINE, K_INVOKE, K_EXIT, K_EXIT, K_CALL, K_EXIT, K_OUT, K_RETURN]
     # no case at all is always an error, and no case that returns ends the region too
     for (item, n) in ((split(true), 3), (UnionSplit(true, true, atype, [InliningCase(atype, fail_.item)]), 3))
         ir = runpass(inlining(item), parse_ir(caller); state=inliningstate())
