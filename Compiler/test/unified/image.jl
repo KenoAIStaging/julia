@@ -33,7 +33,7 @@ const PROGRAM = """
 
 # What the passes on `UnifiedIR`, inference or `show` call directly. If a change adds a function here that is not as small
 # as these, the call has to go through `apart`.
-const NEEDED = Set(["SkipToken", "_global_call_singleton", "abstract_call", "collect_limitations!", "concrete_eval_code",
+const NEEDED = Set(["SkipToken", "_global_call_singleton", "abstract_call", "abstract_eval_ssavalue", "collect_limitations!", "concrete_eval_code",
     "getindex", "replace_code_newstyle!"])
 
 @testset "the passes on `IRCode` are not in the image" begin

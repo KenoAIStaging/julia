@@ -87,19 +87,25 @@ function bootstrap!()
             # optimizer that every body goes through come first, each compiled before the next one is inferred.
             let Opt = OptimizationState{NativeInterpreter},
                 State = PassState{typeof(optimizer_lattice(NativeInterpreter())), InliningState{NativeInterpreter}, Opt}
+                source, infer = Any[Tuple{typeof(import_inferred), CodeInfo, Opt}], typeinf_ext_tt
+                if unified_inference_enabled()
+                    # Then a body comes from `inferred_ir`, and before that each one is imported from lowered code: so there are first the
+                    # small functions that need most of the time of that. Of inference its engine is the first.
+                    source = Any[
+                        Tuple{typeof(getindex), Environment, Int},
+                        Tuple{typeof(rowuses), UnifiedIR.Body},
+                        Tuple{typeof(segments), UnifiedIR.Body},
+                        Tuple{typeof(rowcode), UnifiedIR.IR, CodeInfo, Int},
+                        Tuple{typeof(inferred_ir), NativeInterpreter, InferenceState{NativeInterpreter}}]
+                    infer = Tuple{typeof(typeinf_regions), NativeInterpreter, InferenceState{NativeInterpreter}, CurrentState}
+                end
                 pushfirst!(fs,
                     Tuple{typeof(UnifiedIR.copyrow!), UnifiedIR.Rewrite},
-                    Tuple{typeof(import_inferred), CodeInfo, Opt},
+                    source...,
                     Tuple{typeof(applyplan), Plan, State},
                     Tuple{typeof(dead!), Plan, State},
                     Tuple{typeof(export_ircode), UnifiedIR.IR},
-                    typeinf_ext_tt)
-                # Inference on `UnifiedIR` has more to do for each body, and with these compiled the interpreter does less of it.
-                unified_inference_enabled() && splice!(fs, 2:1, Any[
-                    Tuple{typeof(getindex), Environment, Int},
-                    Tuple{typeof(rowuses), UnifiedIR.Body},
-                    Tuple{typeof(segments), UnifiedIR.Body},
-                    Tuple{typeof(rowcode), UnifiedIR.IR, CodeInfo, Int}])
+                    infer)
             end
         else
             pushfirst!(fs, compact!, ssa_inlining_pass!_tt)
