@@ -22,6 +22,11 @@ struct Some2{T}
     y::T
     Some2{T}(x) where {T} = new{T}(x)
 end
+struct Within{T} # `y` may have no value
+    x::Any
+    y::T
+    Within{T}(x) where {T} = new{T}(x)
+end
 mutable struct Cell
     x::Any
 end
@@ -217,6 +222,15 @@ const twice = """
         @test count(i -> kind(new.body, i) === K_THROW_UNDEF_IF_NOT, 1:nrows(new.body)) == 2 && left(getfield, text) == 0
         @test sameruns(ir, new, [Any[nothing, c, e, 5] for c in (true, false) for e in (true, false)]) === nothing
     end
+    # A field that is stored in the object without a reference has some value. Its type need not be a `DataType`.
+    for T in (Int, Type{Union{}}, Union{Nothing,Int})
+        S = Within{T}
+        ir = parse_ir("func(%f, %x::Any) {\n %a = new &1(%x)::&1\n %b = call getfield(%a, :y)::&2\n return %b\n}"; objects=Any[S, T])
+        new = runpass(sroa!, ir)
+        @test count(i -> kind(new.body, i) === K_THROW_UNDEF_IF_NOT, 1:nrows(new.body)) == 0
+    end
+    ir = runpass(sroa!, parse_ir("func(%f, %x::Any) {\n %a = new &1(%x)::&1\n %b = call getfield(%a, :y)::Any\n return %b\n}"; objects=Any[Within{Any}]))
+    @test count(i -> kind(ir.body, i) === K_THROW_UNDEF_IF_NOT, 1:nrows(ir.body)) == 1
     # through an `ifelse` too
     @test becomes("""
         func(%f, %c::Bool, %x::Any) {

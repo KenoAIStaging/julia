@@ -263,12 +263,12 @@ function fieldof(s::FieldScan, f::Int, y::Operand, x::Operand)
 end
 """
 Does a read throw if `new` got no value for a field of type `T`? A field that is stored in the object and has no
-reference in it always has a value.
+reference in it always has a value. Such a type need not be a `DataType`: it can be `Type{Union{}}`.
 """
 function isundefref(@nospecialize T)
     has_free_typevars(T) && return false
     allocatedinline(T) || return true
-    return !isa(T, Union) && !datatype_pointerfree(T::DataType)
+    return isa(T, DataType) && !datatype_pointerfree(T)
 end
 "Element `f` of what row `d` reads, if that is `getfield(closure, :captures)`."
 function captured(s::FieldScan, f::Int, d::Int)
