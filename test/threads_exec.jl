@@ -26,7 +26,7 @@ end
 # set up a watchdog alarm for 20 minutes
 # so that we can attempt to get a "friendly" backtrace if something gets stuck
 # (expected test duration is about 18-180 seconds)
-Timer(t -> killjob("KILLING BY THREAD TEST WATCHDOG\n"), 1200)
+threads_watchdog_timer = Timer(t -> killjob("KILLING BY THREAD TEST WATCHDOG\n"), 1200)
 
 module ConcurrencyUtilities
     function new_task_nonsticky(f)
@@ -2103,3 +2103,6 @@ end
         end
     end
 end
+
+# disarm the watchdog, so that it does not kill whatever this process runs next (keep this last)
+close(threads_watchdog_timer)
