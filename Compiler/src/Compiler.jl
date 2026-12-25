@@ -204,6 +204,7 @@ include("ssair/unified_passes/decide.jl")
 include("ssair/unified_passes/sroa.jl")
 include("ssair/unified_passes/mutable.jl")
 include("ssair/unified_passes/driver.jl")
+include("ssair/unified_passes/effects.jl")
 
 include("bootstrap.jl")
 include("linkpolicy.jl")

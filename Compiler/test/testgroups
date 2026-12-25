@@ -23,6 +23,7 @@ unified/core
 unified/dead
 unified/decide
 unified/driver
+unified/effects
 unified/escape
 unified/evaluate
 unified/export
