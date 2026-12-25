@@ -1138,6 +1138,17 @@ end
     code = Any[Expr(:(=), SlotNumber(2), 5), Expr(:isdefined, SlotNumber(2)), GotoIfNot(SSAValue(2), 6),
         NewvarNode(SlotNumber(2)), GotoNode(2), end_()]
     @test interpret(verified(withslots(code)), Any[nothing]; limit=50).kind === :returned
+    # Its loop also assigns it, in the block that makes it undefined or in another one.
+    x, v = SSAValue, SlotNumber(2)
+    for rest in (Any[Expr(:(=), v, 2), NewvarNode(v), GotoIfNot(x(2), 2), ReturnNode(1)],
+            Any[NewvarNode(v), GotoIfNot(x(2), 2), Expr(:(=), v, 2), callhere(:visit, 2), GotoIfNot(x(8), 2), ReturnNode(1)])
+        code = Any[Expr(:(=), v, 1), callhere(:visit, 1), Expr(:isdefined, v), callhere(:t, x(3)), rest...]
+        ir = verified(withslots(code))
+        for seed in 1:20
+            SEED[] = seed
+            @test difference(throwing(() -> outcome(() -> rungoto(code, 1)), 0), throwing(() -> interpret(ir, Any[nothing]), 0)) === nothing
+        end
+    end
 end
 
 # Two headers get to the end of the `GC.@preserve`, which begins in front of their loop.
