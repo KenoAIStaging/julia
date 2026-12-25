@@ -54,6 +54,21 @@ top:
   ret i64 %v
 }
 
+; LLVM may look at the address of derived and loaded pointers, for example to
+; check that two pointers of a vectorized loop do not overlap
+; CHECK-LABEL: @address_of_derived_and_loaded
+define i1 @address_of_derived_and_loaded(ptr addrspace(11) %derived, ptr addrspace(13) %loaded) {
+top:
+  %a = ptrtoaddr ptr addrspace(11) %derived to i64
+  %b = ptrtoaddr ptr addrspace(13) %loaded to i64
+  %c = ptrtoint ptr addrspace(11) %derived to i64
+  %d = ptrtoint ptr addrspace(13) %loaded to i64
+  %cmp1 = icmp ult i64 %a, %b
+  %cmp2 = icmp ult i64 %c, %d
+  %cmp = and i1 %cmp1, %cmp2
+  ret i1 %cmp
+}
+
 !0 = !{!1, !1, i64 0, i64 1}
 !1 = !{!"jtbaa_const", !2}
 !2 = !{!"jtbaa"}

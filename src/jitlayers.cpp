@@ -2051,8 +2051,19 @@ void fixupTM(TargetMachine &TM) {
 llvm::DataLayout jl_create_datalayout(TargetMachine &TM) {
     // Mark our address spaces as non-integral
     auto jl_data_layout = TM.createDataLayout();
-    jl_data_layout = DataLayout(jl_data_layout.getStringRepresentation() + "-ni:10:11:12:13");
-    return jl_data_layout;
+    std::string str = jl_data_layout.getStringRepresentation();
+    raw_string_ostream OS(str);
+    // Tracked and CalleeRooted pointers may be stored to GC slots, LLVM must not look at their bits
+    // (unstable representation)
+    OS << "-ni:" << AddressSpace::Tracked << ":" << AddressSpace::CalleeRooted;
+    // Derived and Loaded pointers are plain addresses that do not change, since the GC does not
+    // move objects, but an `inttoptr` would lose the connection to the object that keeps the memory
+    // alive (external state, `e`). This lets LLVM compare them with pointers in other address
+    // spaces, for example in the runtime alias checks of a vectorized loop.
+    for (unsigned AS : {AddressSpace::Derived, AddressSpace::Loaded})
+        OS << "-pe" << AS << ":" << jl_data_layout.getPointerSizeInBits(0) << ":"
+           << jl_data_layout.getPointerABIAlignment(0).value() * 8;
+    return DataLayout(OS.str());
 }
 
 JuliaOJIT::JuliaOJIT()
