@@ -5,7 +5,7 @@
 include("passlib.jl")
 
 using .Compiler: Const, IR_FLAG_NOTHROW, IR_FLAG_REFINED, IR_FLAG_UNUSED, IR_FLAGS_EFFECTS, IR_FLAGS_REMOVABLE, dead!
-using .UnifiedIR: action, cutafter!, drop!, feeds, forward!, insertrow!, insertstash!, isdropped, joincolumn!, outjoin, setfeed!
+using .UnifiedIR: action, callback!, cutafter!, drop!, feeds, forward!, insertrow!, insertstash!, isdropped, joincolumn!, outjoin, setfeed!
 
 const PURE = IR_FLAGS_REMOVABLE
 const FREE = IR_FLAGS_EFFECTS # also consistent
@@ -504,6 +504,9 @@ end
         }
         out %o::Int
         return %o"""; run=ALL)
+    # nobody needs the state, nor what only the `stash` needs
+    @test kills(replace(stash, "stash ^T (1: 5)" => "%m = call mix(%x, 1)::Int [flag=PURE]\nstash ^T (1: %m)", "note(%s)" => "note(1)"),
+        replace(stash, "stash ^T (1: 5)\n" => "\n", "(undef, %x)" => "(undef)", ", %s::Int" => "", "note(%s)" => "note(1)"); run=ALL, done=false)
     # nothing in the body throws
     quiet(scope) = """
         try ^T ($scope, 7) {
@@ -764,6 +767,13 @@ end
     dead!(p, passstate())
     b = Compiler.applyplan(p, passstate()).body
     @test count(i -> kind(b, i) === K_CALL, 1:nrows(b)) == 1
+    # Nobody knows what a callback will make of an operation.
+    p = Plan(parse_ir("func(%f, %c::Bool) {\ntry ^T (undef) {\nif ^X %c {\nexit ^X\n} else {\nexit ^X\n}\nexit ^T\n} catch {\nparam %e\nexit ^T\n}\nreturn 1\n}"), passstate())
+    callback!(p, 4)
+    dead!(p, passstate())
+    asked = Int[]
+    new, _ = UnifiedIR.rebuild((w, i) -> (push!(asked, i); nothing), p)
+    @test asked == [4] && nrows(new.body) == nrows(p.ir.body)
     # what only rows behind a cut need
     ir = parse_ir("func(%f, %x::Int) {\n%a = call mix(%x, 1)::Int [flag=PURE]\n%b = call note(%x)::Int\n%d = call note(%a)::Int\nreturn %d\n}")
     p = Plan(ir, passstate())

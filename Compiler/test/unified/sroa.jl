@@ -469,6 +469,23 @@ end
     @test isremembered(ir)
 end
 
+@testset "a join that is not reached from everywhere" begin
+    @test left(getfield, """
+        func(%f, %c::Bool, %x::Int, %t::Tuple{Int}) {
+          if ^X %c {
+            %a = new Two(1)::Two
+            %b = call getfield(%a, :b)::Any
+            exit ^X (%t)
+          } else {
+            %d = call tuple(%x)::Tuple{Int}
+            exit ^X (%d)
+          }
+          out %o::Tuple{Int}
+          %e = call getfield(%o, 1)::Int
+          return %e
+        }""") == 0
+end
+
 @testset "one join, read as two types" begin
     # What is known for `Tuple{Any,Int}` says nothing about a `Two` in the same place.
     text = """
@@ -753,6 +770,24 @@ end
         }""", (true, 1, 2), (false, 1, 2))
     # one side is ruled out
     @test left(getfield, "func(%f, %c::Bool, %x::Int) {\n %a = call tuple(%x)::Tuple{Int}\n %o = call Core.ifelse(%c, %a, nothing)::Union{Nothing,Tuple{Int}}\n %p = refine %o::Tuple{Int}\n %d = call getfield(%p, 1)::Int\n return %d\n}") == 0
+    # the same if the other side is a join
+    for xs in ("%o, nothing", "nothing, %o")
+        @test left(getfield, """
+            func(%f, %c::Bool, %x::Int, %y::Int) {
+              if ^X %c {
+                %a = call tuple(%x)::Tuple{Int}
+                exit ^X (%a)
+              } else {
+                %b = call tuple(%y)::Tuple{Int}
+                exit ^X (%b)
+              }
+              out %o::Tuple{Int}
+              %q = call Core.ifelse(%c, $xs)::Union{Nothing,Tuple{Int}}
+              %p = refine %q::Tuple{Int}
+              %d = call getfield(%p, 1)::Int
+              return %d
+            }""") == 0
+    end
     # the call stays to throw
     @test becomes("func(%f, %x::Any) {\n %a = call typeassert(%x, Int)::Int\n %b = call note(%a)::Int\n return %b\n}",
         "func(%f, %x::Any) {\n %a = call typeassert(%x, Int)::Int\n %r = refine %x::Int\n %b = call note(%r)::Int\n return %b\n}", (1,), ("s",); types=true)
@@ -953,6 +988,8 @@ const Dict1 = Base.PersistentDict{Symbol,Int}
     # a deleted key, a set that is a dynamic call
     @test gets(text(":b"; set="call KeyValue.set(%a, :b)")) == 1
     @test gets(text(":b"; set="call KeyValue.set(%a, :b, 2)")) == 0
+    # a value that only fits into the `Some{Int}` once it is converted
+    @test gets(text(":b"; set="call KeyValue.set(%a, :b, 2.0)")) == 1
     # The same behind a join, where the other side does have an answer
     joined(key) = """
         func(%f, %c::Bool, %k::Symbol) {

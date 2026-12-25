@@ -4,7 +4,7 @@
 
 include("passlib.jl")
 
-using .Compiler: IR_FLAG_NOTHROW, effectflags, finalizers!, mutable!
+using .Compiler: IR_FLAG_NOTHROW, effectflags, finalizers!, iscallto, mutable!
 using .UnifiedIR: drop!, feeder, forward!, insertrow!, isactivation, isunordered, isvisible, joincolumn!, nfeeders, outjoin, setfeed!
 
 "`mutable!`, with the flags that inference would give to the calls of builtins."
@@ -23,16 +23,17 @@ mutable struct Three
     b::Any
     Three(a, c) = new(a, c)
 end
+maybeint(x::Int) = (event(:maybeint, x); x % 4 == 0 ? "s$x" : x)
 touch(o::Three) = (o.a += 1; o.b = o.a; event(:touch, o.a); o.a)
 touch(o::Base.RefValue{Int}) = (o.x += 1; event(:touch, o.x); o.x)
 
 """
-    withobjects(rng, ir; nobjects, nuses) -> IR
+    withobjects(rng, ir; throws=false, nobjects, nuses) -> IR
 
 A random program with more objects in it, which are read, written and tested anywhere where they can be seen, and behind the
-operations that they leave by every way out.
+operations that they leave by every way out. `throws`: some of the values do not fit into the fields.
 """
-function withobjects(rng::Xoshiro, ir::IR; nobjects::Int=rand(rng, 1:3), nuses::Int=rand(rng, 3:20))
+function withobjects(rng::Xoshiro, ir::IR; throws::Bool=false, nobjects::Int=rand(rng, 1:3), nuses::Int=rand(rng, 3:20))
     p = Plan(copy(ir))
     b = ir.body
     here = [i for i in 1:nrows(b) if !isbinder(kind(b, i))] # new rows can stand before these
@@ -41,10 +42,11 @@ function withobjects(rng::Xoshiro, ir::IR; nobjects::Int=rand(rng, 1:3), nuses::
     call!(i, f, xs...; type=Int) = insertrow!(p, i, K_CALL, (literalval!(p, f), xs...), type)
     name!(s) = literalval!(p, s)
     value!(i) = (xs = filter(x -> isvisible(p, x, i), ints); isempty(xs) || rand(rng) < 0.3 ? literalval!(p, rand(rng, 1:9)) : rand(rng, xs))
+    stored!(i) = throws && rand(rng) < 0.25 ? call!(i, maybeint, value!(i); type=Any) : value!(i)
     for _ in 1:nobjects
         i = rand(rng) < 0.5 ? rand(rng, here) : first(here)
         T = rand(rng, (Three, Three, Base.RefValue{Int}))
-        o = insertrow!(p, i, K_NEW, (literalval!(p, T), value!(i), (T === Three ? (value!(i),) : ())...), T)
+        o = insertrow!(p, i, K_NEW, (literalval!(p, T), stored!(i), (T === Three ? (stored!(i),) : ())...), T)
         names = [o]
         r = regionof(b, i)
         while r != 1 && rand(rng) < 0.8
@@ -66,7 +68,7 @@ function withobjects(rng::Xoshiro, ir::IR; nobjects::Int=rand(rng, 1:3), nuses::
             what = rand(rng)
             field = T === Three ? (rand(rng) < 0.5 ? :a : :b) : :x
             if what < 0.4
-                call!(j, setfield!, x, name!(field), value!(j))
+                call!(j, setfield!, x, name!(field), stored!(j); type=throws ? Any : Int)
             elseif what < 0.55
                 push!(ints, call!(j, mix, call!(j, getfield, x, name!(field === :b ? :a : field)), value!(j)))
                 call!(j, setfield!, x, name!(field), ints[end])
@@ -86,11 +88,11 @@ function withobjects(rng::Xoshiro, ir::IR; nobjects::Int=rand(rng, 1:3), nuses::
 end
 
 "`mutable!` on random programs with many objects. Returns how many ran, in how many reads went, and how many reads of how many."
-function objectruns(pass!, seeds; native::Int=4, size=5:60)
+function objectruns(pass!, seeds; native::Int=4, size=5:60, throws::Bool=false)
     nrun = nchanged = before = after = 0
     for seed in seeds
         rng = Xoshiro(seed)
-        ir = withobjects(rng, randomprogram(rng, rand(rng, size); self=true))
+        ir = withobjects(rng, randomprogram(rng, rand(rng, size); self=true); throws)
         args = Any[nothing, rand(rng, 0:9), rand(rng, 0:9)]
         function wrong(ir)
             new = try
@@ -98,7 +100,9 @@ function objectruns(pass!, seeds; native::Int=4, size=5:60)
             catch e
                 return sprint(showerror, e)
             end
-            return sameruns(ir, new, (args,); native=seed % native == 0)
+            # A write that only stays for its check has a flag that is not true for the interpreter.
+            throws && foreach(i -> setflag!(new, i, rowflag(new, i) & ~Compiler.IR_FLAG_EFFECT_FREE), 1:nrows(new.body))
+            return sameruns(ir, new, (args,); native=!throws && seed % native == 0)
         end
         d = wrong(ir)
         @test d === nothing
@@ -663,6 +667,13 @@ end
     @test nrows(new.body) == nrows(ir.body) && sameruns(ir, new, (Any[nothing, 3],)) === nothing
     c.values[5] = 1
     @test nrows(runpass(objects!, colored).body) == nrows(ir.body) - 2
+    # no new column at a join that the read may not name, or that may not name what feeds it
+    ir = parse_ir("func(%f, %x::Int, %c::Bool) {\n %o = new REF(%x)::REF\n if ^X %c {\n call setfield!(%o, :x, 2)::Int\n exit ^X\n } else {\n exit ^X\n }\n %a = call getfield(%o, :x)::Int\n return %a\n}")
+    for (row, turns) in ((9, false), (2, false), (3, true))
+        colored = copy(ir)
+        addcolumn!(colored, Column(:color, 0; canreplace=(old, new) -> old == new)).values[row] = 1
+        @test (difference(plain(runpass(objects!, colored)), plain(colored); code=true) !== nothing) == turns
+    end
 end
 
 @testset "behind the operation that made the object" begin
@@ -794,24 +805,24 @@ end
 @inline finalized(o) = (isfinalized(getfield(o, 1)); nothing) # one region
 @noinline isfinalized(x) = event(:finalized, x)
 @noinline handedon(o) = o
-const FINFO = Compiler.FinalizerInfo(Compiler.NoCallInfo(), Compiler.Effects(Compiler.EFFECTS_TOTAL; effect_free=Compiler.ALWAYS_FALSE))
+const FEFFECTS = Compiler.Effects(Compiler.EFFECTS_TOTAL; effect_free=Compiler.ALWAYS_FALSE)
 "Call `pass!`, after the calls of `Core.finalizer` got the info of the inliner, and those of builtins and events their flags."
-function finalizers(p, state, pass! = mutable!)
+function finalizers(p, state, pass! = mutable!; effects=FEFFECTS)
     for i in 1:nrows(p.ir.body)
         kind(p, i) === K_INVOKE && setflag!(p, i, IR_FLAG_NOTHROW)
         kind(p, i) === K_CALL || continue
         setflag!(p, i, rowflag(p, i) | effectflags(state.lattice, p, i))
         f = Compiler.singletonof(p, operand(p, i, 1))
-        f === Core.finalizer && noperands(p, i) == 3 && setinfo!(p, i, FINFO)
+        f === Core.finalizer && noperands(p, i) == 3 && setinfo!(p, i, Compiler.FinalizerInfo(Compiler.NoCallInfo(), effects))
         (f === event || f === note || f === mix || f === test || f === Core.finalizer) && setflag!(p, i, rowflag(p, i) | IR_FLAG_NOTHROW)
     end
     pass!(p, state)
 end
 "First `mutable!`, then `finalizers!`: do they make this body?"
-function finalizersturn(before, after=before; objects=Any[])
+function finalizersturn(before, after=before; objects=Any[], effects=FEFFECTS)
     state = passstate(; inlining=true)
-    first = exact_text(plain(runpass(finalizers, parse_ir(before; objects); state)))
-    new, want = plain(runpass((p, s) -> finalizers(p, s, finalizers!), parse_ir(first[1]; objects=first[2]); state)), plain(parse_ir(after; objects))
+    first = exact_text(plain(runpass((p, s) -> finalizers(p, s; effects), parse_ir(before; objects); state)))
+    new, want = plain(runpass((p, s) -> finalizers(p, s, finalizers!; effects), parse_ir(first[1]; objects=first[2]); state)), plain(parse_ir(after; objects))
     return difference(new, want; code=true) === nothing || (println(shown(new)); false)
 end
 
@@ -834,6 +845,9 @@ end
     # the arms, the registration in one of them
     @test finalizersturn(line(inarm("$register\n $(write(2))")), line(inarm("$(write(2))\n $run")))
     @test finalizersturn(line(inarm(register, write(2)))) # else it would run without being registered
+    # one that may throw, or ask in which task it runs
+    @test finalizersturn(line(register); effects=Compiler.Effects(FEFFECTS; nothrow=false))
+    @test finalizersturn(line(register); effects=Compiler.Effects(FEFFECTS; notaskstate=false))
     # not known, several, one that is seen elsewhere, a loop between
     @test finalizersturn(line("call Core.finalizer(finalized, %o, 7)"))
     @test finalizersturn(line("$register\n $register"))
@@ -952,11 +966,115 @@ end
         line("call Core.finalizer(finalized, %o, nothing)\n $(write(2))", "return 2"))
 end
 
+mutable struct Finite
+    x::Int
+    dead::Bool
+end
+mutable struct Holder
+    o::Any
+end
+finish(o::Finite) = (event(o.dead ? :twice : :finished); o.dead = true; nothing)
+register(f, o) = event(:registered)
+function used(xs...)
+    for x in xs
+        x isa Holder && (x = x.o)
+        x isa Finite && x.dead && event(:late)
+    end
+end
+"""
+A random program with objects that have a finalizer. They are read and written, also under other names, preserved, and put into
+one of two objects from the start of the program, out of which they are read and which are preserved too.
+"""
+function withfinalizers(rng::Xoshiro, ir::IR)
+    p = Plan(copy(ir))
+    b = ir.body
+    here = [i for i in 1:nrows(b) if !isbinder(kind(b, i))]
+    lit(x) = literalval!(p, x)
+    call!(i, f, xs...; type=Int) = insertrow!(p, i, K_CALL, (lit(f), xs...), type)
+    holders = [insertrow!(p, here[1], K_NEW, (lit(Holder), lit(nothing)), Holder) for _ in 1:2]
+    h = call!(here[1], Core.ifelse, call!(here[1], test, lit(1); type=Bool), holders...; type=Holder)
+    inloops = filter(i -> regionof(b, i) != 1 && kind(b, owner(b, regionof(b, i))) === K_ANYLOOP, here)
+    for _ in 1:2
+        i = rand(rng, isempty(inloops) || rand(rng, Bool) ? here : inloops)
+        names = [insertrow!(p, i, K_NEW, (lit(Finite), lit(rand(rng, 1:9)), lit(false)), Finite)]
+        r = regionof(b, i)
+        while r != 1 && rand(rng) < 0.5 && !isactivation(kind(b, owner(b, r)))
+            q = outjoin(p, owner(b, r))
+            nfeeders(p, q) > 0 && all(e -> isvisible(p, last(names), feeder(p, q, e)), 1:nfeeders(p, q)) || break
+            c = joincolumn!(p, q, Finite)
+            foreach(e -> setfeed!(p, c, e, last(names)), 1:nfeeders(p, q))
+            push!(names, c)
+            r = regionof(b, owner(b, r))
+        end
+        visible(j) = filter(x -> isvisible(p, x, j), names)
+        places = sort!(rand(rng, filter(j -> j >= i && !isempty(visible(j)), here), rand(rng, 2:5)))
+        registered = rand(rng, places[1:2])
+        for j in places
+            x = rand(rng, visible(j))
+            j == registered && call!(j, Core.finalizer, lit(finish), x; type=Nothing)
+            what = rand(rng)
+            if what < 0.3
+                call!(j, setfield!, x, lit(:x), lit(rand(rng, 1:9)))
+            elseif what < 0.5
+                call!(j, setfield!, h, lit(:o), x; type=Finite)
+            elseif what < 0.8
+                j = rand(rng, filter(k -> isvisible(p, x, k), here)) # also before what comes in this round
+                t = insertrow!(p, j, K_GC_PRESERVE_BEGIN, (rand(rng, (x, h)),), Any)
+                call!(j, note, lit(1))
+                insertrow!(p, j, K_GC_PRESERVE_END, (t,), Nothing)
+            else
+                y = what < 0.9 ? x : call!(j, getfield, h, lit(:o); type=Any)
+                z = call!(j, Core.ifelse, call!(j, isa, y, lit(Finite); type=Bool), y, x; type=Any)
+                call!(j, note, call!(j, getfield, insertrow!(p, j, K_REFINE, (z,), Finite), lit(:x)))
+            end
+        end
+    end
+    return first(UnifiedIR.rebuild(p))
+end
+"With events for each registration, and for each use of an object that is finalized already."
+function watched(ir::IR)
+    p = Plan(copy(ir))
+    b = p.ir.body
+    for i in 1:nrows(b)
+        if kind(b, i) === K_GC_PRESERVE_END
+            insertrow!(p, i, K_CALL, (literalval!(p, used), operands(b, rowof(operand(b, i, 1)))...), Nothing)
+        elseif iscallto(p, i, Core.finalizer)
+            setoperand!(p, i, 1, literalval!(p, register))
+        elseif (iscallto(p, i, getfield) || iscallto(p, i, setfield!)) && Compiler.widenconst(Compiler.argextype(operand(b, i, 2), p)) === Finite
+            insertrow!(p, i, K_CALL, (literalval!(p, used), operand(b, i, 2)), Nothing)
+        end
+    end
+    return first(UnifiedIR.rebuild(p))
+end
+"Is the finalizer called or registered as often as it was registered, but never too early, on random programs? How many were called?"
+function finalizerruns(seeds)
+    early = 0
+    state = passstate(; inlining=true)
+    for seed in seeds
+        rng = Xoshiro(seed)
+        ir = withfinalizers(rng, randomprogram(rng, rand(rng, 3:35); self=true))
+        args = Any[nothing, rand(rng, 0:9), rand(rng, 0:9)]
+        new = runpass((p, s) -> finalizers(p, s, finalizers!), runpass(finalizers, ir; state); state)
+        out, now = interpret(watched(ir), deepcopy(args)), interpret(watched(new), deepcopy(args))
+        n(out, what) = count(==((what,)), out.events)
+        rest(out) = filter(e -> !(e in ((:registered,), (:finished,))), out.events)
+        ok = out.kind === now.kind && samevalue(out.value, now.value) && rest(out) == rest(now) &&
+            n(out, :registered) == n(now, :registered) + n(now, :finished)
+        @test ok
+        ok || (println("seed ", seed, "\n", shown(ir), "\nbecomes\n", shown(new), "\n", out, "\n", now); break)
+        early += n(now, :finished)
+    end
+    return early
+end
+
 @testset "random programs" begin
     out = randomruns(objects!, 1:100)
     @test out.run == 100
     out = objectruns(objects!, 1:100)
     @test out.run == 100 && out.changed > 40
+    out = objectruns(objects!, 1:100; throws=true)
+    @test out.run == 100 && out.changed > 40
     out = unorderedruns(objects!, 1:200)
     @test out.run > 60 && 4out.after < out.before
+    @test finalizerruns(1:400) > 20
 end
