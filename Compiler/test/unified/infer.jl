@@ -136,10 +136,42 @@ end
     end
 end
 
+# What the checker itself got wrong once.
+@testset "which results hold for a call" begin
+    m = load(Any[:(g(a, b) = a ? b : 0), :(function f1(n::Int, u, v); g(u isa Int, u); end), # `a` is a condition about `b` in there
+        :(const BODIES = Ref(0)), :(@generated h(x) = BODIES[] += 1), # another body for each instance
+        :(f3(x::Vector{T}, y) where {T} = (T, y)), :(struct Pair_; a; b; end), :(f4(n::Int, u, v) = (x = n; for i in 1:60; x = Pair_(x, x); end; x)), :(f5(n::Int, u, v) = u),
+        :(f2(n::Int, u, v) = u isa Vector{<:Union{Int,String}}), # there is a `Vector{T}` before its `T` is bound
+        :(f6(x::Union{Nothing,T}, y) where {T} = @isdefined(T) ? T : y)])
+    Base.invokelatest() do
+        s = Session(; unified=true, watch=isprogram, fixpoint=true)
+        foreach(f -> infer(s, f, (Int, Any, Any)), (m.f1, m.f2, m.f4, m.f5))
+        typings = only(ts for (k, ts) in s.typings if k.name === :g)
+        @test any(t -> any(T -> T isa Compiler.Conditional, t.argtypes), typings)
+        run!(s, m.f1, 1, 2, 3)
+        run!(s, m.f1, 1, "a", 3)
+        run!(s, m.g, true, "a") # the relation does not hold here
+        checkbodies!(s, m.f3, (Vector, Any), Any[([1], 2)])
+        @test s.counts[:body_not_specialized] == 1
+        @test run!(s, m.f6, nothing, 2).value === 2 # `T` has no value
+        @test run!(s, m.f6, 1, 2).value === Int
+        @test run!(s, m.f2, 1, [1], 3).value === true
+        x = m.f4(1, 1, 1)
+        run!(s, m.f5, 1, x, 3)
+        @test s.counts[:too_large] > 0
+        @test isempty(s.faults)
+        s = Session(; watch=isprogram)
+        @test infer(s, m.h, (Any,)).result.result isa Core.Const
+        run!(s, m.h, 1)
+        @test m.BODIES[] == 2
+        @test isempty(s.faults)
+    end
+end
+
 @testset "what a type admits" begin
     P = Core.PartialStruct
     lattice = Compiler.fallback_lattice
-    of(v) = k -> Some(v)
+    of(v) = k -> some(v)
     @test admits(1, Core.Const(1), nosubject) && !admits(2, Core.Const(1), nosubject)
     T = Compiler.tuple_tfunc(lattice, Any[Int, Core.Const("a")])
     @test admits((1, "a"), T, nosubject) && !admits((1, "b"), T, nosubject) && !admits(("a", "a"), T, nosubject)

@@ -313,17 +313,21 @@ function admits(@nospecialize(v), @nospecialize(T), subject)
     elseif T isa Core.Const
         return v === T.val
     end
-    return v isa widenconst(T)
+    # `Vector{T}` with a free `T` is no `Type{Vector{T}}`, but there is nothing better to say of it.
+    return v isa widenconst(T) || v isa Type && Compiler.has_free_typevars(v) && T <: Type
 end
 nosubject(k) = nothing
-"`Some(v)` without the type of `v` in its own: some programs put values into each other until their type is too deep for that."
+"""
+`Some(v)` without the type of `v` in its own: some programs put values into each other until their type is too deep for that, and there is no
+`Some{Type{Vector{T}}}` as long as `T` is a free variable.
+"""
 some(@nospecialize v) = Some{Any}(v)
 
 "The type of row `i` in `t`, or `nothing` if there is none."
 function typeofrow(w::Watcher, t::Typing, i::Int)
-    t.regions === nothing || return Some(t.types[i])
+    t.regions === nothing || return some(t.types[i])
     pc = w.program.main[i]
-    return pc == 0 ? nothing : Some(t.types[pc])
+    return pc == 0 ? nothing : some(t.types[pc])
 end
 function flagofrow(w::Watcher, t::Typing, i::Int)
     t.regions === nothing || return t.flags[i]
@@ -424,6 +428,15 @@ function methodof(s::Session, @nospecialize(f), xs::Vector{Any}, world::UInt)
     return s.watch(match.method.module)::Bool ? match : nothing
 end
 
+"""
+The static parameters of `mi` for the interpreter, where a `TypeVar` stands for one without a value: in `mi` that is a pair of the variable and a
+`Bool`. A `TypeVar` that is the value itself cannot be told from that, so there is no answer then.
+"""
+function staticparams(mi::MethodInstance)
+    any(x -> x isa TypeVar, mi.sparam_vals) && return nothing
+    return Any[x isa Core.SimpleVector ? (x[1] isa TypeVar ? x[1] : TypeVar(:_)) : x for x in mi.sparam_vals]
+end
+
 "One call in the interpreter, with the checks for it."
 function runcall(s::Session, match::Core.MethodMatch, @nospecialize(f), xs::Vector{Any})
     method = match.method
@@ -431,14 +444,22 @@ function runcall(s::Session, match::Core.MethodMatch, @nospecialize(f), xs::Vect
     types = Tuple{map(Core.Typeof, all)...}
     n = Int(method.nargs)
     args = method.isva ? Any[all[1:n-1]; tuple(all[n:end]...)] : all
+    mi = Compiler.specialize_method(match)
+    # An argument can say something about another one. Where that is not true the result does not hold.
+    subject(k) = k <= n ? some(args[k]) : nothing
     typings = filter(get(s.typings, method, Typing[])) do t
-        types <: t.mi.specTypes && length(t.argtypes) == n && Base.all(k -> admits(args[k], t.argtypes[k], nosubject), 1:n)
+        types <: t.mi.specTypes && length(t.argtypes) == n && (t.mi === mi || !isdefined(method, :generator)) && # each instance of a generated method has its own code
+            Base.all(k -> admits(args[k], t.argtypes[k], subject), 1:n)
     end
     regions = nothing
     for t in typings
         t.regions === nothing || (regions = t.regions; break)
     end
-    mi = Compiler.specialize_method(match)
+    sparams = staticparams(mi)
+    if sparams === nothing
+        count!(s, :typevar_parameter)
+        return Base.invokelatest(f, xs...)
+    end
     p = try
         program(s, method, mi, regions)
     catch e
@@ -448,7 +469,7 @@ function runcall(s::Session, match::Core.MethodMatch, @nospecialize(f), xs::Vect
     end
     count!(s, isempty(typings) ? :calls_without_typing : :calls)
     w = Watcher(s, method, p, typings, 0)
-    m = Machine(p.ir; sparams=collect(Any, mi.sparam_vals), check=false, limit=typemax(Int), foreign=FOREIGN, watcher=w)
+    m = Machine(p.ir; sparams, check=false, limit=typemax(Int), foreign=FOREIGN, watcher=w)
     events, before = length(EVENTS), map(contents, args)
     s.depth += 1
     v = try
@@ -495,12 +516,22 @@ function frame_effects!(w::Watcher, args::Vector{Any}, events::Int, before::Vect
     end
     return nothing
 end
+const MAXPARTS = 1000
+"Has the immutable value `x` no more parts than are left?"
+function issmall(@nospecialize(x), left::Ref{Int})
+    (left[] -= 1) < 0 && return false
+    (ismutable(x) || x isa Type) && return true # by identity
+    return all(k -> !isdefined(x, k) || issmall(getfield(x, k), left), 1:nfields(x))
+end
 "The same arguments must give the same result, whatever `clock` says. Which exception is thrown may differ."
 function consistent!(w::Watcher, args::Vector{Any}, t::Typing, outcome)
     Compiler.is_consistent(t.effects) || return nothing
+    # the key is hashed and compared value by value, which takes for ever if a value has the same parts again and again
+    size = Ref(MAXPARTS)
+    all(x -> issmall(x, size), args) && (outcome === nothing || issmall(something(outcome), size)) || return count!(w.session, :too_large)
     count!(w.session, :consistent)
     key = (w.method, args...)
-    old = get!(w.session.results, key, Some(outcome))
+    old = get!(w.session.results, key, some(outcome))
     something(old) === outcome ||
         fault!(w, :consistent, 0, t, "gave $(short(something(old))) and then $(short(outcome)) for ($(join(map(short, args[2:end]), ", ")))")
     return nothing
@@ -542,6 +573,7 @@ function checkbodies!(s::Session, @nospecialize(f), @nospecialize(types), inputs
     match = Base._which(Base.signature_type(f, types); raise=false)
     match === nothing && return nothing
     mi = Compiler.specialize_method(match)
+    any(x -> x isa Union{TypeVar,Core.SimpleVector}, mi.sparam_vals) && return count!(s, :body_not_specialized) # no call has this instance
     frame = infer(s, mi)
     frame === nothing && return nothing
     bodies = Pair{Symbol,Any}[]
