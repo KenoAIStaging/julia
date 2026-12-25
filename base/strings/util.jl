@@ -734,6 +734,26 @@ function string_truncate_boundaries(
     return prevind(str, left), nextind(str, right)
 end
 
+# Annotations don't matter when searching for characters or a string, so search the wrapped
+# string: `getindex` of an `AnnotatedString` goes through all of its annotations each time.
+# Other predicates may look at the annotations.
+const CharPredicate = Union{
+    Fix2{<:Union{typeof(isequal),typeof(==)},<:AbstractChar},
+    Fix2{typeof(in),<:Union{Tuple{Vararg{AbstractChar}},AbstractVector{<:AbstractChar},Set{<:AbstractChar}}},
+    typeof(isspace)}
+const AnnotatedStringAndSub = Union{AnnotatedString,SubString{<:AnnotatedString}}
+
+findnext(pred::CharPredicate, s::AnnotatedStringAndSub, i::Integer) =
+    findnext(pred, unannotate(s), i)::Union{Nothing,Int}
+findprev(pred::CharPredicate, s::AnnotatedStringAndSub, i::Integer) =
+    findprev(pred, unannotate(s), i)::Union{Nothing,Int}
+findall(pred::CharPredicate, s::AnnotatedStringAndSub) =
+    findall(pred, unannotate(s))::Vector{Int}
+_searchindex(s::AnnotatedStringAndSub, t::AbstractString, i::Integer) =
+    _searchindex(unannotate(s), t, i)::Int
+_rsearchindex(s::AnnotatedStringAndSub, t::AbstractString, i::Integer) =
+    _rsearchindex(unannotate(s), t, i)::Int
+
 """
     eachsplit(str::AbstractString, dlm; limit::Integer=0, keepempty::Bool=true)
     eachsplit(str::AbstractString; limit::Integer=0, keepempty::Bool=false)
