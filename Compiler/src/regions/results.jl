@@ -132,14 +132,14 @@ function typedbody(frame::InferenceState)
     b = copy(source.ir.body)
     n = nrows(b)
     types = Vector{Any}(undef, n)
-    infos = UnifiedIR.NOTYPES
+    infos = Any[] # not one that others share: `set_stmt_info!` may fill it
     for i in 1:n
         typ = frame.ssavaluetypes[i]
         k = kind(b, i)
         types[i] = UnifiedIR.isterminator(k) || isoperation(k) || k === K_STASH ? Any : typ === NOT_FOUND ? Bottom : widenslotwrapper(typ)
         info = frame.stmt_info[i]
         if info !== NoCallInfo()
-            infos === UnifiedIR.NOTYPES && (infos = fill!(Vector{Any}(undef, n), nothing))
+            isempty(infos) && (infos = fill!(Vector{Any}(undef, n), nothing))
             infos[i] = info
         end
     end

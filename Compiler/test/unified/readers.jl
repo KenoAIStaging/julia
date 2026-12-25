@@ -116,6 +116,7 @@ function sometimes(c::Bool, n::Int)
     end
     return v + w
 end
+noinfo(x::Int) = tuple(x)
 function never(c::Bool)
     local v
     c && return 1
@@ -290,6 +291,12 @@ end
     regions = Listener(true; optimizes=true)
     frame = Compiler.typeinf_frame(regions, specialization(sometimes, Bool, Int), false)
     @test any(i -> Compiler.UnifiedIR.rowinfo(frame.regions.inferred, i) isa Heard, 1:Compiler.UnifiedIR.nrows(frame.regions.inferred.body))
+    # also in a frame where no call had one; no other body gets it
+    frame, other = (Compiler.typeinf_frame(regions, specialization(noinfo, Int), false) for _ in 1:2)
+    @test all(==(Compiler.NoCallInfo()), frame.stmt_info)
+    Compiler.set_stmt_info!(frame, findfirst(s -> Meta.isexpr(s, :call), frame.src.code), Heard(Compiler.NoCallInfo()))
+    @test count(info -> info isa Heard, frame.regions.inferred.info) == 1
+    @test isempty(other.regions.inferred.info) && isempty(UnifiedIR.NOTYPES)
 end
 
 @testset "who shows variables" begin
