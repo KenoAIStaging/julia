@@ -53,6 +53,9 @@ Command-line option changes
 * `--code-coverage=@<paths>` and `--track-allocation=@<paths>` accept a list of paths ([#54698]).
 * The experimental `--trim` option has been removed. Existing trim support is still available
   via the new `Compiler.collect_and_infer_code` and `Compiler.write_image!` APIs and via JuliaC.jl
+* `--math-mode=ieee` now also stops `@simd` loops from reordering and fusing floating-point operations,
+  which could make their results depend on the CPU. This makes `sum`, `prod` and `mapreduce` of
+  floating-point arrays slower in this mode.
 
 Multi-threading changes
 -----------------------
