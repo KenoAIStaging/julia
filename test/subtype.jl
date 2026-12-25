@@ -3200,6 +3200,24 @@ mutable struct _Sub61634b{T,F} <: _Abs61634b{T,F,2} end
 @test eltype(_Abs61634a) === Any
 @test eltype(_Sub61634b{Float64}) === Any
 
+# A variable that can only be `Union{}` can't be replaced by it as the type of a tuple field
+let E = Tuple{<:Union{}}, P = Tuple{Vector{S},Vector{S}} where S
+    f(::Vector{Ref{T}}) where {T} = T
+    # The `Union` is kept, only `Tuple{V}` gets a `where`
+    @test f(Vector{Ref{Union{Nothing,Tuple{V}}} where V<:Union{}}()) isa Union
+    # `S` can be `Vector{E}`, not only `Vector{Union{}}`
+    g(::Tuple{S}) where {S} = S
+    @test Type{Vector{E}} <: Base.infer_return_type(g, (Tuple{Vector{X} where X<:Tuple{V}} where V<:Union{},))
+    # `S` has only one value here, though its bounds are two objects
+    @test Vector{P} <: Vector{Union{P,Tuple{Vector{Tuple{V}} where V<:Union{},T}}} where T
+end
+# There is no `NTuple{-1,Int}`, so `T` can't have a value
+let X = Tuple{Val{N},NTuple{N,Int}} where N
+    @test !(Vector{X} <: Vector{Union{X,Tuple{Val{-1},T}}} where T)
+end
+# The variable of `Vector{>:Bool}` is one of two upper bounds of `T`
+@test Tuple{Vector{>:Bool}, Bool} <: Tuple{Vector{>:T}, T} where T<:Real
+
 # TypeVar constrainedness quality
 let e = only(intersection_env(Tuple{Ref}, Tuple{Ref{T}} where T)[2])
     @test e isa Core.SimpleVector && e[1] isa TypeVar && e[2]
