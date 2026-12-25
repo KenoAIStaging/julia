@@ -2878,10 +2878,20 @@ static jl_value_t *extract_wrapper(jl_value_t *t JL_PROPAGATES_ROOT) JL_NOTSAFEP
     t = jl_unwrap_unionall(t);
     if (jl_is_datatype(t))
         return ((jl_datatype_t*)t)->name->wrapper;
+    if (jl_is_typeeq(t)) {
+        // `Type{T}` and `Type{Union{S, T}}` can be equal to `Type`, but not e.g. `Type{Array{T}}`
+        jl_value_t *T = jl_typeeq_T(t);
+        return jl_is_typevar(T) || jl_is_uniontype(T) ? (jl_value_t*)jl_type_type : NULL;
+    }
     if (jl_is_uniontype(t)) {
         jl_value_t *n1 = extract_wrapper(((jl_uniontype_t*)t)->a);
-        if (n1 != NULL) return n1;
-        return extract_wrapper(((jl_uniontype_t*)t)->b);
+        jl_value_t *n2 = extract_wrapper(((jl_uniontype_t*)t)->b);
+        // prefer the largest one: `Any`, then `Type`
+        if (n1 == NULL || n2 == (jl_value_t*)jl_any_type)
+            return n2;
+        if (n2 == (jl_value_t*)jl_type_type && n1 != (jl_value_t*)jl_any_type)
+            return n2;
+        return n1;
     }
     if (jl_is_typevar(t))
         return extract_wrapper(((jl_tvar_t*)t)->ub);
