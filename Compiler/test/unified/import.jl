@@ -1197,6 +1197,13 @@ end
 end
 
 global UNASSIGNED::Int
+global TYPED::Int = 4
+@inline writenothing() = (setglobal!(@__MODULE__, :TYPED, nothing); 1)
+writeswrong() = try
+    writenothing()
+catch e
+    typeof(e)
+end
 @testset "globals" begin
     # Lowered code serves all worlds. So only constants of `Core` are operands, those of `Base` are loads.
     code = Any[callof(:tuple, GlobalRef(Base, :pi), GlobalRef(Core, :Int)), ReturnNode(SSAValue(1))]
@@ -1211,6 +1218,15 @@ global UNASSIGNED::Int
         ir = verified(withslots(Any[Expr(:(=), SlotNumber(1), from), ReturnNode(1)], 1))
         @test nkind(ir, K_GETGLOBAL) == 1
     end
+    # A write that always throws because of its type: the value is read all the same, and the write is there.
+    for from in (GlobalRef(Core, :nothing), GlobalRef(Base, :nothing), callof(:identity, nothing)), to in (GlobalRef(@__MODULE__, :LOADED), part)
+        write = Expr(:(=), to, from)
+        ir = verified(import_ssa(codeinfo(Any[write, end_()]; types=Any[Union{}, Union{}]), Any[Any], Core.svec()))
+        @test nkind(ir, K_SETGLOBAL) == 1 && rowtype(ir, row(ir, K_SETGLOBAL)) === Union{}
+        @test all(i -> kind(ir.body, i) === K_SETGLOBAL || rowtype(ir, i) !== Union{}, 1:row(ir, K_SETGLOBAL))
+        @test any(x -> Meta.isexpr(x, :(=)), Compiler.export_ircode(ir).stmts.stmt)
+    end
+    @test writeswrong() === TypeError
     # What a name means in the world of the code counts, not what it means now.
     m = Module()
     names() = map((:late, :other)) do name

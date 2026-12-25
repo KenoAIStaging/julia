@@ -1339,10 +1339,12 @@ function assignment!(c::Import, s::Int, x::Expr)
     to, from = argument(x, 1), argument(x, 2)
     isa(from, PhiNode) && throw(ImportError("a phi that is assigned to a variable"))
     q = facts(c, s)
-    y = isa(from, Expr) ? expression!(c, s, from, q) :
-        isa(from, AnyBinding) ? getglobal!(c, s, from, q) : operand!(c, s, from)
+    tovariable = isa(to, SlotNumber)
+    # If a write to a global throws for sure, that does not mean that the value is never computed.
+    y = isa(from, Expr) ? expression!(c, s, from, tovariable || q.type !== Union{} ? q : Facts(Any)) :
+        tovariable && isa(from, AnyBinding) ? getglobal!(c, s, from, q) : operand!(c, s, from)
     y === NOVALUE && (y = nothingvalue!(c))
-    if isa(to, SlotNumber)
+    if tovariable
         assign!(c, s, slotid(c, to), State(notoken!(c, s, y), DEFINED))
     elseif isa(to, GlobalRef) || isa(to, Core.BindingPartition)
         isa(from, Expr) && from.head === :gc_preserve_begin && (y = nothingvalue!(c))
