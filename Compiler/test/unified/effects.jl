@@ -529,6 +529,39 @@ end
     @test cost(regions("continue ^l"), 79) == Int(Compiler.MAX_INLINE_COST)
 end
 
+# Each row costs what the statement costs that stands for it.
+@testset "cost of rows" begin
+    params = Compiler.OptimizationParams()
+    objects = Any[calledinstance(+, (Int, Int)), Finish, Expr(:foreignglobal, QuoteNode(:jl_n_threads))]
+    mul = "(%x, %x)::Int"
+    for lines in ("%a = invoke_modify &1 modifyglobal!(&2, :KEPT, +, %x)", "%a = invoke &1 +(%x, 1)::Int", "%a = invoke &1 +(%x, 1)::Union{}",
+            "%a = foreignglobal &3 ()", "setglobal @Main.x %x", "%a = copyast %y", "%a = new Some{Int}(%x)::Some{Int}",
+            "try (undef) {\n exit\n } catch {\n param %e\n exit\n }",
+            # an intrinsic: with its type widened, a wrong number of arguments, and arguments that are constants
+            "%g = getglobal @Base.mul_int::Core.IntrinsicFunction\n %a = call %g$mul",
+            "%g = sparam 1::Core.IntrinsicFunction\n %a = call %g$mul", "%a = call Base.mul_int(%x)", "%a = call Base.sdiv_int(%x, 2)::Int",
+            "%a = call Base.sdiv_int(%y, 2)::Int", "%a = call Base.sitofp(Float64, %x)::Float64", "%a = call Base.sqrt_llvm(2.0)::Float64",
+            # a builtin
+            "%a = call getglobal(%y, :x)", "%a = call Core.memoryrefget(%m, :not_atomic, true)::Int", "%a = call Core.memoryrefget(%y, :not_atomic, true)",
+            "%a = call Core.memoryrefset!(%m, 1, :not_atomic, true)", "%a = call Core.memoryrefset!(%y, 1, :not_atomic, true)",
+            "%a = call typeassert(%y, Int)::Int", "%a = call typeassert(%y, %y)", "%a = call Core._apply_iterate(iterate, tuple, %y)",
+            "%a = call Core._apply_iterate(iterate, sin, %y)", "%a = call Core._apply_iterate(iterate, sin, %y)::Union{}", "%a = call invoke(%y, Tuple{Int}, 1)",
+            # something else
+            "%a = call %y(1)", "%a = call %y(1)::Union{}")
+        ir = parse_ir("func(%f, %x::Int, %y::Any, %m::MemoryRef{Int}) {\n $lines\n return 1\n }"; objects)
+        ir.sptypes = Compiler.VarState[Compiler.VarState(Compiler.Const(Base.mul_int), 0, false)]
+        code = export_ircode(ir)
+        total(costs) = foldl(Compiler.plus_saturate, costs)
+        want = total([Compiler.statement_or_branch_cost(code.stmts.stmt[s], s, code, code.sptypes, params) for s in 1:length(code.stmts)])
+        @test (lines, total([Compiler.rowcost(ir, i, params) for i in 1:nrows(ir.body)])) == (lines, want)
+    end
+    # a constant as a statement, which code that is not stored does not have
+    ir = parse_ir("func(%f, %x::Int) {\n %g = refine @Base.mul_int::Core.IntrinsicFunction\n %a = call %g(%x, %x)::Int\n return %a\n }")
+    @test Compiler.rowcost(ir, 4, params) == Compiler.T_IFUNC_COST[reinterpret(Int32, Base.mul_int) + 1]
+    # what a package means is never inlined
+    @test Compiler.rowcost(parse_ir("func(%f, %x::Int) {\n %a = ext :none(%x)\n return %a\n }"), 3, params) == typemax(Int)
+end
+
 # The body is stored without an `IRCode` between: the same as with one.
 @testset "stored" begin
     for (f, types) in FUNCTIONS
