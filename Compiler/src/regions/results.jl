@@ -235,8 +235,8 @@ Only then `finish_regions!` is worth its time. `frame` has a result that is not 
 """
 function iscoderead(interp::AbstractInterpreter, frame::InferenceState)
     frame.cache_mode === CACHE_MODE_NULL && return true # it is not cached, so whoever made it reads it
-    result_is_constabi(interp, frame.result) && return false
-    return !(may_optimize(interp) && keepsregions(interp)) # what a package does with inferred code is not known here
+    may_optimize(interp) || return true # an analyzer reads it, also if the result is a constant
+    return !(keepsregions(interp) || result_is_constabi(interp, frame.result)) # what a package does with inferred code is not known here
 end
 
 """

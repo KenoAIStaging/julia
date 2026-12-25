@@ -360,6 +360,8 @@ function Compiler.finish!(x::FrameWatcher, frame::Compiler.InferenceState, world
 end
 checked(x) = x > 1 ? throw(ArgumentError("no")) : x
 callschecked(x) = (r = Ref(checked(x)); r[] += 1; r[])
+@noinline alwaysone() = 1
+callsalwaysone(x) = (alwaysone(); 2)
 
 @testset "who gets a body when a frame ends" begin
     watched(optimizes) = (x = FrameWatcher(optimizes); Compiler.typeinf_ext(x, instance(callschecked, Int), Compiler.SOURCE_MODE_NOT_REQUIRED); x.frames)
@@ -369,6 +371,10 @@ callschecked(x) = (r = Ref(checked(x)); r[] += 1; r[])
         @test result isa Core.CodeInfo && result === src && isempty(Compiler.validate_code(src))
     end
     @test any(frame -> any(==(GlobalRef(@__MODULE__, :throw)), frame[1].code), frames)
+    # also if the result is a constant, which leaves nothing to do for an optimizer
+    x = FrameWatcher(false)
+    Compiler.typeinf_ext(x, instance(callsalwaysone, Int), Compiler.SOURCE_MODE_NOT_REQUIRED)
+    @test length(x.frames) == 2 && all(frame -> frame[1] isa Core.CodeInfo && isempty(Compiler.validate_code(frame[1])), x.frames)
     # the optimizer that keeps regions makes the body itself, so that frames which are not optimized cost nothing
     frames = watched(true)
     @test length(frames) >= 2 && all(frame -> frame[3] !== nothing && frame[3].inferred === nothing, frames)
