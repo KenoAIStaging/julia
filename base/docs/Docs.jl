@@ -330,10 +330,12 @@ elseif head === :call && length(x.args) >= 1 && isexpr(x.args[1], :(::))
 end
 astname(q::QuoteNode, ismacro::Bool) = astname(q.value, ismacro)
 astname(s::Symbol, ismacro::Bool)    = ismacro ? macroname(s) : s
+astname(r::GlobalRef, ismacro::Bool) = ismacro ? macroname(r) : r
 astname(@nospecialize(other), ismacro::Bool) = other
 
 macroname(s::Symbol) = Symbol('@', s)
-macroname(x::Expr)   = Expr(x.head, x.args[1], macroname(x.args[end].value))
+macroname(r::GlobalRef) = GlobalRef(r.mod, macroname(r.name))
+macroname(x::Expr)   = Expr(x.head, x.args[1], QuoteNode(macroname(x.args[end].value)))
 
 isfield(@nospecialize x) = isexpr(x, :.) &&
     (isa(x.args[1], Symbol) || isfield(x.args[1])) &&
