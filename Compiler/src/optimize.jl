@@ -700,8 +700,13 @@ keepsregions(::NativeInterpreter) = true
 # run the optimization work
 function optimize(interp::AbstractInterpreter, opt::OptimizationState{I}, caller::InferenceResult) where {I<:AbstractInterpreter}
     @zone "CC: OPTIMIZER" ir = run_passes(opt.src, opt, nothing, keepsregions(interp))
-    ipo_dataflow_analysis!(interp, opt, ir, caller)
-    finishopt!(interp, opt, ir)
+    if isa(ir, UnifiedIR.IR) || !keepsregions(interp)
+        ipo_dataflow_analysis!(interp, opt, ir, caller)
+        finishopt!(interp, opt, ir)
+    else # refused, or without `unified`
+        apart(ipo_dataflow_analysis!)(interp, opt, ir, caller)
+        apart(finishopt!)(interp, opt, ir)
+    end
     return nothing
 end
 
@@ -716,10 +721,10 @@ run_passes_ipo_safe(ci::CodeInfo, sv::OptimizationState, optimize_until::Union{N
 
 # With `regions` the result is the `UnifiedIR` if the passes on that have made it.
 function run_passes(ci::CodeInfo, sv::OptimizationState, optimize_until::Union{Nothing, Int, String}, regions::Bool)
-    OptimizationParams(sv.inlining.interp).unified || return run_ircode_passes(ci, sv, optimize_until)
+    OptimizationParams(sv.inlining.interp).unified || return apart(run_ircode_passes)(ci, sv, optimize_until)::IRCode
     stage = stagenumber(optimize_until)
     ir = run_unified_passes(ci, sv, stage, regions)
-    ir === nothing && return run_ircode_passes(ci, sv, ircode_stage(stage))
+    ir === nothing && return apart(run_ircode_passes)(ci, sv, ircode_stage(stage))::IRCode
     stage == STAGE_ALL && verify_passes(ir, sv)
     return ir
 end

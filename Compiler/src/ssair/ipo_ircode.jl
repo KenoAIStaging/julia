@@ -1,4 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
+@ircode_file # out of the image if not the default, see `apart`
 
 # The analysis of effects behind the passes on an `IRCode`, see `effects.jl` for the one on `UnifiedIR`.
 

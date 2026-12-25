@@ -220,7 +220,7 @@ function infer_all_method_defs!(all::Bool, allmeths, world::UInt, worklist)
             continue
         end
 
-        if !isdefined(m, :source)
+        if !isdefined(m, :source) || (!all && is_apart(m))
             continue
         end
 

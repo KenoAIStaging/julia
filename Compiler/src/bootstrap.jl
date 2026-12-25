@@ -78,7 +78,7 @@ function bootstrap!()
         fs = Any[
             # we first create caches for the optimizer, because they contain many loop constructions
             # and they're better to not run in interpreter even during bootstrapping
-            compact!, ssa_inlining_pass!_tt, optimize_tt,
+            optimize_tt,
             # then we create caches for inference entries
             typeinf_ext_tt, typeinf_tt, typeinf_edge_tt,
         ]
@@ -95,6 +95,8 @@ function bootstrap!()
                     Tuple{typeof(export_ircode), UnifiedIR.IR},
                     typeinf_ext_tt)
             end
+        else
+            pushfirst!(fs, compact!, ssa_inlining_pass!_tt)
         end
         # tfuncs can't be inferred from the inference entries above, so here we infer them manually
         for x in T_FFUNC_VAL

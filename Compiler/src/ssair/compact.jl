@@ -1,4 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
+@ircode_file # out of the image if not the default, see `apart`
 
 # `IncrementalCompact`: a walk over an `IRCode` that writes a new one, for passes that change the code. The passes on `UnifiedIR`
 # do not use it.

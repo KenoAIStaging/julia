@@ -1,4 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
+@ircode_file # out of the image if not the default, see `apart`
 
 # The optimizer on `IRCode`: the order of its passes, the conversion of inferred code, and the globals. It runs if
 # `OptimizationParams.unified` is off, and for packages.
@@ -50,6 +51,19 @@ function run_ircode_passes(ci::CodeInfo, sv::OptimizationState, optimize_until::
     verify_passes(ir, sv)
     @label __done__  # used by @pass
     return ir
+end
+
+# The same from inlining on, for `optimize_ircode`.
+function run_ircode_passes(ir::IRCode, inlining::InliningState, opt::Union{Nothing,OptimizationState},
+                           propagate_inbounds::Bool, inline::Bool)
+    if inline
+        ir = ssa_inlining_pass!(ir, inlining, propagate_inbounds)
+        ir = compact!(ir)
+    end
+    ir = sroa_pass!(ir, inlining)
+    opt === nothing || (ir = reformulate_globals_pass!(ir, opt))
+    ir, changed = adce_pass!(ir, inlining)
+    return changed ? compact!(ir, true) : ir
 end
 
 ##############

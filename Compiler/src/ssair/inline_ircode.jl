@@ -1,4 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
+@ircode_file # out of the image if not the default, see `apart`
 
 # The inliner on an `IRCode`: finds the calls, asks `inlining.jl` what to do with each, and puts the callees in.
 
@@ -655,6 +656,18 @@ function has_coverage_effect(ir::IRCode)
         isexpr(ir.stmts[idx][:stmt], :code_coverage_effect) && return true
     end
     return false
+end
+
+# What `resolve_todo` and `semiconcrete_result_item` have to inline.
+function inliningtodo(mi::MethodInstance, @nospecialize(src), effects::Effects)
+    ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, true)
+    return InliningTodo(mi, ir, spec_info, debuginfo, effects)
+end
+function semiconcrete_ircode_item(mi::MethodInstance, result::SemiConcreteResult, state::InliningState)
+    preserve_local_sources = isa(result.ir, IRCode) && OptimizationParams(state.interp).preserve_local_sources
+    ir, _, debuginfo = retrieve_ir_for_inlining(mi, semiconcrete_ircode(result), preserve_local_sources)
+    state.unified && return inlinecallee(mi, ir, result.spec_info, debuginfo)
+    return InliningTodo(mi, ir, result.spec_info, debuginfo, result.effects)
 end
 
 function handle_single_case!(todo::Vector{Pair{Int,Any}},

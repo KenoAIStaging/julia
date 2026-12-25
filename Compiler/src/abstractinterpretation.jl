@@ -1404,6 +1404,16 @@ function semi_concrete_eval_call(interp::AbstractInterpreter,
         evaluation = evaluatebody(interp, edge, mi, arginfo.argtypes, inferred, proof_worlds(proof), sv)
         evaluation === nothing || return evaluated_call_result(result, edge, proof, evaluation)
     end
+    return apart(ircode_semi_concrete_eval_call)(interp, mi, result, arginfo, sv)::Union{Nothing,ConstCallResult}
+end
+
+# The same with `ir_abstract_constant_propagation` on the code as an `IRCode`.
+function ircode_semi_concrete_eval_call(interp::AbstractInterpreter,
+    mi::MethodInstance, result::MethodCallResult, arginfo::ArgInfo, sv::AbsIntState)
+    call_result = result.call_result::LocalInferenceResult
+    edge = result.edge::CodeInstance
+    proof = inference_proof(call_result)
+    inferred = call_result.result.src
     irsv = IRInterpretationState(interp, edge, mi, arginfo.argtypes, inferred,
                                  proof_worlds(proof))
     irsv === nothing && return nothing

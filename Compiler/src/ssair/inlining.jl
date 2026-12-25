@@ -226,8 +226,7 @@ function resolve_todo(mi::MethodInstance, call_result::Union{Nothing,LocalInfere
         return compileable_specialization(target, effects, et, info, state)
 
     state.unified && return inlinecallee(mi, src)
-    ir, spec_info, debuginfo = retrieve_ir_for_inlining(mi, src, true)
-    return InliningTodo(mi, ir, spec_info, debuginfo, effects)
+    return apart(inliningtodo)(mi, src, effects)::InliningTodo
 end
 
 function validate_sparams(sparams::SimpleVector)
@@ -668,10 +667,7 @@ function semiconcrete_result_item(result::SemiConcreteResult,
 
     body = result.ir
     state.unified && isa(body, AbstractEvaluatedBody) && return inlinecallee(mi, body)
-    preserve_local_sources = isa(body, IRCode) && OptimizationParams(state.interp).preserve_local_sources
-    ir, _, debuginfo = retrieve_ir_for_inlining(mi, semiconcrete_ircode(result), preserve_local_sources)
-    state.unified && return inlinecallee(mi, ir, result.spec_info, debuginfo)
-    return InliningTodo(mi, ir, result.spec_info, debuginfo, result.effects)
+    return apart(semiconcrete_ircode_item)(mi, result, state)::Union{InliningTodo,InlineCallee}
 end
 
 function handle_semi_concrete_result!(cases::Vector{InliningCase}, result::SemiConcreteResult,

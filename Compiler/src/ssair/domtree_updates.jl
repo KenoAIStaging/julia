@@ -1,4 +1,5 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
+@ircode_file # out of the image if not the default, see `apart`
 
 # Dominator trees that follow a change of the control-flow graph, for `IncrementalCompact`. See `domtree.jl`.
 

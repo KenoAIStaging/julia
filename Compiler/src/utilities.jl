@@ -412,6 +412,25 @@ end
 inlining_enabled() = (JLOptions().can_inline == 1)
 unified_enabled() = !iszero(ccall(:jl_unified_ir_default, Int8, ()))
 
+# Where the passes on `UnifiedIR` are the default of the build, the compiler's image is made without the passes on `IRCode`:
+# `@ircode_file` names a file of these, and `infer_all_method_defs!` leaves its methods out, as nothing else gets to them
+# but by a call through `apart`. They are inferred when somebody needs them.
+const IRCODE_PASSES_APART = unified_enabled()
+const IRCODE_FILES = Symbol[]
+macro ircode_file()
+    return :(push!(IRCODE_FILES, $(QuoteNode(__source__.file))))
+end
+is_apart(m::Method) = IRCODE_PASSES_APART && m.module === @__MODULE__() && contains_is(IRCODE_FILES, m.file)
+
+"""
+    apart(f)
+
+`f`, a function in one of the files of the passes on `IRCode`, for a call that the compiler itself makes only if a body is
+refused, or for the interpreter of a package that has `OptimizationParams.unified` off. If the passes are to stay out of the
+compiler's image, inference does not see what is called.
+"""
+apart(f) = IRCODE_PASSES_APART ? compilerbarrier(:type, f) : f
+
 function is_user_module(m::Module)
     m = moduleroot(m)
     m === Core && return false

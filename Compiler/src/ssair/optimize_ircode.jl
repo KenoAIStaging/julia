@@ -31,7 +31,7 @@ optimize_ircode(ir::IRCode, interp::AbstractInterpreter; inline::Bool=true, prop
 
 function optimize_ircode(ir::IRCode, inlining::InliningState, opt::Union{Nothing,OptimizationState},
                          propagate_inbounds::Bool, inline::Bool)
-    ir = compact!(ir)
+    length(ir.new_nodes) == 0 || (ir = apart(compact!)(ir)::IRCode)
     if OptimizationParams(inlining.interp).unified
         new = nothing
         try
@@ -41,14 +41,7 @@ function optimize_ircode(ir::IRCode, inlining::InliningState, opt::Union{Nothing
         end
         new === nothing || return new
     end
-    if inline
-        ir = ssa_inlining_pass!(ir, inlining, propagate_inbounds)
-        ir = compact!(ir)
-    end
-    ir = sroa_pass!(ir, inlining)
-    opt === nothing || (ir = reformulate_globals_pass!(ir, opt))
-    ir, changed = adce_pass!(ir, inlining)
-    return changed ? compact!(ir, true) : ir
+    return apart(run_ircode_passes)(ir, inlining, opt, propagate_inbounds, inline)::IRCode
 end
 
 function optimize_regions(ir::IRCode, inlining::InliningState, opt::Union{Nothing,OptimizationState},

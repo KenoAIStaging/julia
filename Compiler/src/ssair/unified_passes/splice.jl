@@ -31,9 +31,10 @@ The body of the callee `mi`, whose code is `src`: a `CodeInfo`, an `IRCode`, an 
 is stored in `code`, or something of a package for which it has a method of `retrieve_ir_for_inlining`. `src` is not changed.
 As today, an `IRCode` with nodes that still wait for their place has to go through `compact!` first.
 """
-inlinecallee(mi::MethodInstance, @nospecialize(src)) = inlinecallee(mi, retrieve_ir_for_inlining(mi, src, true)...)
+inlinecallee(mi::MethodInstance, @nospecialize(src)) =
+    inlinecallee(mi, apart(retrieve_ir_for_inlining)(mi, src, true)::Tuple{IRCode,SpecInfo,DebugInfo}...)
 inlinecallee(code::CodeInstance, @nospecialize(src)) =
-    inlinecallee(get_ci_mi(code), retrieve_ir_for_inlining(code, src)...)
+    inlinecallee(get_ci_mi(code), apart(retrieve_ir_for_inlining)(code, src)::Tuple{IRCode,SpecInfo,DebugInfo}...)
 inlinecallee(code::CodeInstance, src::String) = inlinecallee(get_ci_mi(code), _uncompressed_ir(code, src))
 inlinecallee(code::CodeInstance, src::CodeInfo) = inlinecallee(get_ci_mi(code), src)
 function inlinecallee(mi::MethodInstance, src::CodeInfo)
