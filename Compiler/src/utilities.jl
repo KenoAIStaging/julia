@@ -411,7 +411,8 @@ end
 ###########
 
 inlining_enabled() = (JLOptions().can_inline == 1)
-unified_enabled() = !iszero(ccall(:jl_unified_ir_default, Int8, ()))
+unified_enabled() = ccall(:jl_unified_ir_default, Int8, ()) >= 1
+unified_inference_enabled() = ccall(:jl_unified_ir_default, Int8, ()) >= 2
 
 # Where the passes on `UnifiedIR` are the default of the build, the compiler's image is made without the passes on `IRCode`:
 # `@ircode_file` names a file of these, and `infer_all_method_defs!` leaves its methods out. They are inferred when somebody

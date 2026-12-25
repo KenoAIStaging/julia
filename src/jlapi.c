@@ -596,11 +596,12 @@ JL_DLLEXPORT int8_t jl_is_assertsbuild(void) JL_NOTSAFEPOINT {
 }
 
 /**
- * @brief Check if the optimizer uses `UnifiedIR` unless it is told otherwise.
+ * @brief Get which parts of the compiler use `UnifiedIR` unless they are told otherwise.
  *
- * Build with `JL_CPPFLAGS=-DJL_UNIFIED_IR_DEFAULT=1` to turn it on.
+ * Build with `JL_CPPFLAGS=-DJL_UNIFIED_IR_DEFAULT=1` to turn it on for the optimizer, and with 2
+ * for type inference, too.
  *
- * @return Returns 1 if it does, 0 otherwise.
+ * @return Returns 0 for none, 1 for the optimizer, 2 for the optimizer and inference.
  */
 JL_DLLEXPORT int8_t jl_unified_ir_default(void) JL_NOTSAFEPOINT {
 #ifdef JL_UNIFIED_IR_DEFAULT

@@ -352,7 +352,7 @@ Parameters that control abstract interpretation-based type inference operation.
   If `true`, inference will be performed on functions regardless of whether it was disabled
   at the module level via `Base.Experimental.@compiler_options`.
 ---
-- `inf_params.unified::Bool = false`\\
+- `inf_params.unified::Bool = unified_inference_enabled()`\\
   If `true`, methods are inferred on [`UnifiedIR`](@ref), and only what that does not take on
   lowered code.
 ---
@@ -383,7 +383,7 @@ struct InferenceParams
         ignore_recursion_hardlimit::Bool,
         force_enable_inference::Bool,
         @nospecialize(cache_owner),
-        unified::Bool = false,
+        unified::Bool = unified_inference_enabled(),
     )
         return new(
             max_methods,
@@ -414,7 +414,7 @@ function InferenceParams(
         #=ignore_recursion_hardlimit::Bool=# false,
         #=force_enable_inference::Bool=# false,
         #=cache_owner=# nothing,
-        #=unified::Bool=# false
+        #=unified::Bool=# unified_inference_enabled()
     );
     max_methods::Int = params.max_methods,
     max_union_splitting::Int = params.max_union_splitting,
