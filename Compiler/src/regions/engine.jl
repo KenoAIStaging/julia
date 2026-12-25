@@ -359,6 +359,8 @@ function widenbinder!(𝕃ᵢ::AbstractLattice, frame::InferenceState, X::Int, r
         end
         known === old && ⊑(𝕃ᵢ, typ, old) && return false
         new = tmerge(𝕃ᵢ, known, typ)
+        # Of two limited types that are equal but for their causes the one with fewer causes stays, though the other is not `⊑` it
+        new === old && return false
     end
     frame.ssavaluetypes[row] = new
     queueusers!(frame, row)

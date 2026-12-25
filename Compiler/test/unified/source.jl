@@ -423,6 +423,40 @@ neverbool(x::Int, y, z) = (r = 0; try; r = y; x && (r = z); catch e; return e.fu
     @test any(x -> x isa Compiler.GotoIfNot, code) && !any(x -> Base.isexpr(x, :call) && x.args[1] === Core.typeassert, code)
 end
 
+# Calls in a cycle are limited, and `Any` comes over two edges of a loop with different causes. A join keeps the smaller set, which is no news.
+module Causes
+    const N = Ref(0)
+    @noinline cnd() = (N[] += 1) < 0
+    @noinline note(@nospecialize xs...) = (N[] > 10 && error("x"); nothing)
+    function h(x, y)
+        b = 0x07
+        cnd() && (a = f(0x07, notdefined))
+        while cnd()
+            d = a
+            a = b
+            cnd() && (b = f(2.5, b))
+        end
+        cnd() && (d = h(2.5, (b,)))
+        @isdefined(d) && note(d)
+    end
+    function f(x, y)
+        while true
+            try
+                cnd() && (v = h(x, w))
+                v isa Int && note(1)
+            catch
+            end
+            cnd() && (w = f(v, x))
+            cnd() || break
+        end
+        w = notdefined
+    end
+end
+@testset "inference of calls in a cycle ends" begin
+    interp = Compiler.NativeInterpreter(; inf_params=Compiler.InferenceParams(; unified=true, cache_owner=:causes))
+    @test Base.infer_return_type(Causes.f, (Int, Nothing); interp) === Any
+end
+
 @testset "$f$args" for (f, args...) in PROGRAMS
     types = Base.typesof(args...)
     @test inferredruns(f, types, args) === nothing
