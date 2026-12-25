@@ -1963,6 +1963,12 @@ mutable struct SometimesDefined
 end
 struct UnionIsdefinedA; x; end
 struct UnionIsdefinedB; x; end
+struct MaybeInitialized{T}
+    set::Bool
+    x::T
+    MaybeInitialized{T}() where {T} = new{T}(false)
+    MaybeInitialized{T}(x) where {T} = new{T}(true, x)
+end
 let isdefined_tfunc(@nospecialize xs...) =
         Compiler.isdefined_tfunc(Compiler.fallback_lattice, xs...)
     @test isdefined_tfunc(typeof(NamedTuple()), Const(0)) === Const(false)
@@ -2010,7 +2016,16 @@ let isdefined_tfunc(@nospecialize xs...) =
     @test isdefined_tfunc(Union{UnionIsdefinedA,UnionIsdefinedB}, Const(:y)) === Const(false)
     @test isdefined_tfunc(Union{UnionIsdefinedA,Nothing}, Const(:x)) === Bool
     @test isdefined_tfunc(Nothing, Any) === Const(false)
+    # that something is known of another field does not hide that this one always has a value
+    let partial(T) = Compiler.PartialStruct(Compiler.fallback_lattice, MaybeInitialized{T}, Any[Const(true), T])
+        @test isdefined_tfunc(MaybeInitialized{Int}, Const(:x)) === isdefined_tfunc(partial(Int), Const(:x)) === Const(true)
+        @test isdefined_tfunc(MaybeInitialized{Any}, Const(:x)) === isdefined_tfunc(partial(Any), Const(:x)) === Bool
+        @test isdefined_tfunc(partial(Int), Const(:y)) === Const(false)
+    end
 end
+maybe_initialized(m::MaybeInitialized) = m.set === true ? m.x : throw(KeyError(m))
+@test Base.infer_exception_type(maybe_initialized, (MaybeInitialized{Int},)) == KeyError
+@test Base.infer_exception_type(maybe_initialized, (MaybeInitialized{Any},)) == Any
 
 # https://github.com/aviatesk/JET.jl/issues/379
 fJET379(x::Union{Complex{T}, T}) where T = isdefined(x, :im)

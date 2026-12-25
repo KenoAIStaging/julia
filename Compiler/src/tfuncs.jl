@@ -457,17 +457,10 @@ end
                 end
             elseif idx ≤ 0 || (!isvatuple(a1) && idx > fieldcount(a1))
                 return Const(false)
-            elseif isa(arg1, Const)
-                if !ismutabletype(a1) || isconst(a1, idx)
-                    return Const(isdefined(arg1.val, idx))
-                end
-            elseif isa(arg1, PartialStruct)
-                if !isvarargtype(arg1.fields[end])
-                    aundefᵢ = _getundefs(arg1)[idx]
-                    if aundefᵢ isa Bool
-                        return Const(!aundefᵢ)
-                    end
-                end
+            elseif isa(arg1, Const) && (!ismutabletype(a1) || isconst(a1, idx))
+                return Const(isdefined(arg1.val, idx))
+            elseif isa(arg1, PartialStruct) && !isvarargtype(arg1.fields[end]) && _getundefs(arg1)[idx] !== nothing
+                return Const(_getundefs(arg1)[idx] === false)
             elseif !isvatuple(a1)
                 fieldT = fieldtype(a1, idx)
                 if isa(fieldT, DataType) && isbitstype(fieldT)
