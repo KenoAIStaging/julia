@@ -8,6 +8,9 @@ struct ClosureInfo
     # associated field in the closure type.
     field_inds::Dict{IdTag,Int}
     capt_sp::Vector{SyntaxTree}
+    # True for the keyword body function of a global function.  Its methods are
+    # defined where those of the global function are, and not lifted out of a loop.
+    is_global_kw_body::Bool
 end
 
 mutable struct ClosureConversionCtx <: AbstractLoweringContext
@@ -339,6 +342,18 @@ function convert_local_function_decl(ctx, ex)
     sp_syms = mapsyntax(sp->newleaf(sp, :symbol,
                                     get_binding(ctx, syntax_id(sp)).name),
                         capt_sp)
+    for sp in capt_sp
+        # If `sp` belongs to a method that stays in a loop, so does its typevar (see
+        # `:method` in `_convert_closures`), but the type and methods of this closure
+        # are lifted out of the loop and need another one.  It has no bounds, as those
+        # can use variables that are assigned in the loop.
+        get!(ctx.sp_typevars, syntax_id(sp)) do
+            tv = ssavar(ctx, sp)
+            push!(ctx.toplevel_stmts, @ast ctx sp [:(=) tv [:call
+                "TypeVar"::core get_binding(ctx, sp).name::symbol]])
+            syntax_id(tv)
+        end
+    end
     field_is_nospec = Bool[
         !boxed && get_binding(ctx, id).is_nospecialize &&
             !is_self_captured(ctx, binding_ex(ctx, id))
@@ -359,8 +374,10 @@ function convert_local_function_decl(ctx, ex)
         push!(ctx.toplevel_stmts, @ast ctx ex (::latestworld_if_toplevel))
         define_clstruct = nothing
     end
+    is_global_kw_body = numchildren(ex) == 2 && ex[2].value::Bool
     ctx.closure_infos[ck] =
-        ClosureInfo(ck, global_clstruct, field_syms, field_inds, capt_sp)
+        ClosureInfo(ck, global_clstruct, field_syms, field_inds, capt_sp,
+                    is_global_kw_body)
     type_params = mapsyntax(capt_sp) do sp
         is_self_captured(ctx, sp) ? captured_var_access(ctx, sp) : sp
     end
@@ -399,7 +416,9 @@ end
 # desugaring).  For top-level `st`, this means setting up a new `toplevel_stmts`
 # catcher for all children of `st` to add to.  Otherwise, expressions use their
 # parent's catcher.  An exception to "as little as necessary" is made for loops
-# for performance reasons.
+# for performance reasons: the types and methods of closures are lifted out of a
+# top-level loop.  Methods of global functions stay in the loop, together with those
+# of their keyword body functions, whose signatures contain the same types.
 function map_cl_convert(ctx::ClosureConversionCtx, ex)
     if !ctx.toplevel
         mapchildren(e->_convert_closures(ctx, e), ex)
@@ -520,10 +539,16 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
         mtable = head(ex[1]) === :bindingid &&
             haskey(ctx.closure_bindings, closure_key(ctx, ex[1])) ?
             @ast(ctx, ex[1], (::nothing)) : _convert_closures(ctx, ex[1])
+        sig = _convert_closures(ctx, ex[2])
+        if !ctx.toplevel && (isnothing(cr) || cr.is_global_kw_body)
+            # This method stays in a loop, but closures in its body are lifted out of
+            # it, so they can't use its typevars (see `convert_local_function_decl`).
+            foreach(sp->delete!(ctx.sp_typevars, syntax_id(sp)), sps)
+        end
         @ast ctx ex [:method
             mtable
             [:call "svec"::core
-                _convert_closures(ctx, ex[2])
+                sig
                 [:call "svec"::core tvs...]
                 (::sourcelocation)]
             closure_convert_lambda(ctx, ex[3], sps)
@@ -567,7 +592,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
                 convert_assignment(ctx, @ast ctx ex [:(=) name cl_ssa])
             end
         end
-        if is_closure && !ctx.toplevel
+        if is_closure && !ctx.toplevel && !cap_rewrite.is_global_kw_body
             push!(ctx2.toplevel_stmts, tvs)
             push!(ctx2.toplevel_stmts, map_cl_convert(ctx2, ex[3]))
             @ast ctx ex [:block assign_fname (::tombstone)]
@@ -595,7 +620,7 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             closure_type_fields(ctx, ex, closure_binds, true)
 
         capture_rewrites = ClosureInfo(
-            ck, ex #=unused=#, field_syms, field_inds, capt_sp)
+            ck, ex #=unused=#, field_syms, field_inds, capt_sp, false)
         ctx2 = ClosureConversionCtx(
             ctx.bindings, ctx.mod,
             ctx.closure_bindings, capture_rewrites, ctx.top_bindings,
