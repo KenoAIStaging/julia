@@ -2648,6 +2648,25 @@ let m = Module()
     @test code_typed1(reads_and_writes, (Int,)).inlining_cost == 8 * (0 + add_cost + store_cost) > Compiler.MIN_INLINE_COST
 end
 
+# The cost of calls that stay: 20 if it is known what is called, 0 if they only throw, and a dynamic call is too much
+@noinline cost_noinline(x::Int) = Base.inferencebarrier(x)::Int
+@noinline cost_throws(x::Int) = throw(DomainError(x))
+cost_invoke(x::Int) = (cost_noinline(x); cost_noinline(x); cost_noinline(x))
+cost_invoke_throws(x::Int) = (cost_noinline(x); x > 5 ? cost_throws(x) : cost_noinline(x))
+cost_dynamic(@nospecialize(f), x::Int) = f(x)
+cost_builtin(x::Int) = (Core._setsuper!(x, x); Core._setsuper!(x, x); x)
+let src = code_typed1(cost_invoke, (Int,))
+    @test count(isinvoke(:cost_noinline), src.code) == 3
+    @test src.inlining_cost == 60
+    src = code_typed1(cost_invoke_throws, (Int,))
+    @test count(isinvoke(:cost_noinline), src.code) == 2 && count(isinvoke(:cost_throws), src.code) == 1
+    @test 40 <= src.inlining_cost < 50 # with the comparison
+    @test code_typed1(cost_dynamic, (Any, Int)).inlining_cost == Compiler.MAX_INLINE_COST
+    # of a builtin without a cost of its own nothing is known
+    @test Compiler.find_tfunc(Core._setsuper!) === nothing
+    @test code_typed1(cost_builtin, (Int,)).inlining_cost == 40
+end
+
 # `typename` of a non-constant `DataType` is inlined rather than left as a dynamic call,
 # and still folds for a constant argument
 let src = code_typed1((DataType,)) do x
