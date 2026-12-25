@@ -1511,6 +1511,8 @@ end
 @test Base.ismutationfree(typeof(Type{Int}))
 
 @test !Base.ismutationfree(Core.SimpleVector)
+@test !Base.isidentityfree(Core.SimpleVector)
+@test !Base.isidentityfree(Some{Core.SimpleVector})
 
 module TestNames
 
