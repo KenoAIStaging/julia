@@ -125,6 +125,10 @@ New library features
 Standard library changes
 ------------------------
 
+* `issubset` (`⊆`), `isdisjoint` and `intersect` now always compare elements with `isequal`, like
+  `Set` and the other set functions. Before, they used `==` for some types and lengths of the
+  arguments. This changes results that depend on `NaN`, `missing` or the sign of a zero:
+  `[NaN] ⊆ [NaN]` is now `true`, and `[0.0] ⊆ [-0.0]` is `false` ([#61893]).
 
 #### Dates
 
