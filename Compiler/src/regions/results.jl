@@ -240,8 +240,7 @@ Only then `finish_regions!` is worth its time. `frame` has a result that is not 
 function iscoderead(interp::AbstractInterpreter, frame::InferenceState)
     frame.cache_mode === CACHE_MODE_NULL && return true # it is not cached, so whoever made it reads it
     result_is_constabi(interp, frame.result) && return false
-    may_optimize(interp) && return !keepsregions(interp) # the optimizer of a package may be another one
-    return !may_discard_trees(interp) || codegen_cache(interp) !== nothing
+    return !(may_optimize(interp) && keepsregions(interp)) # what a package does with inferred code is not known here
 end
 
 """

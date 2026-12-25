@@ -338,6 +338,42 @@ deadconst(x::Int) = x isa String ? 1 : x === 3 # needs no other frame
     end
 end
 
+# Interpreters that see each frame at its end. One has no optimizer: a package that only reads inferred code.
+struct FrameWatcher <: Compiler.AbstractInterpreter
+    world::UInt
+    cache::Compiler.InferenceCache
+    optimizes::Bool
+    frames::Vector{Any}
+end
+FrameWatcher(optimizes::Bool) = FrameWatcher(Base.get_world_counter(), Compiler.InferenceCache(), optimizes, Any[])
+Compiler.InferenceParams(::FrameWatcher) = Compiler.InferenceParams(; unified=true)
+Compiler.infers_on_regions(::FrameWatcher) = true
+Compiler.OptimizationParams(::FrameWatcher) = Compiler.OptimizationParams(; unified=true)
+Compiler.get_inference_world(x::FrameWatcher) = x.world
+Compiler.get_inference_cache(x::FrameWatcher) = x.cache
+Compiler.cache_owner(x::FrameWatcher) = x.cache
+Compiler.may_optimize(x::FrameWatcher) = x.optimizes
+Compiler.keepsregions(x::FrameWatcher) = x.optimizes
+function Compiler.finish!(x::FrameWatcher, frame::Compiler.InferenceState, world::UInt, time::UInt64)
+    push!(x.frames, (frame.result.src, frame.src, frame.regions))
+    return @invoke Compiler.finish!(x::Compiler.AbstractInterpreter, frame::Compiler.InferenceState, world::UInt, time::UInt64)
+end
+checked(x) = x > 1 ? throw(ArgumentError("no")) : x
+callschecked(x) = (r = Ref(checked(x)); r[] += 1; r[])
+
+@testset "who gets a body when a frame ends" begin
+    watched(optimizes) = (x = FrameWatcher(optimizes); Compiler.typeinf_ext(x, instance(callschecked, Int), Compiler.SOURCE_MODE_NOT_REQUIRED); x.frames)
+    frames = watched(false)
+    @test length(frames) >= 2
+    for (result, src, regions) in frames
+        @test result isa Core.CodeInfo && result === src && isempty(Compiler.validate_code(src))
+    end
+    @test any(frame -> any(==(GlobalRef(@__MODULE__, :throw)), frame[1].code), frames)
+    # the optimizer that keeps regions makes the body itself, so that frames which are not optimized cost nothing
+    frames = watched(true)
+    @test length(frames) >= 2 && all(frame -> frame[3] !== nothing && frame[3].inferred === nothing, frames)
+end
+
 @testset "the frame has jumps again" begin
     for (f, types...) in Any[(narrowarm, Any), (twotries, Vector{Int}), (gcd, Int, Int), (cannotthrow, Int), (sort, Vector{Int})]
         frame = framefor(f, types...)
