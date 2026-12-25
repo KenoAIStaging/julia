@@ -867,11 +867,11 @@ function seenvalues(ir::IR, args::Vector{Any})
     out = interpret(ir, args; trace=io)
     out.kind in (:returned, :threw) || error("the test is wrong: ", out)
     seen = [Any[] for _ in 1:nrows(ir.body)]
-    known = trues(nrows(ir.body)) # were all values of these sorts?
+    # Were all values of these sorts? If there was none at all, `dead!` may put something of another type there.
+    known = trues(nrows(ir.body))
     for line in eachline(seekstart(io))
         m = match(r"^%(\d+) = (.*)$", line)
         i, text = parse(Int, m[1]), m[2]
-        text == "$(Undefined())" && continue
         v = occursin(r"^(-?\d+|true|false|\"\w*\")$", text) ? Meta.parse(text) : text == "nothing" ? nothing : (known[i] = false; continue)
         v in seen[i] || push!(seen[i], v)
     end
