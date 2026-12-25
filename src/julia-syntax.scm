@@ -3668,6 +3668,7 @@
         ((local-def) ;; a local that we know has an assignment that dominates all usages
          (let ((vi (get tab (cadr e) #f)))
               (vinfo:set-never-undef! vi #t)))
+        ((local) #f) ;; a declaration is not a read
         ((= const)
          (let ((vi (and (symbol? (cadr e)) (get tab (cadr e) #f))))
            (if vi ; if local or captured
@@ -3704,7 +3705,12 @@
                       (if (assq (cadr e) captvars)
                           (error (string "type of \"" (cadr e)
                                          "\" declared in inner scope")))
-                      (vinfo:set-type! vi (caddr e))))))
+                      (vinfo:set-type! vi (caddr e))
+                      ;; assignments to var read the type
+                      (for-each (lambda (v)
+                                  (let ((tvi (get tab v #f)))
+                                    (if tvi (vinfo:set-read! tvi #t))))
+                                (free-vars (caddr e)))))))
         ((lambda)
          (analyze-vars-lambda e env captvars sp '() #f tab))
         ((with-static-parameters)
@@ -4258,7 +4264,7 @@ f(x) = yt(x)
        ((symbol? e)
         (define (new-undef-var name)
           (let ((g (named-gensy name)))
-            (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any 0))))
+            (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any 8))))
             g))
         (define (get-box-contents box typ)
           ; lower in an UndefVar check to a similarly named variable (ref #20016)
@@ -4816,9 +4822,10 @@ f(x) = yt(x)
               (let ((plist (pop-handler-list handler-token-stack dest-handler-tokens '())))
                 (if plist (emit `(leave ,@plist))))
               (emit `(goto ,(cadr labl)))))))
-    (define (new-mutable-var . name)
-      (let ((g (if (null? name) (gensy) (named-gensy (car name)))))
-        (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any 2))))
+    ;; analyze-vars does not see these, so it has to be given whether they are read
+    (define (new-mutable-var (name #f) (read? #t))
+      (let ((g (if name (named-gensy name) (gensy))))
+        (set-car! (lam:vinfo lam) (append (car (lam:vinfo lam)) `((,g Any ,(if read? 10 2)))))
         g))
     ;; give an error for misplaced top-level-only expressions
     (define (check-top-level e)
@@ -5250,7 +5257,9 @@ f(x) = yt(x)
                    (last-finally-handler finally-handler)
                    ;; Special case optimization: If the finally block is trivially empty, don't perform finally
                    ;; lowering, just lower this as a try/catch block with rethrow and scope hnadling.
-                   (finally           (if (and (eq? (car e) 'tryfinally) (not (code-trivially-effect-free? (caddr e)))) (new-mutable-var) #f))
+                   (finally           (if (and (eq? (car e) 'tryfinally) (not (code-trivially-effect-free? (caddr e))))
+                                          (new-mutable-var #f #f) ; read only if there are exit actions to choose from
+                                          #f))
                    (scope             (if (eq? (car e) 'tryfinally) (cdddr e) '()))
                    (my-finally-handler #f))
                ;; handler block entry
@@ -5301,6 +5310,7 @@ f(x) = yt(x)
                                                   (make-label))))
                                     (if skip
                                         (let ((tmp (make-ssavalue)))
+                                          (vinfo:set-read! (assq finally (car (lam:vinfo lam))) #t)
                                           (emit `(= ,tmp (call (core ===) ,finally ,(caar actions))))
                                           (emit `(gotoifnot ,tmp ,skip))))
                                     (let ((ac (cdar actions)))
@@ -5499,7 +5509,7 @@ f(x) = yt(x)
                     (begin
                       (if (not arg-map)
                           (set! arg-map (table)))
-                      (put! arg-map (car v) (new-mutable-var (car v))))))
+                      (put! arg-map (car v) (new-mutable-var (car v) (vinfo:read v))))))
               (list-head vi (length (lam:args lam))))
     (compile e '() #t #t)
     (for-each (lambda (x)
