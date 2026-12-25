@@ -40,6 +40,7 @@ unified/reflection
 unified/roundtrip
 unified/run
 unified/semiconcrete
+unified/shapes
 unified/source
 unified/splice
 unified/sroa
