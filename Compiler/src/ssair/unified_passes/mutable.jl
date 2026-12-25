@@ -540,39 +540,32 @@ function finalizers!(p::Plan, state::PassState)
     escapes = nothing
     for o in mutableobjects(p)
         hasuse(o, USE_FINALIZER) && hasuse(o, USE_OTHER) || continue
-        escapes === nothing && (escapes = RowEscapes(p, state))
+        if escapes === nothing
+            cache = get_escape_cache((state.inlining::InliningState).interp)
+            escapes = EscapeAnalysis.analyze_escapes(p.ir, state.lattice, cache)
+        end
         uses = Int[Int(u.row) for u in o.uses]
-        alluses!(uses, escapes, o.row) && callfinalizer!(p, state, o, uses)
+        alluses!(uses, p, escapes, o) && callfinalizer!(p, state, o, uses)
     end
     return nothing
 end
 
-# What escape analysis says. It looks at the exported code.
-struct RowEscapes
-    row::Vector{Int32} # of each statement
-    escapes::EscapeAnalysis.EscapeState
-end
-function RowEscapes(p::Plan, state::PassState)
-    layout = UnifiedIR.layout(p.ir, true)
-    code = export_ircode(p.ir, layout)
-    cache = get_escape_cache((state.inlining::InliningState).interp)
-    return RowEscapes(layout.row, EscapeAnalysis.analyze_escapes(code, length(code.argtypes), state.lattice, cache))
-end
-# Add to `uses` all rows for which the object of row `d` has to be alive. `false` if that is not known.
-function alluses!(uses::Vector{Int}, x::RowEscapes, d::Int)
-    for s in 1:length(x.row)
-        x.row[s] == d || continue
-        # not if it has another name, mostly the `out` of an operation
-        EscapeAnalysis.getaliases(SSAValue(s), x.escapes) === nothing || return false
-        info = x.escapes[SSAValue(s)]
-        EscapeAnalysis.has_no_escape(info) || return false
-        for t in info.Liveness
-            x.row[t] == 0 && return false
-            push!(uses, Int(x.row[t]))
+# Add to `uses` all rows for which the object has to be alive. `false` if that is not known.
+function alluses!(uses::Vector{Int}, p::Plan, escapes::EscapeAnalysis.RowEscapes, o::MutableObject)
+    names = EscapeAnalysis.getaliases(o.row, escapes.state)
+    if names !== nothing
+        for d in names
+            # Can it be nothing else than the object?
+            d = definition(p, rowval(d))
+            d == o.row || d in o.names || return false
         end
-        return true
     end
-    return false
+    info = escapes[rowval(o.row)]
+    EscapeAnalysis.has_no_escape(info) || return false
+    for i in info.Liveness
+        push!(uses, i)
+    end
+    return true
 end
 
 """

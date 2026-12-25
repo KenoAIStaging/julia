@@ -804,6 +804,10 @@ end
     # behind the last read, although that goes
     @test finalizersturn(line("$register\n call note(1)\n %r = call getfield(%o, :x)::Int\n call note(%r)"), line("call note(1)\n $run\n call note(%x)"))
     @test finalizersturn(line("$register\n call mayfail(%x)\n %r = call getfield(%o, :x)::Int\n call note(%r)"), line("$register\n call mayfail(%x)\n call note(%x)"))
+    # behind the operation that makes the object it has another name
+    outside(rows, more) = "func(%f, %x::Int, %c::Bool) {\n block ^B {\n %o = new REF(%x)::REF\n $rows\n exit ^B (%o)\n }\n out %r::REF\n $more\n return %x\n}"
+    @test finalizersturn(outside(register, "call setfield!(%r, :x, 2)::Int"), outside("", "call setfield!(%r, :x, 2)::Int\n call finalized(%r)::Nothing"))
+    @test finalizersturn(outside(register, "call event(%r)"))
     # the arms, the registration in one of them
     @test finalizersturn(line(inarm("$register\n $(write(2))")), line(inarm("$(write(2))\n $run")))
     @test finalizersturn(line(inarm(register, write(2)))) # else it would run without being registered
