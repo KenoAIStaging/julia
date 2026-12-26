@@ -752,6 +752,15 @@ step(r::LinRange) = (last(r)-first(r))/r.lendiv
 step_hp(r::StepRangeLen) = r.step
 step_hp(r::AbstractRange) = step(r)
 
+# The step `st` of `r`, to compute the step of another range from it. Arithmetic on an integer
+# step could overflow although the elements are floats, so convert such a step to a float. That
+# is a `Float64` even if the elements are narrower, as in ranges made with `a:b:c`, because
+# they may not represent the integer.
+wide_step(r::AbstractRange, st=step(r)) = _wide_step(eltype(r), st)
+_wide_step(::Type, st) = st
+_wide_step(::Type{T}, st::Integer) where {T<:AbstractFloat} =
+    convert(promote_type(T, Float64) === Float64 ? Float64 : T, st)
+
 # Needed to ensure `has_offset_axes` can constant-fold.
 has_offset_axes(::StepRange) = false
 
@@ -1332,8 +1341,10 @@ issubset(r::AbstractUnitRange{<:Integer}, s::AbstractUnitRange{<:Integer}) =
 ## linear operations on ranges ##
 
 -(r::OrdinalRange) = range(-first(r), step=negate(step(r)), length=length(r))
--(r::StepRangeLen{T,R,S,L}) where {T,R,S,L} =
-    StepRangeLen{T,R,S,L}(-r.ref, -r.step, r.len, r.offset)
+function -(r::StepRangeLen{T,R,<:Any,L}) where {T,R,L}
+    step = -wide_step(r, r.step)
+    return StepRangeLen{T,R,typeof(step),L}(-r.ref, step, r.len, r.offset)
+end
 function -(r::LinRange)
     start = -r.start
     LinRange{typeof(start)}(start, -r.stop, length(r))
@@ -1541,7 +1552,7 @@ function +(r1::StepRangeLen{T,S}, r2::StepRangeLen{T,S}) where {T,S}
     len = length(r1)
     (len == length(r2) ||
      throw(DimensionMismatch("argument dimensions must match: length of r1 is $len, length of r2 is $(length(r2))")))
-    StepRangeLen(first(r1)+first(r2), step(r1)+step(r2), len)
+    StepRangeLen(first(r1)+first(r2), wide_step(r1)+wide_step(r2), len)
 end
 
 -(r1::StepRangeLen, r2::StepRangeLen) = +(r1, -r2)
