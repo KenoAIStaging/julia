@@ -686,6 +686,15 @@ function find_dominating_assignment(id::Int, idx::Int, sv::InferenceState)
     return nothing
 end
 
+# whether the value `x` that is used by the statement `idx` is a slot that may be undefined
+function is_maybe_undef_load(@nospecialize(x), idx::Int, sv::InferenceState)
+    isa(x, SlotNumber) || return false
+    id = slot_id(x)
+    find_dominating_assignment(id, idx, sv) === nothing || return false
+    state = sv.bb_vartables[block_for_inst(sv.cfg, idx)]::VarTable
+    return state[id].undef
+end
+
 # annotate types of all symbols in AST, preparing for optimization
 function type_annotate!(interp::AbstractInterpreter, sv::InferenceState, run_optimizer::Bool)
     # widen `Conditional`s from `slottypes`
@@ -727,7 +736,8 @@ function type_annotate!(interp::AbstractInterpreter, sv::InferenceState, run_opt
         expr = body[i]
         if was_reached(sv, i)
             if run_optimizer
-                if isa(expr, GotoIfNot) && widenconst(argextype(expr.cond, src, sv.sptypes)) === Bool
+                if (isa(expr, GotoIfNot) && widenconst(argextype(expr.cond, src, sv.sptypes)) === Bool &&
+                    !is_maybe_undef_load(expr.cond, i, sv)) # keep the `UndefVarError`
                     # 5: replace this live GotoIfNot with:
                     # - GotoNode if the fallthrough target is unreachable
                     # - no-op if the branch target is unreachable

@@ -652,3 +652,74 @@ let ir = Base.code_ircode((Int,Int); optimize_until="inlining") do a, b
         @test new_call_idx === nothing # should be deleted during the compaction
     end
 end
+
+# Reading an undefined variable throws, also in a condition, and ends the control flow if
+# the variable is always undefined
+@noinline undef_var_nop() = nothing
+undef_var_condition(n) = (n > 0 && x && undef_var_nop(); x = true)
+function undef_var_condition_last(n)
+    if n <= 0
+        x = true
+        return 1
+    end
+    return x ? 2 : 3
+end
+undef_var_or_true(n) = (n > 0 && (x = true); x ? 1 : 2)
+undef_var_or_false(n) = (n > 0 && (x = false); x ? 1 : 2)
+function undef_var_before_catch(n)
+    try
+        try
+            error()
+        catch
+        end
+        x
+    catch
+        x
+    end
+    x = 1
+end
+function undef_var_in_else(n)
+    try
+        undef_var_nop()
+    catch
+    end
+    try
+        undef_var_nop()
+    catch
+    else
+        x
+    end
+    x = 1
+end
+# the end of the outer `try` block is dead code
+function dead_end_of_try(n)
+    try
+        try
+            error()
+        catch
+        end
+        c = nothing
+        undef_var_nop()
+        c = true
+        c && return 1
+    catch
+        x
+    end
+    x = 1
+end
+for f in (undef_var_condition, undef_var_condition_last, undef_var_or_true, undef_var_or_false,
+          undef_var_before_catch, undef_var_in_else, dead_end_of_try)
+    ir = first(only(Base.code_ircode(f, (Int,))))
+    @test Core.Compiler.verify_ir(ir) === nothing
+end
+@test undef_var_condition(0)
+@test_throws UndefVarError(:x) undef_var_condition(1)
+@test undef_var_condition_last(0) == 1
+@test_throws UndefVarError(:x) undef_var_condition_last(1)
+@test undef_var_or_true(1) == 1
+@test_throws UndefVarError(:x) undef_var_or_true(0)
+@test undef_var_or_false(1) == 2
+@test_throws UndefVarError(:x) undef_var_or_false(0)
+@test_throws UndefVarError(:x) undef_var_before_catch(1)
+@test_throws UndefVarError(:x) undef_var_in_else(1)
+@test dead_end_of_try(1) == 1

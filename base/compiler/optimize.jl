@@ -561,6 +561,19 @@ function convert_to_ircode(ci::CodeInfo, sv::OptimizationState)
             idx += 1
             prevloc = codeloc
         end
+        if ssavaluetypes[idx] === Union{}
+            stmt = code[idx]
+            if isa(stmt, GotoIfNot)
+                # The condition always throws: remove the branch, so that this block ends
+                # with the `unreachable` that is inserted below
+                code[idx] = Expr(:call, GlobalRef(Core, :typeassert), stmt.cond, GlobalRef(Core, :Bool))
+            elseif isa(stmt, Const) && isterminator(stmt.val)
+                # Inference has found that this terminator is dead: replace it, so that its
+                # block doesn't seem to fall through into the next one
+                code[idx] = ReturnNode()
+                ssaflags[idx] = IR_FLAG_NOTHROW
+            end
+        end
         if code[idx] isa Expr && ssavaluetypes[idx] === Union{}
             if !(idx < length(code) && isa(code[idx + 1], ReturnNode) && !isdefined((code[idx + 1]::ReturnNode), :val))
                 # insert unreachable in the same basic block after the current instruction (splitting it)
