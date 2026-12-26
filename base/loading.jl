@@ -4594,7 +4594,8 @@ function _parse_cache_header(f::IO, cachefile::AbstractString)
     return modules, (includes, srcfiles, requires), required_modules, srctextpos, prefs_blob, clone_targets, flags, syntax_version
 end
 
-function parse_cache_header(f::IO, cachefile::AbstractString)
+# `entry_path` is the package's entry file, if the caller has located it.
+function parse_cache_header(f::IO, cachefile::AbstractString; entry_path::Union{Nothing,String}=nothing)
     modules, (includes, srcfiles, requires), required_modules,
         srctextpos, prefs_blob, clone_targets, flags, syntax_version = _parse_cache_header(f, cachefile)
 
@@ -4620,7 +4621,10 @@ function parse_cache_header(f::IO, cachefile::AbstractString)
     #    regardless of their relative order. Probing a depot stops at its first missing file,
     #    so files of a cache belonging to a later depot (e.g. bundled stdlib caches) do not
     #    pay one miss per file on each depot preceding theirs.
-    # 3. If no depot contains all relocatable paths, we scan the files individually, only to
+    # 3. Several depots may contain all of them, e.g. if a package is developed in two depots.
+    #    If the caller has located the entry file, the depot of that file goes first, since
+    #    stale_cachefile() rejects a cache that resolves to another copy.
+    # 4. If no depot contains all relocatable paths, we scan the files individually, only to
     #    provide logs distinguishing files missing from every depot from files spread over
     #    several. The paths keep their @depot tag and stale_cachefile() will trigger
     #    recompilation.
@@ -4639,7 +4643,15 @@ function parse_cache_header(f::IO, cachefile::AbstractString)
     srcdepot = nothing
     srcstats = Dict{String, StatStruct}() # keyed by @depot path
     if !isempty(relocatable_srcfiles)
-        for depot in DEPOT_PATH
+        depots = DEPOT_PATH
+        if entry_path !== nothing
+            entry_abspath = abspath(entry_path)
+            i = findfirst(depots) do depot
+                return abspath(restore_depot_path(includes[1].filename, depot)) == entry_abspath
+            end
+            i === nothing || i == 1 || (depots = pushfirst!(copy(depots), depots[i]))
+        end
+        for depot in depots
             empty!(srcstats)
             found = all(relocatable_srcfiles) do src
                 st = stat(restore_depot_path(src, depot))
@@ -4698,11 +4710,11 @@ function parse_cache_header(f::IO, cachefile::AbstractString)
     return modules, (includes, includes_srcfiles, requires), required_modules, srctextpos, prefs_blob, clone_targets, flags, syntax_version
 end
 
-function parse_cache_header(cachefile::String, flags::Ref{UInt32}=Ref{UInt32}())
+function parse_cache_header(cachefile::String, flags::Ref{UInt32}=Ref{UInt32}(); entry_path::Union{Nothing,String}=nothing)
     io = open(cachefile, "r")
     try
         isvalid_cache_header(io, flags) === nothing && throw(ArgumentError("Incompatible header in cache file $cachefile."))
-        ret = parse_cache_header(io, cachefile)
+        ret = parse_cache_header(io, cachefile; entry_path)
         return ret
     finally
         close(io)
@@ -5308,8 +5320,8 @@ end
         end
         seek(io, header_start)
         # only the source checks below need the include paths resolved against the depots
-        parse_header = stalecheck || coverage_mismatch ? parse_cache_header : _parse_cache_header
-        modules, (includes, _, requires), required_modules, srctextpos, prefs_blob, clone_targets, _, syntax_version = parse_header(io, cachefile)
+        modules, (includes, _, requires), required_modules, srctextpos, prefs_blob, clone_targets, _, syntax_version =
+            stalecheck || coverage_mismatch ? parse_cache_header(io, cachefile; entry_path=modspec.path) : _parse_cache_header(io, cachefile)
         if isempty(modules)
             return true # ignore empty file
         end
