@@ -1309,6 +1309,34 @@ end
     @test Tuple{Ref{Union{Int, String}}} <: (Tuple{Ref{X}} where {R, T <: Union{Nothing, R}, X <: T})
 end
 
+f_union_diagonal(::Vector{Tuple{T,T}}) where {T} = "two of one type"
+f_union_diagonal(::Vector) = "other"
+@testset "diagonal variable in unions that are matched with a variable" begin
+    # `V` occurs twice in the tuple on the left, so it is diagonal, and no `T` makes the two equal
+    for X in (Ref{Tuple{Union{Int,V},Union{Int,V}} where V},
+              Ref{Tuple{Union{Real,V},Union{Real,V}} where V},
+              Ref{Tuple{Union{Int,V},Union{Int,V}} where V<:Real},
+              Ref{Tuple{V,Union{Int,V}} where V},
+              Ref{Tuple{Union{Int,V},V} where V})
+        @test !issub(X, Ref{Tuple{T,T}} where T)
+        @test !issub(X, Ref{Tuple{Union{Int,T},Union{Int,T}}} where T)
+        @test !issub(X, Ref{Tuple{T,S}} where {T,S})
+    end
+    @test !issub(Ref{Tuple{Vararg{Union{Int,V}}} where V}, Ref{Tuple{Vararg{T}}} where T)
+    @test !issub(Ref{Tuple{Tuple{Union{Int,V}},Tuple{Union{Int,V}}} where V},
+                 Ref{Tuple{Tuple{T},Tuple{T}}} where T)
+
+    # a variable that occurs once, or that has an abstract lower bound, is not diagonal
+    @test issub(Ref{Tuple{Union{Int,V}} where V}, Ref{Tuple{T}} where T)
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,W}} where {V,W}}, Ref{Tuple{T,T}} where T)
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,V}} where V>:Real}, Ref{Tuple{T,T}} where T)
+    # a concrete `V` is enough
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,V}} where V<:Int8}, Ref{Tuple{T,T}} where T)
+
+    @test f_union_diagonal(Vector{Tuple{Union{Int,V},Union{Int,V}} where V}()) == "other"
+    @test f_union_diagonal(Vector{Tuple{Any,Any}}()) == "two of one type"
+end
+
 
 let S = ccall(:jl_new_unionall, Any, (Any, Any), TypeVar(:T), Any),
     VS = TypeVar(:T),
