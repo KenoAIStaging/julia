@@ -213,6 +213,65 @@ function elim_free_typevars(@nospecialize t)
     end
 end
 
+# The kinds of positions of a type variable in a type (see `typevar_positions`)
+const IN_TUPLE = 0x01       # in an element of a tuple
+const IN_INVARIANT = 0x02   # in an invariant parameter: the diagonal rule does not apply to the variable
+const IN_LOWER_BOUND = 0x04 # in the lower bound of another variable
+
+# all kinds of positions in which `var` occurs in `t`, which itself is in a position of kind `pos`
+function typevar_positions(var::TypeVar, @nospecialize(t), pos::UInt8=0x00)
+    if t === var
+        return pos
+    elseif isa(t, Union)
+        return typevar_positions(var, t.a, pos) | typevar_positions(var, t.b, pos)
+    elseif isa(t, UnionAll)
+        positions = typevar_positions(var, t.var.ub, pos)
+        has_typevar(t.var.lb, var) && (positions |= IN_LOWER_BOUND)
+        t.var === var || (positions |= typevar_positions(var, t.body, pos))
+        return positions
+    elseif isvarargtype(t)
+        positions = isdefined(t, :T) ? typevar_positions(var, t.T, pos) : 0x00
+        isdefined(t, :N) && has_typevar(t.N, var) && (positions |= IN_INVARIANT)
+        return positions
+    elseif isa(t, DataType) && t.name === Tuple.name
+        positions = 0x00
+        for p in t.parameters
+            positions |= typevar_positions(var, p, pos | IN_TUPLE)
+        end
+        return positions
+    end
+    return !isa(t, TypeVar) && has_typevar(t, var) ? IN_INVARIANT : 0x00
+end
+
+# Wrap `t`, a part of the type `u`, in the type variables of `u`, so that all values that `t` allows
+# with some choice of these variables are instances of the result.
+#
+# For `t = Tuple{T,T}`, `rewrap_unionall` does not do that if `T` can be any type in `u`, as in
+# `Pair{Tuple{T,T},T} where T`. In `Tuple{T,T} where T`, `T` is diagonal, and so has to be concrete.
+# This function replaces the variables that occur only in tuples by their upper bounds, except
+# for those in `keep`.
+function rewrap_argtype(@nospecialize(t), @nospecialize(u), keep::Vector{TypeVar})
+    isa(u, UnionAll) || return t
+    t = rewrap_argtype(t, u.body, keep)
+    var = u.var
+    positions = typevar_positions(var, t)
+    if positions & IN_TUPLE == 0 || positions & IN_INVARIANT != 0 || var in keep
+        return UnionAll(var, t)
+    elseif var.ub === Union{} # has no other value, and `Tuple{Union{}}` is an error
+        return UnionAll(var, t)
+    elseif positions & IN_LOWER_BOUND != 0
+        # With the upper bound of `T`, `Tuple{T,T,Vector{S}} where S>:T` would become narrower
+        return Any
+    end
+    # The variables in this bound have to allow all values of `var` too
+    filter!(v::TypeVar -> !has_typevar(var.ub, v), keep)
+    # This is `UnionAll(var, t){var.ub}`, but without an error if `var.lb` is not within `var.ub`
+    t = ccall(:jl_instantiate_unionall, Any, (Any, Any), UnionAll(var, t), var.ub)
+    # Start again, since this can remove the invariant occurrence of another variable: with
+    # `T` replaced by `Any`, `Tuple{Union{T,Vector{S}},T,S,S}` is `Tuple{Any,Any,S,S}`
+    return rewrap_argtype(unwrap_unionall(t), t, keep)
+end
+
 function constprop_cache_lookup(𝕃::AbstractLattice, mi::MethodInstance,
                                 given_argtypes::Vector{Any}, cache::InferenceCache,
                                 world::UInt)

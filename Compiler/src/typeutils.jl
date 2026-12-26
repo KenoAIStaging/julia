@@ -114,6 +114,46 @@ function valid_typeof_tparam(@nospecialize(t))
     return false
 end
 
+# Wrap `t`, the type of a field or element of objects of type `u`, in the type variables of `u`,
+# so that all values that it can have are instances of the result.
+#
+# For `t = Tuple{T,T}`, `rewrap_unionall` does not do that. The `T` of the object can be any type,
+# so the field of an `S{Any}` can be `(1, 2.0)`, but `T` is diagonal in `Tuple{T,T} where T`, and so
+# has to be concrete. This function replaces such variables by their upper bounds.
+function rewrap_fieldtype(@nospecialize(t), @nospecialize(u))
+    isa(u, UnionAll) || return t
+    t = unwraptv(t)
+    has_free_typevars(t) || return t
+    wrapped = rewrap_unionall(t, u)
+    body = unwrap_unionall(t)
+    if isa(body, Union)
+        # Do each part on its own. `T` is not diagonal in `Union{Tuple{T,T},Vector{T}} where T`, but it
+        # is in the part `Tuple{T,T} where T`, which is left if this is intersected with `Tuple`.
+        a, b = rewrap_fieldtype(body.a, wrapped), rewrap_fieldtype(body.b, wrapped)
+        if a === rewrap_unionall(body.a, wrapped) && b === rewrap_unionall(body.b, wrapped)
+            return wrapped
+        end
+        widened = Union{a,b}
+    else
+        widened = rewrap_argtype(t, u, TypeVar[])
+        widened === wrapped && return wrapped
+    end
+    while isa(wrapped, UnionAll)
+        # If the variable is now left only in a lower bound, as in `Vector{S} where {T,S>:T}`,
+        # `widened` would become narrower as a parameter of another type.
+        typevar_positions(wrapped.var, wrapped.body) & IN_LOWER_BOUND == 0 || return Any
+        wrapped = wrapped.body
+    end
+    return widened
+end
+
+# `fieldtype(t, i)`, but widened such that all values of the field are instances of the result even
+# if `t` is a `UnionAll` (see `rewrap_fieldtype`)
+function widened_fieldtype(@nospecialize(t), i::Int)
+    isa(t, UnionAll) || return fieldtype(t, i)
+    return rewrap_fieldtype(fieldtype(unwrap_unionall(t), i), t)
+end
+
 # test if non-Type, non-TypeVar `x` can be used to parameterize a type
 valid_tparam(@nospecialize(x)) = valid_typeof_tparam(typeof(x))
 
