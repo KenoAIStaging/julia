@@ -612,6 +612,10 @@ let v = Union{Int8,Int16,Int32,Int64,Float64}[Int8(1), 2.5]
     @test ifelse_union_large(false, v) === Int8(1)
 end
 
+# ifelse on two values whose union types are equal, but not the same object, doesn't box them
+ifelse_equal_unions(c, x) = something(Core.ifelse(c, x < 0 ? nothing : 2x, x > 9 ? nothing : 3x), 0.0)
+@test !occursin("jl_gc_small_alloc", get_llvm(ifelse_equal_unions, Tuple{Bool,Float64}))
+
 # ifelse of two constants of different types that contain references
 ifelse_constants(c) = ifelse(c, (:a, 1), (2.0, :b))
 @test ifelse_constants(true) === (:a, 1)
