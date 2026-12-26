@@ -3224,7 +3224,8 @@ function abstract_call_opaque_closure(interp::AbstractInterpreter, closure::Part
             rty = rewrap_unionall(rty isa TypeVar ? rty.ub : rty, ftt)
             if !(rt ⊑ rty && match.spec_types ⊑ ocsig_box.contents)
                 effects = Effects(effects; nothrow=false)
-                exct = exct ⊔ TypeError
+                # The number of arguments may be wrong too, unless the signature is covered.
+                exct = exct ⊔ (match.fully_covers ? TypeError : Union{MethodError,TypeError})
             end
         end
         rt = from_interprocedural!(interp, rt, sv, arginfo, match.spec_types, vtypes)
