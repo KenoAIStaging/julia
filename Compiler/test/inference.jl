@@ -7512,6 +7512,7 @@ let src = code_typed1((Bool,Base.RefValue{String}, Base.RefValue{Any},Int,)) do 
 end
 
 struct Issue49785{S, T<:S} end
+struct ApplyTypeLowerBound{S, T>:S} end
 let 𝕃 = Compiler.SimpleInferenceLattice.instance
     argtypes = Any[Compiler.Const(Issue49785),
         Union{Type{String},Type{Int}},
@@ -7523,6 +7524,7 @@ let 𝕃 = Compiler.SimpleInferenceLattice.instance
         S = Union{Type{String},Type{Int}}[Int][1]
         map(T -> Issue49785{S,T}, (a = S,))
     end isa Vector
+    @test !Base.infer_effects((S, T) -> ApplyTypeLowerBound{S,T}, (Type, Type{Int})).nothrow
 end
 
 # `getindex(::SimpleVector, ::Int)` should be concrete-evaluated
