@@ -159,11 +159,12 @@ function fixup_stdlib_path(path::String)
             npath′ = replace(npath, normpath(Sys.BUILD_STDLIB_PATH) => normpath(Sys.STDLIB))
             path = npath == npath′ ? path : npath′
         end
-        if isdefined(@__MODULE__, :Core) && isdefined(Core, :Compiler)
-            compiler_folder = dirname(String(Base.moduleloc(Core.Compiler).file))
-            if dirname(path) == compiler_folder
-                return abspath(Sys.BINDIR, Base.DATAROOTDIR, "julia", "Compiler", "src", basename(path))
-            end
+        # The Compiler, JuliaSyntax and JuliaLowering are included from the data directory
+        # of the build tree, `DATAROOT`, which is relative to its `base` directory
+        npath = normpath(path)
+        build_share = normpath(DATAROOT, "julia", "")
+        if startswith(npath, build_share)
+            return abspath(Sys.BINDIR, DATAROOTDIR, "julia", chopprefix(npath, build_share))
         end
     end
     return path
