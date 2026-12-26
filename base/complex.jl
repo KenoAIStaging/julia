@@ -56,6 +56,13 @@ widen(::Type{Complex{T}}) where {T} = Complex{widen(T)}
 float(::Type{Complex{T}}) where {T<:AbstractFloat} = Complex{T}
 float(::Type{Complex{T}}) where {T} = Complex{float(T)}
 
+# see range.jl
+_offset_type(::Type{Complex{T}}) where {T<:AbstractFloat} = Complex{_offset_type(T)}
+_index_diff_mul(::Type{Complex{T}}, i::L, j::L, step::Integer) where {T<:AbstractFloat, L<:Integer} =
+    _index_diff_mul(T, i, j, step)
+_index_diff_mul(::Type{Complex{T}}, i::L, j::L, step::Complex{<:Integer}) where {T<:AbstractFloat, L<:Integer} =
+    Complex(_index_diff_mul(T, i, j, real(step)), _index_diff_mul(T, i, j, imag(step)))
+
 """
     real(z)
 

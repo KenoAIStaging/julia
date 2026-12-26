@@ -202,8 +202,17 @@ range_length(len::Integer) = OneTo(len)
 range_stop(stop) = range_start_stop(oftype(stop, 1), stop)
 range_stop(stop::Integer) = range_length(stop)
 
+# `step * (len - 1)`, the distance between the ends of a range that starts or stops at `a`
+function _range_span(a, step, len::Integer)
+    T = promote_type(typeof(a), typeof(step)) # the type of the elements
+    if T <: Number && !(T <: Integer)
+        return _index_diff_mul(T, len, oneunit(len), step)
+    end
+    return _range_wrapping_mul(step, len - oneunit(len))
+end
+
 function range_step_stop_length(step, a, len::Integer)
-    start = _range_wrapping_sub(a, _range_wrapping_mul(step, len - oneunit(len)))
+    start = _range_wrapping_sub(a, _range_span(a, step, len))
     if start isa Signed
         # overflow in recomputing length from stop is okay
         return StepRange{typeof(start),typeof(step)}(start, step, convert(typeof(start), a))
@@ -987,14 +996,36 @@ let BitInteger64 = Union{Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64} # fo
     end
 end
 
+# The type in which to compute the distance of two elements of type `T`. For floats, that is at
+# least a `Float64`, because `Float16` and `Float32` can be too narrow for an index or a step.
+_offset_type(::Type{T}) where {T} = T
+_offset_type(::Type{T}) where {T<:AbstractFloat} = promote_type(T, Float64)
+
+# `(i - j) * step` for two indices `i` and `j` of a range with elements of type `T`
+function _index_diff_mul(::Type{T}, i::L, j::L, step::S) where {T, L<:Integer, S}
+    T <: AbstractFloat && S <: Integer || return (i - j) * step
+    # The product doesn't have to fit in an integer type, so multiply floats.
+    F = _offset_type(T)
+    if S <: Unsigned && promote_type(L, S) === S && i < j
+        # The reference `j` comes after `i` in slices like `r[3:-1:1]`. If `r.step` is unsigned,
+        # then the step of the slice is a negative number that wrapped around.
+        x = F(j - i) * -step
+    elseif L <: Unsigned && i < j
+        x = -F(j - i) * step
+    else
+        x = F(i - j) * step
+    end
+    return convert(T, x)
+end
+
 # unsafe_getindex is separate to make it useful even when running with --check-bounds=yes
 # it assumes the index is inbounds but does not segfault even if the index is out of bounds.
 # it does not check if the index isa bool.
 unsafe_getindex(v::OneTo{T}, i::Integer) where T = convert(T, i)
 unsafe_getindex(v::AbstractRange{T}, i::Integer) where T = convert(T, first(v) + (i - oneunit(i))*step_hp(v))
 function unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T
-    u = oftype(r.offset, i) - r.offset
-    convert(T, (r.ref + u*r.step))
+    # round only the sum to `T`, and not the product
+    convert(T, r.ref + _index_diff_mul(_offset_type(T), oftype(r.offset, i), r.offset, r.step))
 end
 unsafe_getindex(r::LinRange, i::Integer) = lerpi(i-oneunit(i), r.lendiv, r.start, r.stop)
 
@@ -1115,9 +1146,11 @@ function getindex(r::StepRangeLen{T}, s::OrdinalRange{S}) where {T, S<:Integer}
     end
 end
 
-function _getindex_hiprec(r::StepRangeLen, i::Integer)  # without rounding by T
-    u = oftype(r.offset, i) - r.offset
-    r.ref + u*r.step
+function _getindex_hiprec(r::StepRangeLen{T,R,S}, i::Integer) where {T,R,S}  # without rounding by T
+    F = _offset_type(T)
+    x = r.ref + _index_diff_mul(F, oftype(r.offset, i), r.offset, r.step)
+    # `F` can be wider than both `r.ref` and `r.step`, but don't let that widen the result
+    return promote_type(R, S) === T !== F ? convert(T, x) : x
 end
 
 function getindex(r::LinRange{T}, s::OrdinalRange{S}) where {T, S<:Integer}
