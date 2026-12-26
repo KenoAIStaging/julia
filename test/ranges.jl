@@ -1152,6 +1152,24 @@ end
     @test sum(0:0.000001:1) == 500000.5
     @test sum(0:0.1:10) == 505.
 end
+@testset "sum(::StepRangeLen) with a start of another type than the elements or the length" begin
+    for L in (Int, UInt, UInt128)
+        for (a, st) in ((-5, 0.5), (-5, 0.5f0), (-5, big(0.5)), (-5, 0.5im), (-5, big(1)),
+                        (-5, big(1)//2), (-5//2, 0.5), (Int8(-5), 0.5))
+            r = StepRangeLen(a, st, L(3))
+            @test (@inferred sum(r)) == 3a + 3st
+            @test sum(r) isa eltype(r)
+        end
+        @test sum(range(-5; step=big(0.5), length=L(3))) == -13.5
+        # the sum doesn't fit in the type of the start
+        for a in (typemin(Int), typemax(Int)), st in (0.5, big(0.5), big(1)//2, 0.5im, big(1))
+            @test sum(StepRangeLen(a, st, L(5))) ≈ 5big(a) + 10st
+        end
+    end
+    # the sum of integers still wraps around
+    @test sum(StepRangeLen(typemax(Int), 0, 2)) === -2
+    @test sum(StepRangeLen(typemax(UInt), UInt(0), UInt(2))) === typemax(UInt) - 1
+end
 @testset "sum(::StepRangeLen) includes the low word of the step contribution" begin
     # the low part `s_lo` of the step sum used to be dropped, giving a 1-2 ULP error
     # (e.g. 43.65000000000001 instead of 43.65)
@@ -1390,6 +1408,53 @@ end
 @testset "Inexact errors on 32 bit architectures. #22613" begin
     @test first(range(log(0.2), stop=log(10.0), length=10)) == log(0.2)
     @test last(range(log(0.2), stop=log(10.0), length=10)) == log(10.0)
+end
+
+@testset "ranges with a step much smaller than the endpoints (#58138)" begin
+    for x in (0.7071067811865475, 1.0, 2.0^53 - 1), a in (x, -x), len in (1450, 10^6)
+        for (start, stop) in ((a, nextfloat(a)), (nextfloat(a), a))
+            r = range(start, stop; length=len)
+            @test length(r) == len
+            @test first(r) == r[len÷4] == start
+            @test last(r) == r[3len÷4] == stop
+        end
+    end
+    # integers that are equal when converted to Float64
+    @test range(Int64(10)^16, Int64(10)^16 + 1; length=5) == fill(1.0e16, 5)
+end
+
+@testset "float ranges with unsigned numbers (#57113)" begin
+    for T in (Float32, Float64), L in (UInt32, UInt64, UInt128)
+        for f in (n -> range(T(0.1), T(5); length=n), n -> range(-1, T(1); length=n),
+                  n -> range(-T(pi), T(1); length=n), n -> range(T(1), -T(pi); length=n),
+                  n -> range(T(-1); step=T(0.5), length=n), n -> range(; stop=1, step=T(0.5), length=n))
+            r, u = f(101), f(L(101))
+            v = collect(r)
+            @test collect(u) == v
+            @test (first(u), step(u), last(u)) === (first(r), step(r), last(r))
+            @test sum(u) === sum(r)
+            @test collect(reverse(u)) == reverse(v)
+            @test collect(u .+ u) == collect(r .+ r)
+            for (i, j) in ((1, 3), (40, 60), (99, 101)), I in (Int, L)
+                @test collect(u[I(i):I(j)]) == collect(r[i:j])
+                @test collect(u[I(i):I(2):I(j)]) == collect(r[i:2:j])
+                @test collect(u[I(j):-1:I(i)]) == collect(r[j:-1:i])
+            end
+        end
+    end
+    # the length of a range of `UInt`s is a `UInt`, too (#64191)
+    r = UInt(1):UInt(2):UInt(5)
+    @test r .- 2.0 == [-1.0, 1.0, 3.0]
+    @test 2.0 .- r == [1.0, -1.0, -3.0]
+    @test -2.0 .* r == [-2.0, -6.0, -10.0]
+    @test r ./ -2.0 == [-0.5, -1.5, -2.5]
+    @test r .* (1//2) == [1//2, 3//2, 5//2]
+    # differences of indices that only fit in an unsigned type
+    @test last(range(0.0, 1.0; length=typemax(UInt))) == 1.0
+    @test range(-1.0, 1.0; length=typemax(UInt))[[begin, end]] == [-1.0, 1.0]
+    # unsigned endpoints
+    @test range(UInt(1), UInt(5); length=5) == range(UInt(1), UInt(5); length=UInt(5)) == 1.0:5.0
+    @test range(UInt(5), UInt(1); length=3) == 5.0:-2.0:1.0
 end
 
 @testset "ranges with very small endpoints for type $T" for T = (Float32, Float64)
@@ -2452,6 +2517,36 @@ end
     @test length(-1/7 .+ (1:5)) == 5
 end
 
+@testset "scaling a float range keeps its precision (issue #47812)" begin
+    r = range(0, 1, length=100)
+    for x in (1, 1.0, 1f0, true, 1//1)
+        for s in (@inferred(x .* r), @inferred(r .* x), @inferred(r ./ x), x * r, r * x, r / x)
+            @test s isa typeof(r)
+            @test collect(s) == collect(r)
+        end
+    end
+    for x in (3, 7, -0.7, 1f-3)
+        exact = [Float64(i * big(x) / 99) for i in 0:99]
+        for s in (x .* r, r .* x, x * r, r * x)
+            @test collect(s) == exact
+        end
+        exact = [Float64(i / (99 * big(x))) for i in 0:99]
+        for s in (r ./ x, r / x)
+            @test collect(s) == exact
+        end
+    end
+    # a complex range with a real step
+    @test collect(1 .* (r .+ im)) == collect(1 * (r .+ im)) == collect(r .+ im)
+
+    # The step can be split only if it consists of hardware floats
+    x = big(3)
+    for (s, exact) in ((x .* r, i -> 3i//99), (x * r, i -> 3i//99), (r * x, i -> 3i//99),
+                       (r ./ x, i -> i//297), (r / x, i -> i//297))
+        @test s isa AbstractRange{BigFloat}
+        @test Float64.(s) == Float64.(exact.(0:99))
+    end
+end
+
 @testset "Bad range calls" begin
     @test_throws ArgumentError range(1)
     @test_throws ArgumentError range(nothing)
@@ -2835,6 +2930,61 @@ end
     end
 end
 
+@testset "elements that are wider than the step" begin
+    # ten steps, the distance of `x` from both ends of `r`, do not fit in an `Int64`
+    s = Int64(10)^18
+    @testset "$T" for T in (Int128, UInt128, BigInt, Rational{BigInt})
+        x, z = T(10)^19, T(0)
+        r = z:s:2x
+        @test r isa StepRange{T,Int64}
+        @test (@inferred r[11]) == x
+        @test (2x:-s:z)[11] == x
+        @test r[[1, 11, 21]] == [z, x, 2x]
+        @test r[11:12] == x:s:x+s
+        @test r[1:2:21] == z:2s:2x
+        @test r[11:-2:1] == x:-2s:z
+        for r2 in (range(z; step=s, length=21), range(; stop=2x, step=s, length=21))
+            @test eltype(r2) == T
+            @test r2[11] == x
+            @test r2 == r
+            @test collect(r2) == collect(r)
+        end
+    end
+    # the elements of a reversed range are before the one that it stores
+    for T in (UInt128, BigInt, Rational{Int128}, Rational{UInt128}, Rational{BigInt}), L in (Int, UInt8, UInt32, UInt64, UInt128)
+        r = StepRangeLen(T(5), 1, L(3))
+        @test (@inferred reverse(r)[1]) == 7
+        @test collect(reverse(r)) == [7, 6, 5]
+        r = StepRangeLen(T(0), s, L(11))
+        @test collect(reverse(r)) == reverse(collect(r))
+    end
+    # the empty range ends one step before its start
+    for T in (Int8, Int64, Int128, BigInt), st in (Int8(2), Int8(-2), 0x02, Int64(2)), l in (0, 0x00, UInt64(0))
+        @test isempty(range(T(0); step=st, length=l))
+        @test isempty(range(; stop=T(0), step=st, length=l))
+    end
+end
+
+@testset "elements below zero with an unsigned step" begin
+    for T in (Int8, Int16, Int32, Int64, Int128, BigInt), S in (UInt8, UInt16, UInt32, UInt64, UInt128)
+        r = StepRange(T(-5), S(2), T(5))
+        v = T[-5, -3, -1, 1, 3, 5]
+        @test (@inferred collect(r))::Vector{T} == v
+        @test T[(@inferred r[i]) for i in 1:6] == v
+        @test hash(r) == hash(v)
+        r = StepRange(T(-5), S(2), T(-1))
+        @test (@inferred sum(r)) == -9
+        @test sum(r) isa Signed
+        if T !== BigInt && sizeof(T) == sizeof(S)
+            # a step that does not fit in the type of the elements
+            r = StepRange(typemin(T), typemax(S), typemax(T))
+            @test collect(r) == [typemin(T), typemax(T)]
+            @test r[2] === typemax(T)
+        end
+    end
+    @test collect(promote(-5:2:5, StepRange(1, UInt(1), 3))[1]) == -5:2:5
+end
+
 @testset "Reverse empty ranges" begin
     @test reverse(1:0) === 0:-1:1
     @test reverse(Base.OneTo(0)) === 0:-1:1
@@ -2952,6 +3102,40 @@ end
     end
 end
 
+@testset "slices of ranges of floats with an integer step" begin
+    # The new steps don't fit in the type of the old ones, but the elements are floats
+    s = 1 << (8sizeof(Int) - 5)
+    @testset "$(typeof(x)), $(repr(st))" for x in (0.5f0, 0.5, big(0.5), 0.5f0im, 0.5im),
+                                              st in (s, -s, unsigned(s), s*im)
+        r = StepRangeLen(x, st, 41)
+        T = eltype(r)
+        v = T[x + i*T(st) for i in 0:40]
+        for sl in (1:20:41, 41:-20:1, Int8(1):Int8(20):Int8(41), UInt(1):UInt(20):UInt(41))
+            @test @inferred(r[sl]) == view(r, sl) == v[sl]
+            @test eltype(r[sl]) === T
+        end
+        @test r[1:3].step === st
+    end
+
+    @test StepRangeLen(0.5, Int16(200), 500)[Int16(1):Int16(200):Int16(401)] == [0.5, 40000.5, 80000.5]
+    # `Float16` can't represent the new step
+    @test StepRangeLen(Float16(-40000), 500, 201)[1:160:161] == Float16[-40000, 40000]
+
+    # The step is negative, but the indices are unsigned
+    @testset "$(typeof(sl))" for sl in (0x01:0x05, 0x01:0x02:0x05, UInt(1):UInt(2):UInt(5))
+        r = StepRangeLen(98.5, Int8(-2), 5)
+        @test r[sl] == collect(r)[sl]
+    end
+
+    # Ranges of integers
+    @test StepRangeLen(1000, Int8(100), 5)[Int8(1):Int8(2):Int8(5)] == [1000, 1200, 1400]
+    # The new step is negative, but the old one is unsigned
+    r = (UInt(2) .* (1:3))[3:-1:1]
+    @test r == [6, 4, 2]
+    @test sum(r) == 12
+    @test 10 .* (r .+ 0.5) == [65, 45, 25]
+end
+
 @testset "Type-stable intersect (#32410)" begin
     for T = (StepRange{Int,Int}, StepRange{BigInt,Int}, StepRange{BigInt,BigInt})
         @test @inferred(intersect(T(1:2:5), 1:5)) == 1:2:5
@@ -2965,6 +3149,51 @@ end
     @test @inferred(intersect(1//1:1:5//1, 1:2:5)) == 1:2:5
     @test @inferred(intersect(big(1):big(5), 3)) == 3:3
     @test @inferred(intersect(3, big(1):big(5))) == 3:3
+end
+
+@testset "negative steps with an unsigned length" begin
+    for L in (UInt8, UInt32, UInt64, UInt128)
+        for (x, st) in ((big(0.5), -1), (big(0.5), Int8(-1)), (big(0.5), -1//2), (big(0.5), big(-0.5)),
+                        (pi, -1), (1.0im, -1), (1.0im, -1im), (1.0f0im, -1//2), (1.0im, -0.5im),
+                        (big(0), -1), (big(1)//2, -1), (Int128(9), -1), (UInt128(9), -1), ('z', -1))
+            for f in (n -> range(x; step=st, length=n), n -> range(; stop=x, step=st, length=n))
+                r, u = f(5), f(L(5))
+                @test length(u) == 5
+                # with a signed length, `pi` has twice the precision
+                same = x === pi ? isapprox : isequal
+                @test same([first(u), last(u)], [first(r), last(r)])
+                @test same((@inferred collect(u)), collect(r))
+                @test same(collect(reverse(u)), reverse(collect(r)))
+                x isa Char || @test same(sum(u), sum(r))
+                @test isempty(f(L(0)))
+            end
+        end
+        @test eltype(range(pi; step=-1, length=L(3))) == Float64
+        @test eltype(range(1.0f0im; step=-1, length=L(3))) == ComplexF32
+        # an irrational step makes the elements floats, although it is no float itself
+        @test range(-1//2; step=pi, length=L(3)) == range(-1//2; step=pi, length=3)
+        r = L(1):L(3)
+        @test big(1.0) .- r == [0, -1, -2]
+        @test 1.0im .- r == [-1 + 1im, -2 + 1im, -3 + 1im]
+        # the first element is before the reference
+        @test StepRangeLen(0.0, -1, L(3), 2) == [1, 0, -1]
+        @test StepRangeLen(0.0, 1, L(3), 2) == [-1, 0, 1]
+        @test StepRangeLen(0.0, 0.5, L(3), 2) == [-0.5, 0, 0.5]
+        @test StepRangeLen(0, -1, L(3)) == [0, -1, -2]
+        @test (@inferred StepRangeLen(0, -1, L(5))[2:3]) == [-1, -2]
+        # unsigned indices must not make the step unsigned
+        @test StepRangeLen(98, -2, 5)[L(1):L(2):L(5)] == [98, 94, 90]
+        @test StepRangeLen(2, -2, 5)[L(2):L(4)] == [0, -2, -4]
+    end
+    # index differences that don't fit in an `Int`
+    n = big(typemax(UInt)) - 1
+    @test last(range(big(0.0); step=1, length=typemax(UInt))) == n
+    @test last(range(big(0.0); step=-2, length=typemax(UInt))) == -2n
+    @test first(range(; stop=big(0.0), step=-2, length=typemax(UInt))) == 2n
+    # if the length makes the elements unsigned, they wrap around
+    @test range(5; step=-1, length=UInt(3)) == UInt[5, 4, 3]
+    @test range(; stop=0, step=1, length=UInt(3)) == UInt[typemax(UInt)-1, typemax(UInt), 0]
+    @test range(; stop=0im, step=1, length=UInt(3)) == Complex{UInt}[typemax(UInt)-1, typemax(UInt), 0]
 end
 
 @testset "eltype of range(::Integer; step::Rational, length) (#37295)" begin
@@ -3012,6 +3241,26 @@ end
     @test r == Int8[-1, 1, 3]
     @test eltype(r) === Int8
     @test typeof(step(r)) === Int8
+end
+
+@testset "dividing a range of rationals whose start or step is an integer" begin
+    @testset "$(typeof(r))" for r in (0//1:1:3//1, 5//2:-2:0//1, 2 .* (0//1:1:3//1),
+            range(1, step=1//2, length=3), StepRangeLen(1, -1//2, 5, 2),
+            (typemax(Int)÷4)//1:1:(typemax(Int)÷4 + 2)//1, big(0)//1:1:big(3)//1,
+            range(1//1 + 0im, step=1, length=4), range(1//1 + 0im, step=1 + 1im, length=4))
+        v = collect(r)
+        for x in (3, -7, 0x03, big(3), true, 2//3, 1 + 2im)
+            @test (r ./ x)::AbstractRange == r / x == v ./ x
+            @test (x .\ r)::AbstractRange == v ./ x
+            @test eltype(r ./ x) === eltype(x .\ r) === eltype(v ./ x)
+        end
+        @test @inferred(r / 3) == v / 3
+        @test r ./ 0.3 ≈ 0.3 .\ r ≈ v ./ 0.3
+    end
+    # The new step doesn't fit in the type of the old one
+    @test (big(0)//1:1:big(3)//1) / typemax(Int) / typemax(Int) == (0:3) .// big(typemax(Int))^2
+    # The quotients of integers are still floats
+    @test (0:3) / 2 === 0.0:0.5:1.5
 end
 
 @testset "length(StepRange()) type stability" begin
@@ -3252,6 +3501,48 @@ end
         end
     end
 end
+@testset "arithmetic on ranges of floats with an integer step" begin
+    # The new steps don't fit in the type of the old ones, but the elements are floats
+    i16 = Int16(2) .* (Int16(0):Int16(100):Int16(1000))
+    @testset "$(typeof(r))" for r in (i16 .+ 0.5, i16 .+ 0.5f0, i16 .+ 0.5im, i16 .+ 0.5f0im,
+            im .* i16 .+ 0.5, im .* i16 .+ 0.5f0,
+            0.5 .+ 0x02 .* (0x01:0x03), 0.5 .+ UInt(2) .* (UInt(1):UInt(3)),
+            StepRangeLen(0.5, Int8(-128), 4, 2), StepRangeLen(0.5, true, 4),
+            StepRangeLen(0.5, -(typemax(Int) >> 2), 4), range(big(0.5), step=typemax(Int) >> 2, length=4))
+        @test r.step isa Union{Integer, Complex{<:Integer}}
+        v = collect(r)
+        for x in (Int16(200), 0xc8, 100, Int16(200)//Int16(1), Complex{Int16}(200, 0))
+            @test @inferred(x .* r) == x * r == x .* v
+            @test @inferred(r .* x) == r * x == v .* x
+            @test eltype(x .* r) === eltype(r .* x) === eltype(x .* v)
+        end
+        x = Int16(1)//Int16(200)
+        @test @inferred(r ./ x) == r / x == @inferred(x .\ r) == v ./ x
+        @test eltype(r ./ x) === eltype(x .\ r) === eltype(v ./ x)
+        @test @inferred(-r) == @inferred(.-r) == -v
+        @test eltype(-r) === eltype(.-r) === eltype(v)
+        @test @inferred(1 .- r) == 1 .- v
+        @test @inferred(r + r) == v + v
+        @test eltype(r + r) === eltype(v)
+        @test @inferred(r - 2 .* r) == v - 2 .* v
+        eltype(r) <: Base.IEEEFloat && @test (0.5:length(r)) - r == (0.5:length(r)) - v
+    end
+
+    # Float16 and Float32 can't represent these steps
+    @test -StepRangeLen(0.5f0, 2^24 + 1, 4) == Float32[-0.5 - i*(2^24 + 1) for i in 0:3]
+    @test .-StepRangeLen(Float16(-60000), 100000, 2) == Float16[60000, -40000]
+
+    @test reverse(StepRangeLen(0.5, Int8(-128), 3)) == [-255.5, -127.5, 0.5]
+
+    # The new step must be as precise as the elements
+    r = 0.5 .+ 3 .* (0:3)
+    @test 0.1f0 .* r ≈ 0.1f0 .* collect(r) rtol=4eps()
+    r = range(big(0.5), step=1, length=4)
+    @test r ./ 3 ≈ collect(r) ./ 3
+
+    @test eltype(.-(0.5f0:3.5f0)) === eltype(2 .\ (0.5f0:3.5f0)) === Float32
+end
+
 @testset "PR 40320 fixes" begin
     # found by nanosoldier
     @test 0.2 * (-2:2) == -0.4:0.2:0.4  # from tests of AbstractFFTs, needs Base.TwicePrecision
@@ -3262,6 +3553,40 @@ end
     @test 0.1 .* (3:-1:1) ≈ [0.3, 0.2, 0.1]
     @test (10:-1:1) * 0.1 == 1:-0.1:0.1
     @test 0.2 * (-2:2:2) == [-0.4, 0, 0.4]
+end
+
+@testset "arithmetic on ranges with a step of a narrower type than the elements" begin
+    # The new steps don't fit in the type of the old ones, but all new elements fit in theirs
+    @testset "$(typeof(r))" for r in (0:Int8(100):300, 0:0xc8:600, 300:Int8(-128):0,
+            0x0400:Int8(-100):0x0200, big(0):typemax(Int):4*big(typemax(Int)), 0//1:Int8(100):300//1,
+            range(UInt(0), step=0xc8, length=4), StepRangeLen(300, Int8(-128), 4, 2),
+            StepRangeLen(0 + 1im, Int8(100), 4))
+        v = collect(r)
+        for x in (Int8(3), 0x03, 3, Int8(3)//Int8(1), Complex{Int8}(3, 0))
+            @test x .* r == x * r == x .* v
+            @test r .* x == r * x == v .* x
+            @test eltype(x .* r) === eltype(r .* x) === eltype(x .* v)
+        end
+        x = Int8(1)//Int8(3)
+        @test r ./ x == r / x == x .\ r == v ./ x
+        @test @inferred(r + r) == v + v
+        @test @inferred(r - 2 .* r) == v - 2 .* v
+        @test typeof(r + r) === typeof(@inferred(Int8(2) .* r))
+        if r isa StepRangeLen
+            @test -r == .-r == .-v
+            @test 1 .- r == 1 .- v
+        end
+    end
+    @test (0:Int8(100):300) - (300:Int8(-100):0) == -300:200:300
+
+    # A step of type `Int` must not lead to a `Float64` in place of a `BigFloat`
+    r = big(0):3:big(9)
+    @test r ./ 7 ≈ collect(r) ./ 7
+    @test 0.1 .* r ≈ 0.1 .* collect(r)
+
+    # The second range must not be negated in its own type
+    @test 0x0002 .* (0x0001:0x0003) - 0x02 .* (0x01:0x03) == [0, 0, 0]
+    @test reverse(StepRangeLen(0, Int8(-128), 3)) == [-256, -128, 0]
 end
 
 @testset "IdentityUnitRange and Slice indexing" begin
@@ -3779,6 +4104,55 @@ end
     # is already of the element type.
     r2 = range(Time(0), step = Hour(9), length = 3)
     @test r2[begin:end] == [Time(0), Time(9), Time(18)]  # can be indexed
+end
+
+@testset "ranges of floats that span more than the type of an integer step" begin
+    s = 1 << (8sizeof(Int) - 4) # 20 of these steps don't fit in a `UInt`
+    @testset "$(typeof(x)), $(repr(st))" for x in (0.5f0, 0.5, big(0.5), 0.5f0im, 0.5im, big(0.5)*im, pi),
+                                          st in (s, -s, unsigned(s), s*im)
+        r = StepRangeLen(x, st, 20)
+        T = eltype(r)
+        v = T[x + i*T(st) for i in 0:19]
+        @test r.step === st
+        @test isequal(@inferred(r[20]), v[20])
+        @test collect(r) == v
+        @test collect(reverse(r)) == reverse(v)
+        @test all(r[3:20] .≈ v[3:20])
+        @test r[20:-1:1] == v[20:-1:1]
+        @test sum(r) ≈ sum(v)
+        r = StepRangeLen(x, st, UInt(20))
+        @test collect(r) == v
+        @test collect(reverse(r)) == reverse(v)
+
+        x isa Union{BigFloat, Complex} && !(st isa Complex) || continue
+        r = range(x; step=st, length=20)
+        @test eltype(r) === T
+        @test collect(r) == v
+        r = range(; stop=x, step=st, length=20)
+        @test eltype(r) === T
+        @test collect(r) == T[x - i*T(st) for i in 19:-1:0]
+    end
+
+    # an unsigned step
+    @test StepRangeLen(0.5, 0x01, 3, 2) == [-0.5, 0.5, 1.5]
+    @test StepRangeLen(0.5, UInt(1), 3, 2) == [-0.5, 0.5, 1.5]
+    for S in (UInt8, UInt, UInt128), x in (Float16(0.5), 0.5f0, 0.5, big(0.5), 0.5im)
+        @test StepRangeLen(x, S(2), 3)[3:-1:1] == [x + 4, x + 2, x]
+    end
+    # `Float16` can't represent the step
+    @test StepRangeLen(Float16(0.5), 10^5, 2) == Float16[0.5, Inf]
+    @test StepRangeLen(Float16(-60000), 10^5, 2) == Float16[-60000, 40000]
+    # the elements are rounded only once
+    for T in (Float16, Float32, ComplexF32), x in (1, 0.5, T(0.5), big(0.5))
+        st = T === Float16 ? 1 : 2^20 + 1
+        r = StepRangeLen{T}(x, st, 5000)
+        v = T[Float64(real(x)) + i*Float64(st) for i in 0:4999]
+        @test collect(r) == v
+        @test r[4000:4000] == v[4000:4000]
+        x isa Int || @test typeof(r[2:3]) === typeof(r)
+    end
+    # a slice still stores a reference that is as wide as the step
+    @test StepRangeLen{Float32}(0.5f0, 0.1, 5)[2:3].ref === 0.5f0 + 0.1
 end
 
 @testset "StepRange(::StepRangeLen)" begin
