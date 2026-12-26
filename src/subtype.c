@@ -104,7 +104,8 @@ typedef struct jl_varbinding_t {
                         // rather than summed across consistency checks.
     int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete
     int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
-                        // max_offset < 0 if this variable occurs outside VarargNum.
+                        // max_offset < 0 if this variable occurs outside VarargNum
+                        // (0 when the intersection is repeated with a known length).
     // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
     // let ub = var.ub ∩ type
     // 0 - var.ub <: type ? var : ub
@@ -5995,6 +5996,10 @@ static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_
                 if (!narrowed)
                     vb.ub = vb.var->ub;
             }
+            // The second intersection takes the variable as the length without the first `max_offset`
+            // elements, but a value from the first intersection is the whole length.
+            if (jl_is_long(vb.lb))
+                vb.max_offset = 0;
             restore_env(e, &se, vb.constraintkind == 1 ? 1 : 0);
             vb.occurs = vb.occurs_cov = vb.occurs_inv = vb.cov_diag = 0;
             res = intersect_unionall_(t, u, e, R, param, &vb);
@@ -6665,7 +6670,7 @@ static jl_value_t *intersect(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_par
                             if (xoffset < 0)
                                 return xlb;
                             else
-                                return jl_box_long(jl_unbox_long(ylb) - xoffset);
+                                return jl_box_long(jl_unbox_long(xlb) - xoffset);
                         }
                     }
                     return jl_bottom_type;
