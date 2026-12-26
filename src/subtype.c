@@ -100,6 +100,9 @@ typedef struct jl_varbinding_t {
                         // scope (the outer scope or any consistency check),
                         // rather than summed across consistency checks.
     int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete
+    int8_t lb_not_concrete; // 1 if `lb` is a left-side variable whose scope has ended (so it is
+                        // too late to set `concrete` for it), and which can stand for an
+                        // abstract type
     int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
                         // max_offset < 0 if this variable occurs outside VarargNum.
     // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
@@ -402,8 +405,9 @@ static int current_env_length(jl_stenv_t *e)
 }
 
 // Per-var saved env layout:
-// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned].
-#define JL_SAVEDENV_BYTES_PER_VAR 9
+// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned,
+//  lb_not_concrete].
+#define JL_SAVEDENV_BYTES_PER_VAR 10
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -417,7 +421,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[72]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -476,6 +480,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_required;
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
+        se->buf[j++] = v->lb_not_concrete;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -581,6 +586,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_required = se->buf[j++];
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
+        v->lb_not_concrete = se->buf[j++];
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -2031,6 +2037,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
             jl_varbinding_t *vlb = lookup(e, v);
             if (vlb)
                 vlb->concrete = 1;
+            else if (vb.lb_not_concrete)
+                ans = 0;
         }
         else if (!is_leaf_bound(concrete_lb)) {
             ans = 0;
@@ -2098,8 +2106,14 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
             }
             if (ub_has_var)
                 btemp->ub = jl_substitute_var(btemp->ub, old_tvar, (jl_value_t*)new_tvar);
-            if (lb_has_var)
+            if (lb_has_var) {
                 btemp->lb = jl_substitute_var(btemp->lb, old_tvar, (jl_value_t*)new_tvar);
+                // If `btemp` turns out to be diagonal, its lower bound has to be concrete.
+                // `lookup` won't find this variable then, so apply the rule for
+                // `vb.concrete` (see above) now, and remember the result.
+                btemp->lb_not_concrete = !R && btemp->lb == new_tvar &&
+                    !(diagonal && is_leaf_typevar(u->var)) && !is_leaf_bound(vb.ub);
+            }
         }
 
         if (new_tvar && btemp->innervars != NULL) {
@@ -6552,6 +6566,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
             me->buf[m+7] = v->lb_spell;
         if (!v->pinned)
             me->buf[m+8] = 0;
+        if (!v->lb_not_concrete)
+            me->buf[m+9] = 0;
         m = m + JL_SAVEDENV_BYTES_PER_VAR;
         n = n + 3;
         v = v->prev;
