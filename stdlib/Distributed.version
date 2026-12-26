@@ -1,4 +1,4 @@
-DISTRIBUTED_BRANCH = master
-DISTRIBUTED_SHA1 = cce9586eb9bbdedac4470375d35d2e740b7572de
-DISTRIBUTED_GIT_URL := https://github.com/JuliaLang/Distributed.jl
-DISTRIBUTED_TAR_URL = https://api.github.com/repos/JuliaLang/Distributed.jl/tarball/$1
+DISTRIBUTED_BRANCH = next
+DISTRIBUTED_SHA1 = b4e83815f2b0910a04e763c4efcbb6a5ded0df4f
+DISTRIBUTED_GIT_URL := https://github.com/KenoAIStaging/Distributed.jl
+DISTRIBUTED_TAR_URL = https://api.github.com/repos/KenoAIStaging/Distributed.jl/tarball/$1
