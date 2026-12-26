@@ -1747,6 +1747,47 @@ let t = foldl((t, _) -> Tuple{t,t}, 1:64; init = Any)
     @test (Tuple{T,t} where T){Int} === Tuple{Int,t}
 end
 
+# a type parameter must not change its values when a variable in it is replaced with its bound
+@testset "variables whose bounds have other variables" begin
+    param(@nospecialize(T)) = Tuple{T}.parameters[1]
+    # `V` isn't diagonal, so it must not be after the replacement of `W`
+    @test param(Tuple{V,W} where {V, W<:V}) === Tuple{Any,Any}
+    @test param(Tuple{(Ref{W} where W<:V),V} where V<:Real) isa DataType
+    @test Tuple{Tuple{Int},String} <: Tuple{Tuple{<:T},T} where T
+    @test Tuple{Int,String,Int} <: param(Tuple{V,V,W} where {V, W>:Ref{V}})
+    @test Tuple{Int,String} <: param(Tuple{V,W} where {V, V<:W<:V})
+    # nor by losing its occurrence in an invariant parameter
+    @test Tuple{Int,Int,String} <: param(Tuple{Union{Ref{V},W},V,V} where {V, W})
+    @test Tuple{Tuple{Int,String},Int} <: param(Tuple{Tuple{V,V},Union{Ref{V},W}} where {W, V<:W})
+    @test Tuple{Int,Int,String} <: param(Tuple{Union{W,X},V,V} where {V, X<:Ref{V}, W})
+    # it is diagonal if it occurs more than once in the body or in one bound
+    @test !(Tuple{Int,Int,String} <: param(Tuple{V,X,V} where {V, V<:W<:V, X>:Ref{W}}))
+    @test !(Vector{Tuple{Int,String}} <: param(Vector{<:Tuple{V,V}} where V))
+    @test !(Vector{Tuple{Int,String}} <: param(Vector{<:Tuple{Vararg{V}}} where V))
+    @test param(Tuple{Vararg{Tuple{W} where W<:V}} where V) === Tuple{Vararg{Tuple{Any}}}
+    # replace `W` if that can't make `V` diagonal (`Val`: so that there is no equal type in the type cache)
+    @test param(Tuple{Ref{V},W,Val{:invariant}} where {V, W<:V}).body isa DataType
+    @test (Tuple{Tuple{Val{:bound},W} where W<:(Tuple{X} where X<:T)} where T).body.parameters[1] isa DataType
+    @test (Ref{Tuple{Val{:outer},<:T}} where T).body.parameters[1] isa DataType
+    @test (Tuple{Union{Val{T},<:Number}} where T).body.parameters[1] isa Union
+    @test param(Tuple{Union{Val{V},Int},W} where {V, W}).body isa DataType
+    # a `where` with the same variable must not capture the one in the bound
+    let T = TypeVar(:T), S = Tuple{Ref{Int},Int,Ref{String}}
+        for C in (TypeVar(:C, T), TypeVar(:C, Ref{T}))
+            @test S <: param(UnionAll(T, UnionAll(C, UnionAll(T, Tuple{Ref{T},T,C}))))
+        end
+    end
+    # not exponential in the number of variables
+    let vars = [(TypeVar(:V), TypeVar(:W))]
+        for _ in 1:40
+            V, W = vars[end]
+            push!(vars, (TypeVar(:V, Tuple{V,W}), TypeVar(:W, Tuple{W,V})))
+        end
+        t = foldr(((V, W), t) -> UnionAll(V, UnionAll(W, t)), vars; init = Tuple{vars[end]...})
+        @test !(param(t) isa UnionAll)
+    end
+end
+
 # issue #27632
 @test !(Tuple{Array{Int,0}, Int, Vararg{Int}} <: Tuple{AbstractArray{T,N}, Vararg{Int,N}} where {T, N})
 @test !(Tuple{Array{Int,0}, Int, Vararg{Int}} <: Tuple{AbstractArray{T,N}, Vararg{Any,N}} where {T, N})
