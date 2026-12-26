@@ -100,6 +100,31 @@ end
     end
 end
 
+# LLVM replaces this loop by a scalable vector loop, with a pass that AArch64 adds to the
+# pipeline and that does not preserve MemorySSA. The host may lack SVE, so the process that
+# compiles it must not run any other new code: print the IR from LLVM, not with `code_llvm`.
+@testset "vectorized byte comparison with SVE" begin
+    if Sys.islinux() && Sys.ARCH === :aarch64 && !coverage
+        script = """
+            function mismatch(a::Ptr{UInt8}, b::Ptr{UInt8}, i::UInt32, n::UInt32)
+                while true
+                    i += UInt32(1)
+                    i == n && break
+                    unsafe_load(a + i) == unsafe_load(b + i) || break
+                end
+                return i
+            end
+            precompile(mismatch, (Ptr{UInt8}, Ptr{UInt8}, UInt32, UInt32))
+            """
+        cmd = addenv(`$(Base.julia_cmd(; cpu_target="native,+sve")) -O2 --startup-file=no -e $script`,
+                     "JULIA_LLVM_ARGS" => "--print-after=loop-idiom-vectorize --print-module-scope",
+                     "JULIA_OBJCACHE" => "0")
+        err = IOBuffer()
+        @test success(pipeline(cmd; stderr=err))
+        @test occursin("<vscale x 16 x i8>", String(take!(err)))
+    end
+end
+
 if !is_debug_build && opt_level > 0
     # Make sure getptls call is removed at IR level with optimization on
     @test !occursin(" call ", strip_debug_calls(get_llvm(identity, Tuple{String})))
