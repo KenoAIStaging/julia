@@ -3930,3 +3930,48 @@ let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test !unequal(Type{NTuple{N,Int} where N}, Type{Tuple{Vararg{Int}}})
     @test Type{NTuple{N,Int} where N} == Type{Tuple{Vararg{Int}}}
 end
+
+# issue #63478: which unions on the left are taken apart depends on the choice on the right
+let U = Union{Int8,Int16}, V = Union{Int32,Int64}
+    @test !(Tuple{U,U} <: Union{Tuple{U,Int8}, Tuple{Int16,U}})
+    @test Tuple{U,U} <: Union{Tuple{U,Int8}, Tuple{Int16,U}, Tuple{Int8,Int16}}
+    @test !(Tuple{Tuple{U},Tuple{V}} <: Union{Tuple{Tuple{Int16},Any}, Tuple{Any,Tuple{Int64}}})
+    @test Tuple{U,Union{Int8,Int32}} <: Union{Tuple{Integer,Int32}, Tuple{U,Int8}}
+    # a variable that is compared itself for one choice, and by its bound for another one
+    X = Tuple{S,T} where {T<:V, S<:T}
+    @test Tuple{Int32,Int64} <: X
+    for Y in Any[Tuple{Union{String,R},Union{Int32,R}} where R,
+                 Tuple{Union{Nothing,R},Union{Int32,R}} where R]
+        @test !(Tuple{Int32,Int64} <: Y)
+        @test !(X <: Y)
+        @test !(Tuple{V,V} <: Y)
+    end
+    @test X <: Union{Tuple{Int32,Any}, Tuple{Any,Int32}, Tuple{Int64,Int64}}
+    # elements that are the same as those before them
+    @test !(Tuple{U,U,U} <: Union{Tuple{Int8,Int8,Int8}, Tuple{Any,Int16,Any}, Tuple{Int16,Any,Any}})
+    @test Tuple{U,U,U} <: Union{Tuple{Int8,Int8,Int8}, Tuple{Any,Int16,Any}, Tuple{Int16,Any,Any}, Tuple{Any,Any,Int16}}
+    @test !((Tuple{S,S,S,Ref{S}} where S<:U) <: Union{Tuple{Int8,Int8,Int8,Any}, Tuple{Any,Int16,Vararg}, Tuple{Int16,Vararg}})
+    @test !(Tuple{U,U,Vararg{U}} <: Union{Tuple{Int8,Vararg{U}}, Tuple{Int16,Vararg{Int16}}, Tuple{Any,Int8,Vararg}})
+    @test Tuple{U,U,Vararg{U}} <: Union{Tuple{Int8,Vararg{U}}, Tuple{Int16,Int16,Vararg}, Tuple{Any,Int8,Vararg}}
+    # more choices than there is space for initially
+    @test Tuple{Union{ntuple(i -> Val{i}, 40)...}} <: Union{Tuple{Int}, Tuple{Val}}
+    @test !(Tuple{Union{ntuple(i -> Val{i}, 40)...}, U} <: Union{Tuple{Val,Int8}, Tuple{Val{40},Int16}})
+    # comparing with `Any` needs no choice (this would try 2^40 combinations otherwise)
+    X = Tuple{ntuple(i -> Union{Val{i},Ref{i}}, 40)...}
+    Y = Union{ntuple(i -> Tuple{ntuple(j -> i == j ? Val{i} : Any, 40)...}, 40)...}
+    @test !(X <: Y)
+    @test X <: Union{Y, Tuple{ntuple(i -> Ref{i}, 40)...}}
+end
+# ... and compiled code relies on the answers
+struct Tuple63478
+    t::(Tuple{S,T} where {T<:Union{Int32,Int64}, S<:T})
+end
+const Tuples63478 = Tuple{Union{String,R},Union{Int32,R}} where R
+isa63478(x) = x.t isa Tuples63478
+@test !isa63478(Tuple63478((Int32(1), Int64(2))))
+f63478(::Union{Int32,Int64}, ::Vararg{Union{Int32,Int64}}) = "general"
+f63478(::Union{Int32,Int64}, ::Vararg{Int32}) = 2
+f63478(::Int64, ::Union{Int32,Int64}) = 3
+f63478(::Union{Int32,String}, ::Union{Int32,String}) = 4
+call63478(x, y) = f63478(x[], y[])
+@test call63478(Ref{Any}(Int32(1)), Ref{Any}(Int64(2))) == "general"
