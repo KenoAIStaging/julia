@@ -8143,6 +8143,64 @@ let x = 1, _Any = Any
     @test foo27031() == "OK"
 end
 
+# An argument `p::Tuple{T,T}` does not tell that `T` is concrete if the method has a `v::Vector{T}` too
+struct DiagonalArgs; p::Tuple{Any,Any}; v::Vector; end
+same_eltypes(::Tuple{T,T}) where T = true
+same_eltypes(::Tuple) = false
+diagonal_arg(p::Tuple{T,T}, v::Vector{T}) where T = p
+diagonal_arg_really(p::Tuple{T,T}, i::Int) where T = p
+diagonal_arg_isa(p::Tuple{T,T}, v::Vector{T}) where T = (p isa Tuple{Int,Float64}, same_eltypes(p))
+diagonal_arg_assert(p::Tuple{T,T}, v::Vector{T}) where T = p::Tuple{Int,Float64}
+@noinline diagonal_arg_cond(p::Tuple{T,T}, v::Vector{T}) where T = p isa Tuple{Int,Any}
+diagonal_arg_union(p::Union{Tuple{T,T},Vector{T}}, v::Vector{T}) where T = same_eltypes(p::Tuple)
+float_int_and_vector(::Tuple{Float64,Int,Vector{Int}}) = true
+diagonal_arg_chain(p::Tuple{Float64,T,Vector{W}}, v::Vector{T}) where {T,V<:T,W>:V} = float_int_and_vector(p)
+let x = DiagonalArgs((1, 2.0), Any[])
+    f1(x) = diagonal_arg_isa(x.p, x.v)
+    @test f1(x) === (true, false)
+    f2(x) = diagonal_arg_assert(x.p, x.v)
+    @test f2(x) === (1, 2.0) # was compiled as unreachable
+    # what the caller knows about the argument after the call
+    f3(x) = (p = x.p; diagonal_arg_cond(p, x.v); same_eltypes(p))
+    @test !f3(x)
+    f4(x) = (p = x.p; diagonal_arg_cond(p, x.v) ? same_eltypes(p) : nothing)
+    @test f4(x) === false
+    f5(x) = (diagonal_arg_cond(x.p, x.v); same_eltypes(x.p))
+    @test !f5(x)
+    f6(x) = diagonal_arg_union(x[1], x[2])
+    @test !f6(Any[(1, 2.0), Any[]])
+    f7(x) = diagonal_arg_chain(x[1], x[2])
+    @test f7(Any[(1.0, 1, [1]), Int[]])
+end
+@test Base.infer_return_type(diagonal_arg, (Any, Any)) === Tuple{Any,Any}
+@test Base.infer_return_type(diagonal_arg_really, (Any, Any)) == Tuple{T,T} where T
+let argtype = Compiler.signature_argtype
+    @test argtype(Tuple{Tuple{T,T},Vector{T}} where T<:Real, 1) === Tuple{Real,Real}
+    @test argtype(Tuple{Vector{T},Vararg{Tuple{T,T}}} where T, 3) === Tuple{Any,Any}
+    # only `T` is not diagonal
+    @test argtype(Tuple{Tuple{T,T,S,S},Vector{T}} where {T,S}, 1) == Tuple{Any,Any,S,S} where S
+    # occurrences in bounds
+    @test argtype(Tuple{Tuple{T,T},S} where {T,S<:Vector{T}}, 1) === Tuple{Any,Any}
+    @test argtype(Tuple{S,Vector{T}} where {T,S<:Tuple{T,T}}, 1) === Tuple{Any,Any}
+    @test argtype(Tuple{Tuple{S,T},Vector{S}} where {T,S<:T}, 1) == Tuple{Any,Any}
+    @test argtype(Tuple{Tuple{S,S,T},Vector{S}} where {T,S<:T}, 1) == Tuple{Any,Any,Any}
+    @test Tuple{Int,Float64,Vector{Real}} <:
+        argtype(Tuple{Tuple{T,T,Vector{S}},Vector{T}} where {T,S>:T}, 1)
+    # `T` is not in the lower bound of `W` itself, and the result must still be right as a parameter
+    @test Tuple{Tuple{Float64,Int,Vector{Int}}} <:
+        Tuple{argtype(Tuple{Tuple{Float64,T,Vector{W}},Vector{T}} where {T,V<:T,W>:V}, 1)}
+    # each part of a `Union` must be right on its own
+    @test argtype(Tuple{Union{Tuple{T,T},Vector{T}},Vector{T}} where T, 1) === Union{Tuple{Any,Any},Vector}
+    @test argtype(Tuple{Union{Tuple{T,T},Nothing},Int} where T, 1) == Union{Tuple{T,T},Nothing} where T
+    # `T` is not diagonal in the signature, but would be if `S` were replaced by its bound alone
+    @test Tuple{Float64,String} <: argtype(Tuple{Tuple{S,T},Vector{S}} where {T,S<:Union{T,Int}}, 1)
+    # `S` is diagonal once `T` is `Any`
+    @test argtype(Tuple{Tuple{Union{T,Vector{S}},T,S,S},Vector{T}} where {T,S}, 1) === Tuple{Any,Any,Any,Any}
+    # variables that have no value
+    @test argtype(Tuple{Tuple{T,T},Vector{T}} where T<:Union{}, 1) <: Tuple{Any,Any}
+    @test argtype(Tuple{Tuple{T,T},Vector{T}} where Int<:T<:String, 1) === Any
+end
+
 # Issue #51927
 let apply_type_tfunc = Compiler.apply_type_tfunc
     𝕃 = Compiler.fallback_lattice
