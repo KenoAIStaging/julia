@@ -998,9 +998,13 @@ function unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T
 end
 unsafe_getindex(r::LinRange, i::Integer) = lerpi(i-oneunit(i), r.lendiv, r.start, r.stop)
 
-lerpi(j::Integer, d::Integer, a::T, b::T) where {T<:Number} = T(_lerp(j/d, a, b))
+lerpi(j::Integer, d::Integer, a::T, b::T) where {T} = T(_lerp(j/d, a, b))
 
-function _lerp(t, a, b)
+# An element can be anything that supports `+` and multiplication by a real number.
+# The method for arrays is in `broadcast.jl`.
+_lerp(t, a, b) = (one(t)-t)*a + t*b
+
+function _lerp(t, a::Number, b::Number)
     s = one(t)
     a, b = s*a, s*b
     Δ = b - a

@@ -1242,7 +1242,15 @@ broadcasted(::DefaultArrayStyle{1}, ::typeof(big), r::StepRangeLen) = StepRangeL
 broadcasted(::DefaultArrayStyle{1}, ::typeof(big), r::LinRange) = LinRange(big(r.start), big(r.stop), length(r))
 
 # Defined here because `range.jl` is loaded before broadcasting exists.
-Base.lerpi(j::Integer, d::Integer, a::T, b::T) where {T} = T(Base._lerp.(j/d, a, b))
+function Base._lerp(t, a::T, b::T) where {T<:AbstractArray}
+    promote_shape(a, b)
+    if ndims(T) > 0 # broadcasting 0-dimensional arrays returns the element
+        x = Base._lerp.(t, a, b)
+        Base.typename(typeof(x)) === Base.typename(T) && return x
+    end
+    # Broadcasting changes the type of some arrays, such as ranges, that have their own `+` and `*`
+    return (one(t)-t)*a + t*b
+end
 
 ## CartesianIndices
 broadcasted(::typeof(+), I::CartesianIndices{N}, j::CartesianIndex{N}) where N =
