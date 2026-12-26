@@ -119,10 +119,17 @@ function instanceof_tfunc(@nospecialize(t), astag::Bool=false, @nospecialize(tro
     elseif isTypeEq(t)
         tp = type_parameter(t)
         valid_as_lattice(tp, astag) || return Bottom, true, false, false # runtime unreachable / throws on non-Type
-        if troot isa UnionAll
-            # Free `TypeVar`s inside `Type` has violated the "diagonal" rule.
-            # Widen them before `UnionAll` rewraping to relax concrete constraint.
-            tp = widen_diagonal(tp, troot)
+        if troot isa UnionAll && has_free_typevars(tp)
+            if isa(tp, Union)
+                # Do each part on its own. `Union{Tuple{T,T},Vector{T}} where T` would be right here,
+                # but as a part of another `Union` it is split, and `T` is diagonal in `Tuple{T,T} where T`.
+                return instanceof_tfunc(Union{Type{tp.a},Type{tp.b}}, astag, troot)
+            end
+            # The diagonal rule does not apply to the `TypeVar`s inside of `Type`: `t::Type{Tuple{T,T}}`
+            # can be `Tuple{Any,Any}`. Replace them by their upper bounds, unless they also occur in
+            # an invariant parameter of `tp`. The actual type can be any subtype of the result.
+            tp′ = rewrap_argtype(tp, troot)
+            tp′ === rewrap_unionall(tp, troot) || return tp′, false, false, true
         end
         return tp, !has_free_typevars(tp), isconcretetype(tp), true
     elseif isa(t, UnionAll)
