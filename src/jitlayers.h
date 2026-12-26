@@ -34,6 +34,7 @@
 #include "objcache.h"
 #include <stack>
 #include <queue>
+#include <set>
 #include <tuple>
 
 // As of LLVM 13, there are two runtime JIT linker implementations, the older
@@ -457,6 +458,8 @@ public:
         std::tuple<GlobalVariable*, FunctionType*, CallingConv::ID>,
         GlobalVariable*>> allPltMap;
     SmallVector<std::unique_ptr<Module>, 0> llvmcall_modules;
+    // The external symbols that llvmcall code names, which may not exist.
+    std::set<std::string> llvmcall_externs;
 
     // inputs
     const DataLayout &DL;
@@ -508,6 +511,7 @@ jl_code_info_t *jl_get_method_ir(jl_code_instance_t *ci) JL_CANSAFEPOINT;
 void emit_always_inline(jl_codegen_output_t &out,
                         unique_function<jl_code_info_t *(jl_code_instance_t *)> get_src) JL_CANSAFEPOINT;
 void emit_llvmcall_modules(jl_codegen_output_t &out) JL_NOTSAFEPOINT;
+void emit_missing_symbol_lookups(Module &M) JL_NOTSAFEPOINT;
 
 enum CompilationPolicy {
     Default = 0,
@@ -799,6 +803,9 @@ public:
     void addGlobalMapping(StringRef Name, uint64_t Addr) JL_NOTSAFEPOINT;
     void addSharedGlobalMapping(StringRef Name, uint64_t Addr) JL_NOTSAFEPOINT;
     void addOutput(jl_emitted_output_t O) JL_NOTSAFEPOINT;
+    // Record in M's metadata which of the external symbols Names it cannot be linked with, for
+    // emit_missing_symbol_lookups. As part of M, this is also in the key of the object cache.
+    void markMissingSymbols(Module &M, const std::set<std::string> &Names) JL_CANSAFEPOINT;
 
     // Methods mainly for the C API
     Error addExternalModule(orc::JITDylib &JD, orc::ThreadSafeModule TSM, bool ShouldOptimize = false) JL_NOTSAFEPOINT;
