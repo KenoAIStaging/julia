@@ -609,6 +609,20 @@ function locate_package_load_spec(pkg::PkgId, stopenv::Union{String, Nothing}=no
     end
 end
 
+# If `locate_package_env(pkg, stopenv)` found nothing, name the environment where the search ended,
+# for use after "Run `Pkg.instantiate()`": the first one that records `pkg` without having its
+# files, or else `stopenv`. Return an empty string if there is none with a project file.
+function uninstantiated_env_hint(pkg::PkgId, stopenv::Union{String, Nothing})
+    pkg.uuid === nothing && return "" # never in a manifest
+    for env in load_path()
+        if env == stopenv || manifest_uuid_load_spec(env, pkg) !== nothing
+            project_file = env_project_file(env)
+            return project_file isa String ? " in the environment $(repr(dirname(project_file)))" : ""
+        end
+    end
+    return ""
+end
+
 """
     pathof(m::Module)
 
@@ -3412,7 +3426,7 @@ function __require_prelocked(pkg::PkgId, env)
     if spec === nothing
         throw(ArgumentError("""
             Package $(repr(MIME"text/plain"(), pkg)) is required but does not seem to be installed:
-             - Run `Pkg.instantiate()` to install all recorded dependencies.
+             - Run `Pkg.instantiate()`$(uninstantiated_env_hint(pkg, env)) to install all recorded dependencies.
             """))
     end
     path = spec.path
