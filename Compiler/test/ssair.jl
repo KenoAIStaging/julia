@@ -1268,3 +1268,39 @@ function deleted_phi_before_phi()
     return b + t
 end
 @test deleted_phi_before_phi() == 12
+
+# The CFG has to cover a `nothing` at the end of the code too, which can be a jump target (#65625)
+let code = Any[
+        # block 1
+        ReturnNode(Argument(2))
+        # block 2
+        GotoNode(3)
+        # block 3
+        nothing
+        nothing
+    ]
+    ir = make_ircode(code; slottypes=Any[Any,Int])
+    @test [(first(bb.stmts), last(bb.stmts)) for bb in ir.cfg.blocks] == [(1, 1), (2, 2), (3, 4)]
+    oc = Core.OpaqueClosure(ir)
+    @test oc(42) == 42
+end
+# inference and the optimizer get such code from generated functions
+const dead_code_at_end = (Any[nothing], Any[GotoNode(3), nothing], Any[Expr(:meta, :inline)])
+function gen_dead_code_at_end(world::UInt, source, _, _, v)
+    code = Any[ReturnNode(Core.SlotNumber(2)); dead_code_at_end[v.parameters[1]]]
+    ci = make_codeinfo(code; slottypes=Any[Any, Any, Any])
+    ci.slotnames = Symbol[:var"#self#", :x, :v]
+    ci.nargs = 3
+    ci.isva = false
+    return ci
+end
+@eval function f_dead_code_at_end(x, v)
+    $(Expr(:meta, :generated, gen_dead_code_at_end))
+    $(Expr(:meta, :generated_only))
+    #= no body =#
+end
+for i in eachindex(dead_code_at_end)
+    ir = first(only(Base.code_ircode(f_dead_code_at_end, (Int, Val{i}))))
+    @test only(ir.stmts.stmt) === ReturnNode(Argument(2))
+    @test f_dead_code_at_end(42, Val(i)) == 42
+end
