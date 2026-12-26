@@ -758,7 +758,15 @@ function serialize_type_data(s, @nospecialize(t::DataType))
         serialize(s, t.name)
         return
     end
-    serialize_cycle(s, t) && return
+    offs = _getcycle(s, t)
+    offs != -1 && return _emit_backref(s.io, offs)
+    # `deserialize_datatype` reserves a slot for `t` here, but fills it only after it has read
+    # the parameters. If one of these is an anonymous function type, its methods are sent with
+    # it, and `t` can be in their signatures: for `f = () -> 1`, that is `Tuple{typeof(f)}`.
+    # So `t` can only be referred to once it is written, and is written in full again until
+    # then. This recursion ends, since a `TypeName` is registered before its contents.
+    slot = s.counter
+    s.counter += 1
     if whole
         writetag(s.io, FULL_DATATYPE_TAG)
         serialize(s, t.name)
@@ -777,6 +785,7 @@ function serialize_type_data(s, @nospecialize(t::DataType))
             end
         end
     end
+    _setcycle!(s, t, slot)
     nothing
 end
 
