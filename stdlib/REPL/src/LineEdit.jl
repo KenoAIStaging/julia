@@ -2354,6 +2354,7 @@ const escape_defaults = merge!(
         "\e[4~" => KeyAlias("\e[F"), # end
         "\e[7~" => KeyAlias("\e[H"), # home
         "\e[8~" => KeyAlias("\e[F"), # end
+        "\e[P"  => KeyAlias("\e[3~"), # delete in st, if the keypad is not in application mode
         "\eOA"  => KeyAlias("\e[A"),
         "\eOB"  => KeyAlias("\e[B"),
         "\eOC"  => KeyAlias("\e[C"),
