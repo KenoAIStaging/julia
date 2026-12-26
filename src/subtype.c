@@ -1225,8 +1225,30 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
 static int push_consistency_scope(jl_stenv_t *e, int8_t *saved) JL_NOTSAFEPOINT;
 static void pop_consistency_scope(jl_stenv_t *e, const int8_t *saved, int nsaved) JL_NOTSAFEPOINT;
 
+// Is `v` a right-side variable that occurs in `t`, where `t` stands in a position
+// that is covariant for `v`?
+static int occurs_in_covariant_type(jl_varbinding_t *v, jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    return v->existential && v->depth0 >= e->invdepth && jl_has_typevar(t, v->var);
+}
+
+// Can one more occurrence of `t` make a variable in it diagonal?
+static int may_become_diagonal(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
+        if (cov_count(v) < 2 && occurs_in_covariant_type(v, t, e) &&
+            is_leaf_typevar(v->var) && !vb_body_occurs_inv(v))
+            return 1;
+    }
+    return 0;
+}
+
 // subtype for variable bounds consistency check. needs its own forall/exists environment.
-static int subtype_ccheck(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
+// `y_in_scope`: `y` is not only a bound, but also a part of the type that is being matched.
+// The variables in it then occur in the surrounding scope (see `push_consistency_scope`):
+// `V` is diagonal in the check of `Tuple{T,T} <: (Tuple{Union{Int,V},Union{Int,V}} where V)`,
+// although each `T <: Union{Int,V}` is a consistency check of the bounds of `T`.
+static int subtype_ccheck_(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int y_in_scope) JL_CANSAFEPOINT
 {
     if (jl_is_long(x) && jl_is_long(y))
         return jl_unbox_long(x) == jl_unbox_long(y) + e->Loffset;
@@ -1274,9 +1296,24 @@ static int subtype_ccheck(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e->bound_channel = saved_channel;
     e->spell_channel = saved_spell;
     e->value_descent = saved_descent;
+    if (y_in_scope) {
+        int i = 0;
+        for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev, i++) {
+            if (v->occurs_cov && occurs_in_covariant_type(v, y, e)) {
+                // saturate at 2 (see `record_var_occurrence`)
+                saved_cov[i] = saved_cov[i] + v->occurs_cov > 2 ? 2 : saved_cov[i] + v->occurs_cov;
+                v->occurs_cov = 0;
+            }
+        }
+    }
     pop_consistency_scope(e, saved_cov, nsaved_cov);
     pop_lunionstate(&e->Lunions, &oldLunions);
     return sub;
+}
+
+static int subtype_ccheck(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
+{
+    return subtype_ccheck_(x, y, e, 0);
 }
 
 static int subtype_left_var(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
@@ -1498,11 +1535,15 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return sub;
     }
     record_var_pin(bb, a, e, param);
-    // With `Ref` as lower bound of `S`, the first check of `S <: Ref{T}` ties `T` to the inner var of
-    // `Ref`. A second one, as for `Tuple{Vararg{S}} <: Tuple{Vararg{Ref{T}}}`, must then fail.
-    if (bb->ub == a && !has_tainted_typevar(a, e))
+    // if `a` is a variable itself, the caller has recorded this occurrence of it
+    int a_in_scope = param != PARAM_NONE && !jl_is_typevar(a);
+    // Checking the same bound again only matters for the variables that occur in it. One more occurrence
+    // can make a variable diagonal, and the first check can have tied a variable to an inner one: with
+    // `Ref` as lower bound of `S`, `S <: Ref{T}` ties `T` to the inner var of `Ref`, so a second one, as
+    // for `Tuple{Vararg{S}} <: Tuple{Vararg{Ref{T}}}`, must fail.
+    if (bb->ub == a && !has_tainted_typevar(a, e) && !(a_in_scope && may_become_diagonal(a, e)))
         return 1;
-    if (!((bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e)))
+    if (!((bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck_(bb->lb, a, e, a_in_scope)))
         return 0;
     // for this to work we need to compute issub(left,right) before issub(right,left),
     // since otherwise the issub(a, bb.ub) check in var_gt becomes vacuous.
