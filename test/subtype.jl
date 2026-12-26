@@ -3922,6 +3922,9 @@ let A = Tuple{Problem65566, Int, Union{C1, C2}} where {
     @test @elapsed(typeintersect(A, B)) < 10
 end
 
+# the comparison of `A` with `Vector{D}` must not end the loop over the members of the union
+@test !((Ref{Ref{A}} where {C, Vector{C}<:A<:Vector{C}}) <: (Ref{Union{Ref{Vector{D}}, String}} where D))
+
 # `obviously_unequal` looks inside `Type{X}`
 let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test unequal(Type{Int}, Type{Integer})

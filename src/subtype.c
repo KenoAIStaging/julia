@@ -3473,6 +3473,17 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
     return sub;
 }
 
+// Is a variable with these bounds always equal to `x`?
+static int equal_bounds(jl_value_t *x, jl_value_t *lb, jl_value_t *ub, jl_stenv_t *e) JL_CANSAFEPOINT
+{
+    // The caller can be at one member of a union on the left, and has to go on with the next one.
+    jl_saved_unionstate_t oldLunions; push_unionstate(&oldLunions, &e->Lunions);
+    int sub = local_forall_exists_subtype(x, lb, e, PARAM_INVARIANT, !jl_has_free_typevars(x)) &&
+              local_forall_exists_subtype(ub, x, e, PARAM_NONE, 0);
+    pop_unionstate(&e->Lunions, &oldLunions);
+    return sub;
+}
+
 static int equal_var(jl_tvar_t *v, jl_value_t *x, jl_stenv_t *e) JL_CANSAFEPOINT
 {
     assert(e->Loffset == 0);
@@ -3491,13 +3502,11 @@ static int equal_var(jl_tvar_t *v, jl_value_t *x, jl_stenv_t *e) JL_CANSAFEPOINT
         if (innervar && e->intersection)
             return 1;
         if (innervar)
-            return local_forall_exists_subtype(x, v->lb, e, PARAM_INVARIANT, !jl_has_free_typevars(x)) &&
-                   local_forall_exists_subtype(v->ub, x, e, PARAM_NONE, 0);
+            return equal_bounds(x, v->lb, v->ub, e);
         return x == (jl_value_t*)v;
     }
     if (!vb->existential)
-        return local_forall_exists_subtype(x, vb->lb, e, PARAM_INVARIANT, !jl_has_free_typevars(x)) &&
-               local_forall_exists_subtype(vb->ub, x, e, PARAM_NONE, 0);
+        return equal_bounds(x, vb->lb, vb->ub, e);
     record_var_pin(vb, x, e, PARAM_INVARIANT);
     if (x != jl_bottom_type && vb->lb_certainty < e->bound_channel)
         vb->lb_certainty = e->bound_channel;
