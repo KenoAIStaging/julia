@@ -3930,3 +3930,63 @@ let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test !unequal(Type{NTuple{N,Int} where N}, Type{Tuple{Vararg{Int}}})
     @test Type{NTuple{N,Int} where N} == Type{Tuple{Vararg{Int}}}
 end
+
+# three or more equal elements of a tuple that match in different ways
+struct EqElA end; struct EqElB end; struct EqElC end; struct EqElD end
+let A = EqElA, B = EqElB, C = EqElC, D = EqElD,
+    two(n) = NTuple{n,Union{R,S}} where {R,S},
+    three(n) = NTuple{n,Union{R,S,T}} where {R,S,T}
+    @test !(Tuple{A,B,C} <: two(3))
+    for n = 3:6
+        @test !(NTuple{n,Union{A,B,C}} <: two(n))
+        @test NTuple{n,Union{A,B}} <: two(n)
+        @test NTuple{n,Union{A,Missing,Nothing}} <: (NTuple{n,Union{R,Missing,Nothing}} where R)
+        @test NTuple{n,Union{A,B,Missing}} <: (NTuple{n,Union{R,S,Missing}} where {R,S})
+        @test !(NTuple{n,Union{A,B,Missing}} <: (NTuple{n,Union{R,Missing}} where R))
+        # an abstract type needs a variable for each element
+        @test !(NTuple{n,Integer} <: two(n))
+        # all elements `Vector{T}` have the same type
+        @test (NTuple{n,Vector{T}} where T) <: two(n)
+        @test (NTuple{n,Union{A,Vector{T}}} where T) <: two(n)
+        @test !((NTuple{n,Union{A,B,Vector{T}}} where T) <: two(n))
+        # ... but `T` can be abstract here
+        @test !((NTuple{n,Union{T,Vector{T}}} where T) <: two(n))
+        # only three elements can always use three variables
+        @test (NTuple{n,Union{A,B,C,D}} <: three(n)) == (n == 3)
+        @test (NTuple{n,Integer} <: three(n)) == (n == 3)
+    end
+    @test Tuple{Union{A,B,C},Union{A,B,C}} <: two(2)
+    @test Tuple{Integer,Integer} <: two(2)
+    @test !(Tuple{Vararg{Union{A,B,C}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S}))
+    @test !(Tuple{Union{A,B,C},Vararg{Union{A,B,C}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S}))
+    @test Tuple{Vararg{Union{A,B}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S})
+    # a variable without the diagonal rule can have both types
+    @test Tuple{NTuple{4,Union{A,B,C}},Ref{Union{A,B}}} <: (Tuple{NTuple{4,Union{R,S}},Ref{R}} where {R,S})
+    # the choice is between tuples
+    U = Union{A,B}
+    Y = Union{Tuple{R,R,R} where R, Tuple{A,B,Any}, Tuple{B,Any,Any}}
+    @test !(Tuple{A,A,B} <: Y)
+    @test !(Tuple{U,U,U} <: Y)
+    @test Tuple{U,U,U} <: Union{Y,Tuple{Any,A,B}}
+    Y = Union{NTuple{4,R} where R, Tuple{A,A,B,Any}, Tuple{A,B,Any,Any}, Tuple{B,Any,Any,Any}}
+    @test !(Tuple{U,U,U,U} <: Y)
+    @test Tuple{U,U,U,U} <: Union{Y,Tuple{A,A,A,B}}
+    # this doesn't take exponential time
+    @test !(NTuple{40,Union{A,B,C}} <: two(40))
+    @test NTuple{40,Union{A,B}} <: two(40)
+end
+# ... and compiled code relies on the answers
+struct EqualElements
+    t::NTuple{3,Union{Int,Float64,Missing}}
+end
+const AtMostTwoTypes = Tuple{Union{R,S},Union{R,S},Union{R,S}} where {R,S}
+f_equal_elements(::AtMostTwoTypes) = "at most two types"
+f_equal_elements(::Tuple) = "three types"
+call_equal_elements(x) = f_equal_elements(x.t)
+isa_equal_elements(x) = x.t isa AtMostTwoTypes
+let x = EqualElements((1, 2.0, missing)), y = EqualElements((1, 2.0, 2.0))
+    @test call_equal_elements(x) == "three types"
+    @test call_equal_elements(y) == "at most two types"
+    @test !isa_equal_elements(x)
+    @test isa_equal_elements(y)
+end

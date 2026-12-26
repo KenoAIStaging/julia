@@ -222,6 +222,12 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     // Nesting depth of Vararg element intersections, where disjoint types admit empty tuples.
     // Each intersect_all starts a new scope.
     int vararg_elements;
+    // How to compare several equal elements of a tuple in a row, see `check_skipped_reps`:
+    int max_reps;             // how many of them to compare before the others are skipped,
+                              // or 0 to compare all of them at once
+    int skipped_reps;         // whether one that can make a difference was skipped
+    size_t nelements;         // number of tuple elements compared so far
+    size_t max_elements;      // give up after this many
 } jl_stenv_t;
 
 // state manipulation utilities
@@ -2207,10 +2213,93 @@ static int check_vararg_length(jl_value_t *v, ssize_t n, jl_stenv_t *e) JL_CANSA
 
 static int forall_exists_equal(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT;
 
+// Whether all variables can still satisfy the diagonal rule. This is checked at the end of their scope
+// anyway, but finding it out early avoids many useless combinations of choices.
+static int can_be_diagonal(jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
+        if (v->existential && cov_count(v) > 1 && !jl_is_typevar(v->lb) &&
+            !is_leaf_bound(widen_Type_if_concrete(v->lb, e, NULL, e->intersection)) &&
+            is_leaf_typevar(v->var) && !vb_body_occurs_inv(v))
+            return 0;
+    }
+    return 1;
+}
+
+// Whether `t` is a single concrete type for given values of its variables, like `Int` or `Vector{T}`.
+static int is_single_type(jl_value_t *t) JL_NOTSAFEPOINT
+{
+    return is_leaf_bound(t) ||
+        (jl_is_datatype(t) && !((jl_datatype_t*)t)->name->abstract && !jl_is_tuple_type(t));
+}
+
+// Compare an element of a tuple. `can_differ` is set if there was a choice, so that a further element
+// with the same types could match in another way. That doesn't matter if `is_single_type(x)`, since it
+// can use the same variables again.
+static int subtype_tuple_element(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param,
+                                 int *can_differ) JL_CANSAFEPOINT
+{
+    if (++e->nelements > e->max_elements)
+        return 0;
+    int Ldepth = e->Lunions.depth, Rdepth = e->Runions.depth;
+    int sub = subtype(x, y, e, param);
+    *can_differ = e->Lunions.depth != Ldepth || e->Runions.depth != Rdepth;
+    return sub && (e->max_reps == 2 || can_be_diagonal(e));
+}
+
+static int uses_existential_typevar(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    return has_existential_typevar(x, e) || has_existential_typevar(y, e);
+}
+
+// Compare any number of elements with the same types at once: all members of a union on the left
+// have to match for the same values of the variables.
+static int subtype_all_reps(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
+{
+    int8_t *cov = (int8_t*)alloca(current_env_length(e));
+    get_occurs_cov(e, cov);
+    jl_saved_unionstate_t oldLunions; push_unionstate(&oldLunions, &e->Lunions);
+    e->Lunions.used = 0;
+    int sub;
+    do {
+        e->Lunions.depth = 0;
+        e->Lunions.more = 0;
+        jl_value_t *xi = jl_is_uniontype(x) ? pick_union_element(x, e, 0) : x;
+        sub = ++e->nelements <= e->max_elements && subtype(xi, y, e, param);
+        if (!is_single_type(xi)) {
+            // a variable that occurred can occur again for another element, with another type
+            int i = 0;
+            for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev, i++) {
+                if (v->occurs_cov > cov[i])
+                    v->occurs_cov = 2;
+            }
+        }
+        sub = sub && can_be_diagonal(e);
+    } while (sub && next_union_state(e, 0));
+    pop_unionstate(&e->Lunions, &oldLunions);
+    return sub;
+}
+
+// whether two more elements like the one at position `i`, with type `t`, follow it
+static int tuple_element_repeats(jl_datatype_t *d, size_t i, jl_value_t *t) JL_NOTSAFEPOINT
+{
+    size_t n = jl_nparams(d);
+    for (int k = 0; k < 2; k++) {
+        if (i < n - 1)
+            i++;
+        else if (!jl_is_vararg(jl_tparam(d, i)))
+            return 0;
+        jl_value_t *next = jl_tparam(d, i);
+        if (!obviously_egal(jl_is_vararg(next) ? jl_unwrap_vararg(next) : next, t))
+            return 0;
+    }
+    return 1;
+}
+
 static int subtype_tuple_varargs(
     jl_vararg_t *vtx, jl_vararg_t *vty,
     jl_value_t *lastx, jl_value_t *lasty,
-    size_t vx, size_t vy, size_t x_reps,
+    size_t vx, size_t vy, size_t x_reps, int can_differ,
     jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     jl_value_t *xp0 = jl_unwrap_vararg(vtx); jl_value_t *xp1 = jl_unwrap_vararg_num(vtx);
@@ -2257,9 +2346,11 @@ static int subtype_tuple_varargs(
         int y_same = vy > 1 || (lasty && obviously_egal(yp0, lasty));
         // keep track of number of consecutive identical subtyping
         x_reps = y_same && x_same ? x_reps + 1 : 1;
+        if (x_reps == 1)
+            can_differ = 0;
         if (x_reps > 2) {
             // an identical type on the left doesn't need to be compared to the same
-            // element type on the right more than twice.
+            // element type on the right more than twice, unless there is a choice (see below).
         }
         else if (x_same && e->Runions.depth == 0 && y_same &&
             !jl_has_free_typevars(xp0) && !jl_has_free_typevars(yp0)) {
@@ -2270,12 +2361,21 @@ static int subtype_tuple_varargs(
             if (!jl_subtype(xp0, yp0))
                 return 0;
         }
+        else if (e->max_reps != 2 && uses_existential_typevar(xp0, yp0, e)) {
+            can_differ = 1; // the comparison below is enough
+        }
         else {
             // in Vararg{T1} <: Vararg{T2}, need to check subtype twice to
             // simulate the possibility of multiple arguments, which is needed
             // to implement the diagonal rule correctly.
-            if (!subtype(xp0, yp0, e, param)) return 0;
-            if (x_reps < 2 && !subtype(xp0, yp0, e, PARAM_COVARIANT)) return 0;
+            if (!subtype_tuple_element(xp0, yp0, e, param, &can_differ)) return 0;
+            if (x_reps < 2 && !subtype_tuple_element(xp0, yp0, e, PARAM_COVARIANT, &can_differ)) return 0;
+        }
+        if (can_differ && !is_single_type(xp0) && uses_existential_typevar(xp0, yp0, e)) {
+            if (e->max_reps == 2)
+                e->skipped_reps = 1;
+            else if (!subtype_all_reps(xp0, yp0, e, param))
+                return 0;
         }
     }
 constrain_length:
@@ -2365,6 +2465,7 @@ static int subtype_tuple_tail(jl_datatype_t *xd, jl_datatype_t *yd, int8_t R, jl
     size_t lx = jl_nparams(xd);
     size_t ly = jl_nparams(yd);
     size_t i = 0, j = 0, vx = 0, vy = 0, x_reps = 1;
+    int can_differ = 0;
     jl_value_t *lastx = NULL, *lasty = NULL;
     jl_value_t *xi = NULL, *yi = NULL;
 
@@ -2409,7 +2510,7 @@ static int subtype_tuple_tail(jl_datatype_t *xd, jl_datatype_t *yd, int8_t R, jl
                 (jl_vararg_t*)xi,
                 (jl_vararg_t*)yi,
                 lastx, lasty,
-                vx, vy, x_reps, e, param);
+                vx, vy, x_reps, can_differ, e, param);
         }
 
         if (j >= ly)
@@ -2422,9 +2523,15 @@ static int subtype_tuple_tail(jl_datatype_t *xd, jl_datatype_t *yd, int8_t R, jl
         int y_same = vy > 1 || (lasty && obviously_egal(yi, lasty));
         // keep track of number of consecutive identical subtyping
         x_reps = y_same && x_same ? x_reps + 1 : 1;
-        if (x_reps > 2) {
+        if (x_reps == 1 || (x_reps == 3 && can_differ && is_single_type(xi)))
+            can_differ = 0;
+        if (x_reps > 2 && !can_differ) {
             // an identical type on the left doesn't need to be compared to the same
-            // element type on the right more than twice.
+            // element type on the right more than twice, unless there is a choice.
+        }
+        else if (x_reps > (e->max_reps ? e->max_reps : 2)) {
+            if (!e->skipped_reps)
+                e->skipped_reps = uses_existential_typevar(xi, yi, e);
         }
         else if (x_same && e->Runions.depth == 0 &&
             ((y_same && !jl_has_free_typevars(xi) && !jl_has_free_typevars(yi)) ||
@@ -2437,8 +2544,15 @@ static int subtype_tuple_tail(jl_datatype_t *xd, jl_datatype_t *yd, int8_t R, jl
             if (!sub)
                 return 0;
         }
+        else if (!e->max_reps && x_reps == 1 &&
+                 tuple_element_repeats(xd, i, xi) && tuple_element_repeats(yd, j, yi) &&
+                 uses_existential_typevar(xi, yi, e)) {
+            if (!subtype_all_reps(xi, yi, e, param))
+                return 0;
+            x_reps = 2; // skip the others, since `can_differ` is not set
+        }
         else {
-            int sub = subtype(xi, yi, e, param);
+            int sub = subtype_tuple_element(xi, yi, e, param, &can_differ);
             if (!sub)
                 return 0;
         }
@@ -3597,6 +3711,7 @@ static int forall_exists_equal(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     e->Runions.used = 0;
+    int skipped_reps = e->skipped_reps;
     while (1) {
         e->Runions.depth = 0;
         e->Runions.more = 0;
@@ -3604,6 +3719,7 @@ static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savede
         e->Lunions.more = 0;
         if (subtype(x, y, e, param))
             return 1;
+        e->skipped_reps = skipped_reps;
         if (next_union_state(e, 1)) {
             // We preserve `envout` here as `subtype_unionall` needs previous assigned env values.
             int oldidx = e->envidx;
@@ -3618,26 +3734,75 @@ static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savede
     }
 }
 
-static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
+STATIC_INLINE int forall_exists_subtype_(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     // The depth recursion has the following shape, after simplification:
     // ∀₁
     //   ∃₁
     assert(e->Runions.depth == 0);
     assert(e->Lunions.depth == 0);
-    jl_savedenv_t se;
-    save_env(e, &se, 1);
+    re_save_env(e, se, 1);
 
     e->Lunions.used = 0;
     int sub;
     while (1) {
-        sub = exists_subtype(x, y, e, &se, param);
+        sub = exists_subtype(x, y, e, se, param);
         if (!sub || !next_union_state(e, 0))
             break;
-        re_save_env(e, &se, 1);
+        re_save_env(e, se, 1);
     }
+    return sub;
+}
 
+// `x <: y` was true, but only the first two of several equal elements of a tuple in a row were compared,
+// although there was a choice. For example, any two elements of `Tuple{U,U,U}` with `U = Union{A,B,C}`
+// match in `Tuple{Union{R,S},Union{R,S},Union{R,S}} where {R,S}`, but not `Tuple{A,B,C}`.
+// To compare the elements one by one is exact, but can take exponential time. So first check if any
+// number of elements would match. If not, compare one more of them each time until there is an answer.
+// `se0` is the current environment, and `se` is space for another one.
+static int check_skipped_reps(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savedenv_t *se0, jl_savedenv_t *se, jl_param_pos_t param) JL_CANSAFEPOINT
+{
+    int oldidx = e->envidx;
+    e->envidx = e->envsz; // don't change the values in `envout`
+    // This can still take exponential time. `false` is the safe answer then.
+    size_t max_elements = e->max_elements;
+    if (max_elements == SIZE_MAX)
+        e->max_elements = 2 * e->nelements + 20000;
+    e->max_reps = 0;
+    int sub;
+    while (1) {
+        e->Lunions.depth = e->Runions.depth = 0;
+        e->Lunions.more = e->Runions.more = 0;
+        e->skipped_reps = 0;
+        sub = forall_exists_subtype_(x, y, e, se, param);
+        restore_env(e, se0, 1);
+        if (sub ? !e->skipped_reps : e->max_reps)
+            break;
+        e->max_reps = e->max_reps ? e->max_reps + 1 : 3;
+    }
+    e->envidx = oldidx;
+    e->max_elements = max_elements;
+    return sub;
+}
+
+static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
+{
+    int max_reps = e->max_reps, skipped_reps = e->skipped_reps;
+    e->max_reps = 2;
+    e->skipped_reps = 0;
+    jl_savedenv_t se;
+    alloc_env(e, &se, 1);
+    int sub = forall_exists_subtype_(x, y, e, &se, param);
+    // `false` is not the safe answer for intersections, which could become empty
+    if (sub && e->skipped_reps && !e->intersection) {
+        jl_savedenv_t se0;
+        save_env(e, &se0, 1);
+        sub = check_skipped_reps(x, y, e, &se0, &se, param);
+        free_env(&se0);
+    }
     free_env(&se);
+    e->max_reps = max_reps;
+    e->skipped_reps = skipped_reps;
     return sub;
 }
 
@@ -3664,6 +3829,10 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->intersecting = NULL;
     e->Loffset = 0;
     e->vararg_elements = 0;
+    e->max_reps = 2;
+    e->skipped_reps = 0;
+    e->nelements = 0;
+    e->max_elements = SIZE_MAX;
     e->Lunions.depth = 0;      e->Runions.depth = 0;
     e->Lunions.more = 0;       e->Runions.more = 0;
     e->Lunions.used = 0;       e->Runions.used = 0;
