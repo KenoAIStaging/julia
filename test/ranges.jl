@@ -2209,6 +2209,14 @@ end
             @test collect(r2) == collect(r)
         end
     end
+    # the elements of a reversed range are before the one that it stores
+    for T in (UInt128, BigInt, Rational{Int128}, Rational{UInt128}, Rational{BigInt}), L in (Int, UInt8, UInt32, UInt64, UInt128)
+        r = StepRangeLen(T(5), 1, L(3))
+        @test (@inferred reverse(r)[1]) == 7
+        @test collect(reverse(r)) == [7, 6, 5]
+        r = StepRangeLen(T(0), s, L(11))
+        @test collect(reverse(r)) == reverse(collect(r))
+    end
     # the empty range ends one step before its start
     for T in (Int8, Int64, Int128, BigInt), st in (Int8(2), Int8(-2), 0x02, Int64(2)), l in (0, 0x00, UInt64(0))
         @test isempty(range(T(0); step=st, length=l))

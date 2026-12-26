@@ -62,6 +62,18 @@ function _range_offset(a, x::_RangeWrappingInteger, y::_RangeWrappingInteger)
     return x * y
 end
 
+# The number of steps from index `j` to index `i`, to be multiplied by the step in `_range_offset`.
+# A negative number wraps around if the indices are unsigned. That does no harm as long as only
+# the low bits count, but not if the elements are wider than the indices.
+_range_steps(a, i, j) = i - j
+function _range_steps(a, i::L, j::L) where {L<:Union{UInt8,UInt16,UInt32,UInt64,UInt128}}
+    W = signed(widen(L))
+    if a isa Union{Integer, Rational} && promote_type(typeof(a), W) === typeof(a)
+        return W(i) - W(j)
+    end
+    return i - j
+end
+
 """
     (:)(start, [step], stop)
 
@@ -1016,7 +1028,7 @@ end
 unsafe_getindex(v::OneTo{T}, i::Integer) where T = convert(T, i)
 unsafe_getindex(v::AbstractRange{T}, i::Integer) where T = convert(T, first(v) + (i - oneunit(i))*step_hp(v))
 function unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T
-    u = oftype(r.offset, i) - r.offset
+    u = _range_steps(r.ref, oftype(r.offset, i), r.offset)
     convert(T, _range_wrapping_add(r.ref, _range_offset(r.ref, u, r.step)))
 end
 unsafe_getindex(r::LinRange, i::Integer) = lerpi(i-oneunit(i), r.lendiv, r.start, r.stop)
@@ -1145,7 +1157,7 @@ function getindex(r::StepRangeLen{T}, s::OrdinalRange{S}) where {T, S<:Integer}
 end
 
 function _getindex_hiprec(r::StepRangeLen, i::Integer)  # without rounding by T
-    u = oftype(r.offset, i) - r.offset
+    u = _range_steps(r.ref, oftype(r.offset, i), r.offset)
     _range_wrapping_add(r.ref, _range_offset(r.ref, u, r.step))
 end
 
