@@ -1,0 +1,22 @@
+#!/bin/bash
+# next: rebuild the integration branch from nothing.   next [--offline]
+#   1. fetch master of JuliaLang/julia   2. bin/trees: which branches, in which order (reads the overview issues 5, 7, 8, 42)
+#   3. fetch the branches   4. bin/merge: one merge commit each   5. show what is new, gone and in conflict
+set -euo pipefail
+D=$(cd "$(dirname "$0")/.."; pwd); W=${NEXT_TREE:-$D/../julia}; cd "$D"
+g() { git -C "$W" "$@"; }
+g config rerere.enabled true; g config rerere.autoupdate true
+rm -rf "$W/.git/rr-cache"; cp -r rr-cache "$W/.git/rr-cache"
+[ -f Trees.tsv ] && cp Trees.tsv .cache/Trees.old || : > .cache/Trees.old
+if [ "${1:-}" != --offline ]; then g fetch -q upstream +refs/heads/master:refs/remotes/upstream/master; fi
+bin/trees "$@"
+if [ "${1:-}" != --offline ]; then
+  grep -v '^#' Trees.tsv | cut -f1 | while read -r b; do g show-ref -q --verify "refs/local/$b" || echo "+refs/heads/$b:refs/remotes/staging/$b"; done > .cache/refspecs
+  xargs -a .cache/refspecs git -C "$W" fetch -q staging
+fi
+bin/merge
+bin/rr import "$W/.git/rr-cache"
+echo "new:";     join -t$'\t' -v2 <(cut -f1 .cache/Trees.old | sort) <(cut -f1 Trees.tsv | sort) | head -40
+echo "gone:";    join -t$'\t' -v1 <(cut -f1 .cache/Trees.old | sort) <(cut -f1 Trees.tsv | sort) | head -40
+echo "changed:"; join -t$'\t' -o 1.1,1.2,2.2 <(cut -f1,2 .cache/Trees.old | sort) <(cut -f1,2 Trees.tsv | sort) | awk -F'\t' '$2!=$3{print $1}' | head -40
+echo "conflicts:"; grep -v '^#' Conflicts.tsv || echo none

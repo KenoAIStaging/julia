@@ -1,0 +1,13 @@
+diff --git a/JuliaSyntax/test/parser.jl b/JuliaSyntax/test/parser.jl
+index 2133d9267fcd93c0efdfad6db24620cc0ff8ea1b..8e04959133b240d565eaee8090db41aaa353c2a1 100644
+--- a/JuliaSyntax/test/parser.jl
++++ b/JuliaSyntax/test/parser.jl
+@@ -452,7 +452,7 @@ tests = [
+         "@A.foo.+x"    =>  "(macrocall (macro_name (. A foo)) (dotcall-pre + x))"
+         "@+.+x"        =>  "(macrocall (macro_name +) (dotcall-pre + x))"
+         "@foo.."       =>  "(macrocall (macro_name foo) (DotsIdentifier-2))"
+-        "@foo.. x"     =>  "(macrocall (macro_name foo) (DotsIdentifier-2) x)"
++        "@foo.. x"     =>  "(macrocall (macro_name foo) (call-pre (error (DotsIdentifier-2)) x))"
+         "@foo..."      =>  "(macrocall (macro_name foo) (error (DotsIdentifier-3)))"
+         "f(@foo...)"   =>  "(call f (macrocall (macro_name foo) (error (DotsIdentifier-3))))"
+         "A.@foo..."    =>  "(macrocall (. A (macro_name foo)) (error (DotsIdentifier-3)))"

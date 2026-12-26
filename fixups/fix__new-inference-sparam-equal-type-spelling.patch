@@ -1,0 +1,14 @@
+diff --git a/test/subtype.jl b/test/subtype.jl
+index 1e362b2a57..10bd3f204e 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -1187,7 +1187,8 @@ function test_intersection()
+         for V in (Vector{X} where X<:B, Vector{X} where X>:B)
+             I, E = intersection_env(Tuple{Type{Vector{A}},V}, sig)
+             @test I === Tuple{Type{Vector{A}},Vector{A}}
+-            @test E[1] == A
++            # only known up to `==`, since `Type{Vector{A}}` includes other spellings
++            @test (E[1] isa Core.SimpleVector ? E[1][1].lb : E[1]) == A
+             @testintersect(Tuple{Type{Vector{A}},V}, sig, Tuple{Type{Vector{A}},Vector{A}})
+         end
+     end

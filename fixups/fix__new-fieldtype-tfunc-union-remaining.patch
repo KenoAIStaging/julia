@@ -1,0 +1,13 @@
+diff --git a/Compiler/test/inference.jl b/Compiler/test/inference.jl
+index 69546028eb..0a49e9c3b7 100644
+--- a/Compiler/test/inference.jl
++++ b/Compiler/test/inference.jl
+@@ -6361,7 +6361,7 @@ end
+             end
+         end
+     end
+-    @test fieldtype_tfunc(Const(Union{Tuple{Int,Int}, Tuple{Int}, Nothing}), Int) == Core.TypeEgal{Int}
++    @test fieldtype_tfunc(Const(Union{Tuple{Int,Int}, Tuple{Int}, Nothing}), Int) == Type{Int}
+     f_unknown_field(x, i) = x isa fieldtype(Union{Tuple{Int,Int}, Tuple{Float64}}, i)
+     @test [f_unknown_field(2.0, i) for i in 1:2] == [true, false]
+     g_unknown_field(i) = fieldtype(Union{Tuple{Int,Float64}, Tuple{Float64,Int}}, i) === Union{Int,Float64}

@@ -1,0 +1,2 @@
+# branch in "Don't merge yet" that can go in here	title
+sroa-box-store	optimizer: Run an inlined finalizer once, after the last use (after finalizer-insert-point)

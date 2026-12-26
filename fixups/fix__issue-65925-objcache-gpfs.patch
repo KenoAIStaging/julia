@@ -1,0 +1,13 @@
+diff --git a/test/jit.jl b/test/jit.jl
+index 39ed5f9216..60122419ee 100644
+--- a/test/jit.jl
++++ b/test/jit.jl
+@@ -284,7 +284,7 @@ Sys.islinux() && @testset "object-cache on network file systems" begin
+             @test_skip false # the cache is disabled here
+         else
+             @testset "$name" for (name, type) in ("NFS" => 0x6969, "GPFS" => 0x47504653)
+-                @test status(type) == "the cache directory is on a network filesystem"
++                @test startswith(status(type), "the cache directory is on a network")
+                 @test !ispath(joinpath(dir, string(type), "data.mdb"))
+             end
+         end

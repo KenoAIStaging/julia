@@ -1,0 +1,13 @@
+diff --git a/Compiler/src/typelimits.jl b/Compiler/src/typelimits.jl
+index b936a7cd56..10c0882376 100644
+--- a/Compiler/src/typelimits.jl
++++ b/Compiler/src/typelimits.jl
+@@ -888,7 +888,7 @@ end
+         for i in 1:length(types)
+             ti = types[i]
+             isType(unwrap_unionall(ti)) || continue
+-            if isconstType(ti)
++            if isegalType(ti)
+                 kind = typeof(type_parameter(ti))
+                 types[i] = kind
+                 typenames[i] = kind.name

@@ -1,0 +1,19 @@
+diff --git a/test/syntax.jl b/test/syntax.jl
+index 6c919be101..905693576e 100644
+--- a/test/syntax.jl
++++ b/test/syntax.jl
+@@ -3060,8 +3060,12 @@ end
+ @test_throws ErrorException("invalid method definition in RenamedImport: imported function RenamedSource.undef_func does not exist") Core.eval(RenamedImport, :(g(x::Int) = x))
+ @test_throws ErrorException("cannot assign a value to imported variable RenamedSource.v from module RenamedImport") Core.eval(RenamedImport, :(w = 2))
+ @test_throws ErrorException("cannot assign a value to imported variable RenamedSource.v from module RenamedUsing") setglobal!(RenamedUsing, :w, 2)
+-@test_warn "qualify `P` as `RenamedSource.T` in the method signature or explicitly `import RenamedSource: T as P`." Core.eval(RenamedImport, :(P(x) = P(x, x)))
+-@test_warn "qualify `P` as `RenamedExport.P` in the method signature or explicitly `import RenamedExport: P`." Core.eval(RenamedUsing, :(P(x::Int) = P(x, x)))
++let path = join(fullname(RenamedSource), '.')
++    @test_warn "qualify `P` as `$path.T` in the method signature or explicitly `import $path: T as P`." Core.eval(RenamedImport, :(P(x) = P(x, x)))
++end
++let path = join(fullname(RenamedExport), '.')
++    @test_warn "qualify `P` as `RenamedExport.P` in the method signature or explicitly `import $path: P`." Core.eval(RenamedUsing, :(P(x::Int) = P(x, x)))
++end
+ 
+ module Mod4
+ global undefined_imported_function

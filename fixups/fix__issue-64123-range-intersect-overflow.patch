@@ -1,0 +1,14 @@
+diff --git a/test/ranges.jl b/test/ranges.jl
+index fc37b0a42e..19649f1516 100644
+--- a/test/ranges.jl
++++ b/test/ranges.jl
+@@ -679,7 +679,8 @@ end
+             @test intersect(2:7, StepRange(1, 2//1, 9)) == 3:2:7
+             # A step of `typemin` cannot be negated, but is not needed for less than two elements
+             step128(start, stop) = StepRange(Int8(start), typemin(Int8), Int8(stop))
+-            @test_throws OverflowError intersect(Int8(1):Int8(5), step128(100, -28))
++            @test isempty(intersect(Int8(1):Int8(5), step128(100, -28)))
++            @test_throws OverflowError intersect(Int8(-50):Int8(100), step128(100, -28))
+             @test intersect(Int8(1):Int8(5), step128(3, 3)) == [3]
+             @test isempty(intersect(Int8(1):Int8(5), step128(3, 5)))
+             # Elements that both ranges have, for endpoints all over the range of the types

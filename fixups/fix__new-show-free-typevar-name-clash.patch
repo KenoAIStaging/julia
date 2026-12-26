@@ -1,0 +1,13 @@
+diff --git a/test/show.jl b/test/show.jl
+index 7707ec4aa81103c9367dad842a5b15ad318dcb90..730cd9e4a561b7dbf24ac1d7adc64f0dc51b31dd 100644
+--- a/test/show.jl
++++ b/test/show.jl
+@@ -2829,7 +2829,7 @@ is_juliarepr(x) = eval(Meta.parse(repr(x))) == x
+     end
+     @test repr(UnionAll(T, UnionAll(T′, Vector{Pair{T,T′}}))) ==
+         "Vector{Pair{T, T1}} where {T, T1}"
+-    @test repr(UnionAll(T, Union{Vector{Int}, Vector{T}})) == "Vector"
++    @test repr(UnionAll(T, Union{Vector{Int}, Vector{T}})) == "Union{Vector{$Int}, Vector{T}} where T"
+     let x = TypeVar(:_)
+         @test repr(UnionAll(x, Vector{Pair{x,x}})) == "Vector{Pair{_1, _1}} where _1"
+     end

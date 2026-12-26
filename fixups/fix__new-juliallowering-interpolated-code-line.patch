@@ -1,0 +1,25 @@
+diff --git a/JuliaLowering/test/provenance.jl b/JuliaLowering/test/provenance.jl
+index 7e32b7f8bb..3d872b188d 100644
+--- a/JuliaLowering/test/provenance.jl
++++ b/JuliaLowering/test/provenance.jl
+@@ -417,16 +417,14 @@ end
+     parse_at(str, filename, first_line) =
+         JuliaSyntax.parsestmt(SyntaxTree, str; filename, first_line)
+ 
+-    # `Expr` into `Syntax`: a macrocall has the location of its LineNumberNode,
+-    # and its arguments have that of the interpolation.
++    # `Expr` into `Syntax`: a macrocall and its arguments have the location of its
++    # LineNumberNode.
+     JuliaLowering.eval(test_mod, :(interp_x = 1))
+     interp_expr(ex) = JuliaLowering.expr_to_est(ex, parse_at("ex", "caller.jl", 100))
+     let ex = Expr(:macrocall, GlobalRef(GC, Symbol("@preserve")),
+                   LineNumberNode(200, Symbol("callee.jl")), :interp_x, :(error("foo")))
+-        @test thrown_frames(interp_expr(ex)) == [
+-            (Symbol("macro expansion"), Symbol("caller.jl"), 100)
+-            (Symbol("top-level scope"), Symbol("callee.jl"), 200)
+-        ]
++        @test thrown_frames(interp_expr(ex)) ==
++            [(Symbol("top-level scope"), Symbol("callee.jl"), 200)]
+     end
+     let ex = Expr(:macrocall, GlobalRef(Base, Symbol("@generated")),
+                   LineNumberNode(200, Symbol("callee.jl")), :(f_interp_gen(x) = :(x)))

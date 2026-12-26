@@ -1,0 +1,30 @@
+diff --git a/JuliaLowering/test/closures.jl b/JuliaLowering/test/closures.jl
+index 371d0fd9a5..2a78120366 100644
+--- a/JuliaLowering/test/closures.jl
++++ b/JuliaLowering/test/closures.jl
+@@ -2102,8 +2102,7 @@ end
+     (isdefined(@__MODULE__, :f))
+     """) == true
+ 
+-    # The body of `f` is a closure's method.  Its signature and the type of `y` are
+-    # evaluated in front of the loop, and need `f` and `g`.
++    # The type of `y` is evaluated in front of the loop, and needs `g`.
+     @test JuliaLowering.include_string(@newmod(), """
+     let i = 0
+         while (global g() = i; (i += 1) < 3)
+@@ -2114,12 +2113,13 @@ end
+     f(k=y())
+     """) == 3
+     # must not declare the type `A` as a function
+-    @test_throws UndefVarError JuliaLowering.include_string(@newmod(), """
++    @test JuliaLowering.include_string(@newmod(), """
+     for i in 1:1
+         struct A; x; end
+         A(; x) = A(x)
+     end
+-    """)
++    A(x=1).x
++    """) == 1
+ end
+ 
+ # A function definition is treated as an assignment to a name

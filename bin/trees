@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""trees: write Trees.tsv, the branches of KenoAIStaging/julia that go into `next`, in merge order, and Excluded.tsv.
+Sources: the overview issues 5 (one session) and 7, 8, 42 (the other). Hand-made files: exclude.tsv (branch, reason), groups.tsv (combined branch, members), order.tsv (first, second)."""
+import re,subprocess,sys,os,json,collections
+D=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; R='KenoAIStaging/julia'
+off='--offline' in sys.argv
+def body(n):
+    f=f'{D}.cache/issue-{n}.md'; os.makedirs(D+'.cache',exist_ok=True)
+    if not off: open(f,'w').write(subprocess.run(['gh','api',f'repos/{R}/issues/{n}','--jq','.body'],capture_output=True,text=True,check=True).stdout.replace('\r',''))
+    return open(f).read()
+def tsv(f): return [l.rstrip('\n').split('\t') for l in open(D+f) if l.strip() and l[0]!='#'] if os.path.exists(D+f) else []
+heads={l.split('\t')[1].strip()[11:]:l.split('\t')[0] for l in subprocess.run(['git','ls-remote','--heads',f'https://github.com/{R}.git'],capture_output=True,text=True,check=True).stdout.splitlines()}
+for l in subprocess.run(['git','-C',D+'../julia','for-each-ref','refs/local'],capture_output=True,text=True).stdout.splitlines(): heads[l.split('\t')[1][11:]]=l.split()[0]   # combined branches that are not pushed yet
+full=lambda b: b if b.startswith(('fix/','kf/')) else 'fix/'+b
+WAIT=re.compile(r"Please don.t merge|Do not merge|don't merge:|Not to be merged|Please wait|\*\*Waits for|open no PR|Don.t merge",re.I)
+T={}; X={}; E=[]
+def order(s):
+    for l in s.split('\n'):
+        if not l.startswith('- `') or '→' not in l: continue
+        for part in l.split(';'):
+            c=[re.findall(r'`([\w.-]+)`',p) for p in part.split('→')]
+            for a,b in zip(c,c[1:]):
+                if a and b: E.append((full(a[-1]),full(b[0])))
+for n in (5,7,8,42):
+    s=body(n)
+    for sec in re.split(r'\n(?=## )',s):
+        h=sec.split('\n')[0]
+        if h=='## Merge order': order(sec)
+        for l in sec.split('\n'):
+            m=re.search(r'\[`([^`]+)`\]\(https://github.com/KenoAIStaging/julia/tree/([^)]+)\)',l)
+            if not (l.startswith('|') and m): continue
+            b=m[2]; c=[x.strip() for x in l.strip('| ').split(' | ')]; src='#5' if n==5 else '#7'
+            if h.startswith("## Don't merge"): X.setdefault(b,f'{src}: '+re.sub(r'\(https[^)]*\)','',c[-1])[:200]); continue
+            if h.startswith(('## Needs a decision','## Together','## Conflicts','## Looked','## Other','## Not pushed')): continue
+            if 'compare/backports-release' in l: X.setdefault(b,'only for a release branch'); continue
+            if WAIT.search(c[-1]): X.setdefault(b,f'{src}: '+re.sub(r'\(https[^)]*\)','',c[-1])[:200]); continue
+            title=next((x for x in c if re.match(r"^[`\w./ -]+: ",x) and '](' not in x),'')
+            pr=re.search(r'\[#(\d+)\]\([^)]*/pull/\1\)',c[0])
+            T.setdefault(b,dict(src=src,pr=pr[1] if pr else '',title=title))
+            if n==5:
+                for k,o in re.findall(r'(On top of|After|Only after|To be merged after|Goes after|Right after|Before|Goes before|before) `([\w.-]+)`',c[-1]):
+                    E.append((b,full(o)) if 'efore' in k else (full(o),b))
+for a,b in tsv('order.tsv'): E.append((full(a),full(b)))
+for g,mem in tsv('groups.tsv'):
+    mem=[full(x) for x in mem.split()]; T[full(g)]=dict(src='#7',pr='',title='combined: '+', '.join(x[4:] for x in mem))
+    for x in mem: T.pop(x,None); X[x]=f'in {g}'
+    E=[(full(g) if a in mem else a,full(g) if b in mem else b) for a,b in E]
+for b,why in tsv('include.tsv'): T.setdefault(full(b),dict(src='#5',pr='',title=why)); X.pop(full(b),None)
+for b,why in tsv('exclude.tsv'): T.pop(full(b),None); X[full(b)]=why
+for b in list(T):
+    if b in X and not X[b].startswith('in '): T.pop(b)
+    elif b not in heads: X[b]='not in the fork'; T.pop(b)
+# stable topological order: #5 with a PR, #5, #7
+rank={b:({'#5':0,'#7':2}[t['src']]+(0 if t['pr'] or t['src']=='#7' else 1),i) for i,(b,t) in enumerate(T.items())}
+pre=collections.defaultdict(set)
+for a,b in E:
+    if a in T and b in T and a!=b: pre[b].add(a)
+# branches that conflict go last, with all that must come after them: then the others give a stable base, and remembered resolutions stay valid
+late={full(x[0]) for x in tsv('late.tsv')}&set(T); grow=True
+while grow:
+    grow=False
+    for b in T:
+        if b not in late and pre[b]&late: late.add(b); grow=True
+for b in late: rank[b]=(3,)+rank[b]
+out=[]; done=set(); st={}
+def visit(b,path=()):
+    if b in done: return
+    if b in path: print('cycle:',' -> '.join(path[path.index(b):]+(b,)),file=sys.stderr); return
+    for a in sorted(pre[b],key=rank.get): visit(a,path+(b,))
+    if b not in done: done.add(b); out.append(b)
+for b in sorted(T,key=rank.get): visit(b)
+open(D+'Trees.tsv','w').write('# branch\tcommit\tlist\tpull request\ttitle\n'+''.join(f"{b}\t{heads[b]}\t{T[b]['src']}\t{T[b]['pr']}\t{T[b]['title']}\n" for b in out))
+open(D+'Excluded.tsv','w').write('# branch\twhy\n'+''.join(f'{b}\t{X[b]}\n' for b in sorted(X)))
+print(len(out),'trees',collections.Counter(T[b]['src'] for b in out),len(X),'excluded')

@@ -1,0 +1,39 @@
+diff --git a/doc/src/devdocs/sysimg.md b/doc/src/devdocs/sysimg.md
+index e9a85835c7..0c8e519749 100644
+--- a/doc/src/devdocs/sysimg.md
++++ b/doc/src/devdocs/sysimg.md
+@@ -230,7 +230,7 @@ format of heap images (also called a `.ji`) will be described first.
+ | Field                 | Encoding  | Notes                                                              |
+ |:----------------------|:----------|:-------------------------------------------------------------------|
+ | `magic`               | 8 bytes   | `fb 6a 6c 69 0d 0a 1a 0a` / `"\373jli\r\n\032\n"`                  |
+-| `format_version`      | u16       | Currently `20`                                                     |
++| `format_version`      | u16       | Currently `21`                                                     |
+ | `bom`                 | u16       | Byte order mark, `0xfeff`                                          |
+ | `pointer_size`        | u8        | `sizeof(void*)`                                                    |
+ | `reserved`            | u8        | 0                                                                  |
+diff --git a/src/staticdata_utils.c b/src/staticdata_utils.c
+index a70a1355f9..46fe262b2a 100644
+--- a/src/staticdata_utils.c
++++ b/src/staticdata_utils.c
+@@ -642,7 +642,7 @@ static void jl_init_git_commit(void) JL_CANSAFEPOINT
+ 
+ 
+ // "magic" string and version header of .ji file
+-static const int JI_FORMAT_VERSION = 20;
++static const int JI_FORMAT_VERSION = 21;
+ static const char JI_MAGIC[] = "\373jli\r\n\032\n"; // based on PNG signature
+ static const uint16_t BOM = 0xFEFF; // byte-order marker
+ 
+diff --git a/test/loading.jl b/test/loading.jl
+index 45101ddf9a..3621ae0116 100644
+--- a/test/loading.jl
++++ b/test/loading.jl
+@@ -2288,7 +2288,7 @@ end
+ 
+     # LLVM options are shown only if there are any. An image without options serves all requests.
+     llvm = Base.CacheFlags(cf; llvm_args="-a=\"\$b\" -c")
+-    @test repr(llvm) == "CacheFlags(; use_pkgimages=true, debug_level=3, check_bounds=3, inline=true, opt_level=3, coverage=0, llvm_args=\"-a=\\\"\\\$b\\\" -c\")"
++    @test repr(llvm) == "CacheFlags(; use_pkgimages=true, debug_level=3, check_bounds=3, inline=true, opt_level=3, ieee_math=true, coverage=0, llvm_args=\"-a=\\\"\\\$b\\\" -c\")"
+     @test parse(Base.CacheFlags, repr(llvm)) == llvm != cf
+     @test_throws "Malformed CacheFlags string" parse(Base.CacheFlags, "CacheFlags(; llvm_args=1)")
+     @test Base.match_cache_llvm_args(llvm, llvm)

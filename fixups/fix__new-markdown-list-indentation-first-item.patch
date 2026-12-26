@@ -1,0 +1,81 @@
+diff --git a/stdlib/Markdown/test/test_spec_html_common.jl b/stdlib/Markdown/test/test_spec_html_common.jl
+index 7d3daf9bf2..1b62fe95d5 100644
+--- a/stdlib/Markdown/test/test_spec_html_common.jl
++++ b/stdlib/Markdown/test/test_spec_html_common.jl
+@@ -87,7 +87,6 @@ known_broken = BitSet([
+     300,
+     304,
+     307,
+-    312,
+     315,
+     317,
+     318,
+@@ -2549,12 +2548,12 @@ end
+     actual = Markdown.html(md)
+     @test expected == actual
+ 
+-    # Example 312 (known broken)
++    # Example 312
+     input = "- a\n - b\n  - c\n   - d\n    - e\n"
+     md = Markdown.parse(input; flavor=:common)
+     expected = "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d\n- e</li>\n</ul>\n"
+     actual = Markdown.html(md)
+-    expected == actual && push!(now_passing, 312)
++    @test expected == actual
+ 
+     # Example 313
+     input = "1. a\n\n  2. b\n\n    3. c\n"
+diff --git a/stdlib/Markdown/test/test_spec_html_github.jl b/stdlib/Markdown/test/test_spec_html_github.jl
+index b22ca81408..0b04c98742 100644
+--- a/stdlib/Markdown/test/test_spec_html_github.jl
++++ b/stdlib/Markdown/test/test_spec_html_github.jl
+@@ -103,7 +103,6 @@ known_broken = BitSet([
+     300,
+     304,
+     307,
+-    312,
+     315,
+     317,
+     318,
+@@ -2565,12 +2564,12 @@ end
+     actual = Markdown.html(md)
+     @test expected == actual
+ 
+-    # Example 312 (known broken)
++    # Example 312
+     input = "- a\n - b\n  - c\n   - d\n    - e\n"
+     md = Markdown.parse(input; flavor=:github)
+     expected = "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d\n- e</li>\n</ul>\n"
+     actual = Markdown.html(md)
+-    expected == actual && push!(now_passing, 312)
++    @test expected == actual
+ 
+     # Example 313
+     input = "1. a\n\n  2. b\n\n    3. c\n"
+diff --git a/stdlib/Markdown/test/test_spec_html_julia.jl b/stdlib/Markdown/test/test_spec_html_julia.jl
+index a2230e5f6c..95fa23a708 100644
+--- a/stdlib/Markdown/test/test_spec_html_julia.jl
++++ b/stdlib/Markdown/test/test_spec_html_julia.jl
+@@ -91,7 +91,6 @@ known_broken = BitSet([
+     300,
+     304,
+     307,
+-    312,
+     315,
+     317,
+     318,
+@@ -2554,12 +2553,12 @@ end
+     actual = Markdown.html(md)
+     @test expected == actual
+ 
+-    # Example 312 (known broken)
++    # Example 312
+     input = "- a\n - b\n  - c\n   - d\n    - e\n"
+     md = Markdown.parse(input; flavor=:julia)
+     expected = "<ul>\n<li>a</li>\n<li>b</li>\n<li>c</li>\n<li>d\n- e</li>\n</ul>\n"
+     actual = Markdown.html(md)
+-    expected == actual && push!(now_passing, 312)
++    @test expected == actual
+ 
+     # Example 313
+     input = "1. a\n\n  2. b\n\n    3. c\n"

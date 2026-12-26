@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""rr import DIR: take over solved resolutions (rr-cache) from DIR into tools/rr-cache. A resolution is a pair preimage/postimage (or preimage.N/postimage.N) of one directory; a pair is copied whole or not at all,
+because git applies the difference between the two, and a postimage next to the preimage of another run would give wrong content. Unsolved conflicts (no postimage) are not taken.
+rr check [DIR ...]: every postimage in tools/rr-cache has its preimage, and the pairs of the given directories are all there unchanged."""
+import os,sys,filecmp,shutil,re
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/rr-cache'
+def pairs(d):
+    f=set(os.listdir(d)); return [(p,p.replace('preimage','postimage')) for p in sorted(f) if p.startswith('preimage') and p.replace('preimage','postimage') in f]
+rd=lambda *a: open(os.path.join(*a),'rb').read()
+if sys.argv[1]=='import':
+    S=sys.argv[2]; new=0
+    for h in sorted(os.listdir(S)):
+        if not os.path.isdir(f'{S}/{h}'): continue
+        have={(rd(R,h,a),rd(R,h,b)) for a,b in pairs(f'{R}/{h}')} if os.path.isdir(f'{R}/{h}') else set(); pre={x for x,_ in have}
+        for a,b in pairs(f'{S}/{h}'):
+            p=(rd(S,h,a),rd(S,h,b))
+            if p in have or p[0] in pre: continue      # known, or solved already for the same state: the first one stays
+            os.makedirs(f'{R}/{h}',exist_ok=True); n=0
+            while os.path.exists(f'{R}/{h}/preimage'+(f'.{n}' if n else '')): n+=1
+            x=f'.{n}' if n else ''; open(f'{R}/{h}/preimage{x}','wb').write(p[0]); open(f'{R}/{h}/postimage{x}','wb').write(p[1]); have.add(p); pre.add(p[0]); new+=1
+    print(new,'new resolutions;',len(os.listdir(R)),'conflicts known')
+else:
+    lone=[h+'/'+f for h in os.listdir(R) for f in os.listdir(f'{R}/{h}') if f.startswith('postimage') and not os.path.exists(f'{R}/{h}/'+f.replace('postimage','preimage'))]
+    print('postimage without preimage:',lone)
+    for S in sys.argv[2:]:
+        bad=[]; n=0
+        for h in os.listdir(S):
+            for a,b in pairs(f'{S}/{h}'):
+                n+=1; p=(rd(S,h,a),rd(S,h,b)); q={(rd(R,h,x),rd(R,h,y)) for x,y in pairs(f'{R}/{h}')} if os.path.isdir(f'{R}/{h}') else set()
+                if p not in q: bad.append(h+'/'+a+(' DIFFERENT for the same preimage' if p[0] in {x for x,_ in q} else ''))
+        print(S,n,'pairs;','missing or different:',bad)

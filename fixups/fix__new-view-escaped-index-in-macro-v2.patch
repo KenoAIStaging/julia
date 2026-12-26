@@ -1,0 +1,13 @@
+diff --git a/base/views.jl b/base/views.jl
+index e202dd7b9a..08cb0c5dfd 100644
+--- a/base/views.jl
++++ b/base/views.jl
+@@ -85,7 +85,7 @@ function replace_ref_begin_end_!(__module__::Module, ex, withex, escs::Int)
+             exj = unwrap_scopes(ref_ex.args[j])
+             if isexpr(exj, :...)
+                 arg = Meta.reescape(exj.args[1], ref_ex.args[j])
+-                if isexpr(unwrap_scopes(arg, escs), :...)
++                if isexpr(unwrap_scopes(arg), :...)
+                     # collect the indices of `(x...)...`, so that they can be counted
+                     # and stored in a temporary
+                     arg = Expr(:call, tuple, Expr(:..., arg))

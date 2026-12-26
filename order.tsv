@@ -1,0 +1,7 @@
+# first	second
+finalizer-insert-point	sroa-box-store
+sroa-box-store	unbox-captures
+macro-name-operator	new-macro-name-dropped-before-dots
+compact-insert-order	issue-42007-isa-lift-tuple-union
+unbox-captures	issue-37690-flisp-closure-loop-capture
+undef-gc-root-corrections	inlined-try-corrections

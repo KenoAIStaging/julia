@@ -1,0 +1,7 @@
+#!/bin/bash
+# resolve BRANCH: go to the state of ../julia just before BRANCH was left out, and start its merge again.
+# Solve the conflict, `git add` the files, `git commit --no-edit`: git remembers the resolution (rr-cache). Changes outside of the conflict go to fixups/BRANCH.patch ("/" written as "__"). Then run bin/next --offline.
+set -euo pipefail
+D=$(cd "$(dirname "$0")/.."; pwd); W=${NEXT_TREE:-$D/../julia}; b=${1#fix/}; b=fix/$b; cd "$D"
+n=$(grep -v '^#' Trees.tsv | cut -f1 | grep -nx "$b" | cut -d: -f1); c=$(grep -v '^#' Trees.tsv | awk -F'\t' -v b="$b" '$1==b{print $2}')
+bin/merge --to $((n-1)); git -C "$W" merge --no-ff --no-commit -X no-renames "$c" || git -C "$W" status --short | grep -E '^(UU|AA|DU|UD|AU|UA)'

@@ -1,0 +1,27 @@
+diff --git a/stdlib/Markdown/src/parse/parse.jl b/stdlib/Markdown/src/parse/parse.jl
+index 8011f60c46..4b9207cf40 100644
+--- a/stdlib/Markdown/src/parse/parse.jl
++++ b/stdlib/Markdown/src/parse/parse.jl
+@@ -133,11 +133,11 @@ end
+ # the last of them was blank.
+ abstract type Container end
+ 
+-function parsecontent(container::Container, flavor::Config)
++function parsecontent(container::Container, flavor::Config, line = readline(container.stream, keep = true))
+     md = MD(flavor)
+     md.meta[:container] = container
+     content = IOBuffer()
+-    write(content, readline(container.stream, keep = true)) # its marker has been read
++    write(content, line) # its marker has been read
+     addlines!(content, container)
+     seekstart(content)
+     while _parse(content, md, flavor) end
+@@ -155,7 +155,7 @@ function addlazyline!(content::IO, md::MD)
+ end
+ 
+ # Leaving these to `_parse` would work, but nest the calls for a long sequence of such blocks.
+-const CONTAINER_MARKER = r"^ {0,3}(>|([*+-]|[0-9]{1,9}[.)])( |$))"
++const CONTAINER_MARKER = r"^ {0,3}(>|([*+-]|[0-9]{1,9}[.)])([ \t]|$))"
+ 
+ function addlazyline!(content::IO, container::Container)
+     # A blank line after a backslash does not end a paragraph, but no lazy line can follow it.

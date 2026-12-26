@@ -1,0 +1,5 @@
+# branch	why
+loop-method-sparam-closure	contained in issue-36484-kwarg-method-in-toplevel-loop
+abstract-redefinition-supertype	issue-47939-typedef-equiv-permuted-params fixes the same bug better
+fix/new-libgit2-closed-repo-config-reference-signature-segfault	better fixed in libgit2 itself (KenoAIStaging/libgit2, null-repository-checks)
+bounded-min-set	master has the fix (JuliaLang/julia 66130)

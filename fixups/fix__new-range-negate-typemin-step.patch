@@ -1,0 +1,13 @@
+diff --git a/test/ranges.jl b/test/ranges.jl
+index 3a84035..fc138dd 100644
+--- a/test/ranges.jl
++++ b/test/ranges.jl
+@@ -1181,7 +1181,7 @@ end
+     @test_throws OverflowError ((T(1)//T(2)) .- r)
+     # The step of the result is a float
+     @test 1.5 .- r == 1.5 .- Vector(r)
+-    @test π .- r == π .- Vector(r)
++    @test π .- r ≈ π .- Vector(r) # not equal, since the range has more than the `Float64` value of `π`
+     # The elements of the result wrap around, and differ by `typemin` again
+     @test T(7) .- r == T(7) .- Vector(r)
+     @test -(T(0):s:s) == .-(T(0):s:s) == T(0) .- (T(0):s:s) == [T(0), s]

@@ -1,0 +1,13 @@
+diff --git a/test/loading.jl b/test/loading.jl
+index 41995ab730..c1e78df244 100644
+--- a/test/loading.jl
++++ b/test/loading.jl
+@@ -1791,7 +1791,7 @@ end
+             mkdir(joinpath(files, "wrongcase.jl"))
+             for path in (env, project)
+                 msg = load_error(path, Main, :WrongCase)
+-                @test occursin("does not seem to be installed", msg) && !occursin("ignored", msg)
++                @test occursin("its source file was not found", msg) && !occursin("ignored", msg)
+             end
+             for path in (pkgs, files)
+                 msg = load_error(path, Main, :WrongCase)
