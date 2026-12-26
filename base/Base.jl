@@ -373,22 +373,33 @@ if is_primary_base_module
 # Needs to be in Base because Profile is no longer loaded on boot
 function profile_printing_listener(cond::AsyncCondition)
     profile = nothing
-    try
-        while _trywait(cond)
-            profile = @something(profile, require_stdlib(PkgId(UUID("9abbd945-dff8-562f-b5e8-e1ebf5ef1b79"), "Profile")))::Module
-            invokelatest(profile.peek_report[])
-            if get_bool_env("JULIA_PROFILE_PEEK_HEAP_SNAPSHOT", false) === true
-                println(stderr, "Saving heap snapshot...")
-                fname = invokelatest(profile.take_heap_snapshot)
-                println(stderr, "Heap snapshot saved to `$(fname)`")
+    while true
+        try
+            while _trywait(cond)
+                profile = @something(profile, require_stdlib(PkgId(UUID("9abbd945-dff8-562f-b5e8-e1ebf5ef1b79"), "Profile")))::Module
+                invokelatest(profile.peek_report[])
+                if get_bool_env("JULIA_PROFILE_PEEK_HEAP_SNAPSHOT", false) === true
+                    println(stderr, "Saving heap snapshot...")
+                    fname = invokelatest(profile.take_heap_snapshot)
+                    println(stderr, "Heap snapshot saved to `$(fname)`")
+                end
+            end
+            return nothing
+        catch ex
+            if !isa(ex, InterruptException)
+                @error "Profile printing listener crashed" exception=ex,catch_backtrace()
+                return nothing
+            end
+            # A SIGINT interrupts whichever task thread 1 ran last before it went idle. If that
+            # was this one, pass the interrupt on to user code, unless that is only waiting for
+            # this task to exit, and keep listening.
+            victim = isopen(cond) ? interrupt_victim() : nothing
+            if victim isa Task
+                list_deletefirst!(workqueue_for(Threads.threadid()), victim) # in case it is about to run
+                schedule(victim, ex; error=true)
             end
         end
-    catch ex
-        if !isa(ex, InterruptException)
-            @error "Profile printing listener crashed" exception=ex,catch_backtrace()
-        end
     end
-    nothing
 end
 
 function start_profile_listener()

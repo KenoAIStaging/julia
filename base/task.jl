@@ -1228,6 +1228,17 @@ function throwto(t::Task, @nospecialize exc)
     return try_yieldto(identity)
 end
 
+# Find the task that should observe a Ctrl-C/SIGINT that was delivered to an internal task
+# while the thread was idle: the REPL backend if it is evaluating user code; nothing at an
+# idle REPL prompt (drop it); the root task otherwise, e.g. a non-interactive script blocked
+# in wait (#58689).
+function interrupt_victim()
+    victim = repl_backend_task()
+    victim isa Task && return victim
+    at_repl_prompt = @isdefined(active_repl_backend) && active_repl_backend !== nothing
+    return (at_repl_prompt || istaskdone(roottask)) ? nothing : roottask
+end
+
 function wait_forever()
     while true
         try
@@ -1238,15 +1249,8 @@ function wait_forever()
             if Threads.threadid() == 1 && isa(e, InterruptException) && isempty(Workqueue)
                 # A Ctrl-C/SIGINT was delivered to this internal scheduler task while
                 # the thread was idle (it parked here after running a completed task).
-                # Forward it to a task that can observe it: the REPL backend if it is
-                # evaluating user code; nothing at an idle REPL prompt (drop it); the
-                # root task otherwise, e.g. a non-interactive script blocked in wait
-                # (#58689).
-                victim = repl_backend_task()
-                if !(victim isa Task)
-                    at_repl_prompt = @isdefined(active_repl_backend) && active_repl_backend !== nothing
-                    victim = (at_repl_prompt || istaskdone(roottask)) ? nothing : roottask
-                end
+                # Forward it to a task that can observe it.
+                victim = interrupt_victim()
                 if victim isa Task
                     try
                         throwto(victim, e)

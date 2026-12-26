@@ -1874,6 +1874,41 @@ if !Sys.iswindows() && !running_under_rr()
         end
     end
 
+    # The profile listener first runs when the main task blocks, on the same thread with these
+    # options, so the thread then goes idle in the listener. Not on macOS, since every single
+    # SIGINT has to arrive here, and Mach delivers it in another way.
+    Sys.isapple() || @testset "SIGINT while the profile listener ran last, --threads=$threads" for threads in ("1,0", "1,1")
+        # Print with `Core.println`, which does not yield to the listener. If the main task
+        # misses a SIGINT, it says so after a minute.
+        script = """
+            for _ in 1:2
+                try
+                    Core.println("ready")
+                    sleep(60)
+                    Core.println("not interrupted")
+                catch e
+                    Core.println(e isa InterruptException ? "interrupted" : "unexpected")
+                end
+            end
+            """
+        p = open(`$(Base.julia_cmd()) --startup-file=no --threads=$threads -e $script`, "r")
+        watchdog = Timer(_ -> kill(p, Base.SIGKILL), 300)
+        try
+            for _ in 1:2
+                @test readline(p) == "ready"
+                sleep(2) # best-effort: let the thread go idle
+                kill(p, Base.SIGINT)
+                @test readline(p) == "interrupted"
+            end
+            wait(p)
+            @test success(p)
+        finally
+            close(watchdog)
+            process_running(p) && kill(p, Base.SIGKILL)
+            wait(p)
+        end
+    end
+
     @testset "SIGINT to a non-interactive process blocked in sleep" begin
         # Synchronize on a readiness marker printed from user code (proving the
         # runtime is up and the SIGINT handler is armed) rather than a racy fixed
