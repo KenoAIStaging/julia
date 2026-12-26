@@ -4990,6 +4990,47 @@ static int has_typevar_via_flatten_env(jl_value_t *x, jl_tvar_t *t, jl_ivarbindi
     return 0;
 }
 
+// Does `v` contain a tuple type with an element of type `var`? Then `var` isn't `Union{}`, since
+// `Tuple{Union{}}` isn't a valid type. The bounds of inner variables don't count:
+// `Tuple{Vector{Union{}}, Vector{Tuple{Int}}}` is a subtype of
+// `Tuple{Vector{T}, Vector{S} where S>:Tuple{T}} where T`.
+// `inv` is whether `v` is below an invariant parameter.
+static int has_tuple_element(jl_value_t *v, jl_tvar_t *var, int inv) JL_NOTSAFEPOINT
+{
+    // `Vector{Tuple{Any}}` is a subtype of `Vector{Union{Tuple{Any},Tuple{T}}} where T`
+    if (jl_is_uniontype(v))
+        return has_tuple_element(((jl_uniontype_t*)v)->a, var, inv) &&
+               has_tuple_element(((jl_uniontype_t*)v)->b, var, inv);
+    if (jl_is_unionall(v))
+        return ((jl_unionall_t*)v)->var != var &&
+               has_tuple_element(((jl_unionall_t*)v)->body, var, inv);
+    if (jl_is_some_Type(v))
+        return has_tuple_element(jl_some_Type_T(v), var, 1);
+    if (jl_is_vararg(v)) {
+        jl_vararg_t *vm = (jl_vararg_t*)v;
+        if (vm->N) {
+            // `NTuple{0,X}` is `Tuple{}` for every `X`, so the length has to be known
+            if (!jl_is_long(vm->N) || jl_unbox_long(vm->N) <= 0)
+                return 0;
+        }
+        else if (!inv) {
+            // `Tuple{}` is a subtype of `Tuple{Vararg{T}} where T`. But `Vector{Tuple{}}` isn't one
+            // of `Vector{Tuple{Vararg{T}}} where T`.
+            return 0;
+        }
+        return vm->T == (jl_value_t*)var || (vm->T && has_tuple_element(vm->T, var, inv));
+    }
+    if (jl_is_datatype(v)) {
+        int istuple = jl_is_tuple_type(v);
+        for (size_t i = 0; i < jl_nparams(v); i++) {
+            jl_value_t *p = jl_tparam(v, i);
+            if ((istuple && p == (jl_value_t*)var) || has_tuple_element(p, var, inv || !istuple))
+                return 1;
+        }
+    }
+    return 0;
+}
+
 // Caller might not have rooted `res`
 static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbinding_t *vb, jl_unionall_t *u, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -5010,8 +5051,10 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
     }
     // TODO: `vb.occurs_cov == 1`, we could also substitute Tuple{<:X} => Tuple{X},
     // but it may change some ambiguity errors so we don't need to do it yet.
-    else if (cov_count(vb) && is_leaf_bound(vb->ub) && !jl_has_free_typevars(vb->ub)) {
-        // replace T<:x with x in covariant position when possible
+    else if (cov_count(vb) && is_leaf_bound(vb->ub) && !jl_has_free_typevars(vb->ub) &&
+             (vb->occurs_cov || has_tuple_element(res, vb->var, 0))) {
+        // replace T<:x with x in covariant position when possible. An occurrence in the check of a
+        // bound (`cov_diag`) isn't enough for that, since T may be `Union{}`.
         varval = vb->ub;
     }
 
@@ -5409,7 +5452,7 @@ static jl_value_t *intersect_unionall_(jl_value_t *t, jl_unionall_t *u, jl_stenv
             JL_GC_PUSH1(&res);
             vb->ub = omit_bad_union(vb->ub, u->var);
             JL_GC_POP();
-            if (vb->ub == jl_bottom_type && (cov_count(vb) || vb->ub != vb->lb))
+            if (vb->ub == jl_bottom_type && (vb->occurs_cov || vb->ub != vb->lb))
                 res = jl_bottom_type;
         }
     }

@@ -3930,3 +3930,22 @@ let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test !unequal(Type{NTuple{N,Int} where N}, Type{Tuple{Vararg{Int}}})
     @test Type{NTuple{N,Int} where N} == Type{Tuple{Vararg{Int}}}
 end
+
+# `Tuple{T}` is only in the bound of another variable, so `T` can be `Union{}`
+let S = Tuple{Vector{T}, Vector{<:Vector{>:Tuple{T}}}} where T, V = Vector{Vector{Tuple{Int}}}
+    @testintersect(Tuple{Vector, V}, S, Tuple{Vector{T}, V} where T<:Int)
+    @testintersect(Tuple{Vector{<:Vector}, V}, S, Tuple{Vector{Union{}}, V})
+    # `Vector{Tuple{Any}}` is possible with `T == Union{}`, too
+    @testintersect(Tuple{Vector, V, Vector{<:Tuple{Any}}},
+                   Tuple{Vector{T}, Vector{<:Vector{>:Tuple{T}}}, Vector{Union{Tuple{Any},Tuple{T}}}} where T,
+                   Tuple{Vector{T}, V, Vector{Union{Tuple{Any},Tuple{T}}}} where T<:Int)
+end
+# but not if the tuple type is outside of a bound
+@testintersect(Tuple{Vector{<:Tuple{Int}}}, Tuple{Vector{Tuple{T}}} where T, Tuple{Vector{Tuple{Int}}})
+@testintersect(Tuple{Val{2}, Vector{<:Tuple{Vararg{Int}}}},
+               Tuple{Val{N}, Vector{NTuple{N,T}}} where {N,T},
+               Tuple{Val{2}, Vector{Tuple{Int,Int}}})
+# `N` can be 0
+@testintersect(Tuple{Vector, Vector{<:Tuple{Vararg{Int}}}},
+               Tuple{Vector{T}, Vector{NTuple{N,T}}} where {N,T},
+               Tuple{Vector{T}, Vector{NTuple{N,T}}} where {N,T<:Int})
