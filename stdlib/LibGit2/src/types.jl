@@ -1062,6 +1062,9 @@ end
 
 Base.isempty(obj::AbstractGitObject) = (obj.ptr == C_NULL)
 
+# The object belongs to libgit2, and a second wrapper would free it twice
+Base.deepcopy_internal(obj::AbstractGitObject, stackdict::IdDict) = obj
+
 # `GitObject`s must obey the following interface:
 # - `obj.owner` must be a `GitRepo`
 # - `obj.ptr` must be a Ptr{Cvoid}
