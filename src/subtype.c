@@ -6746,6 +6746,31 @@ static jl_value_t *intersect_all(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, in
 
 // type intersection entry points
 
+// The result after giving up. `y` is an upper bound of the intersection. If both are tuple types, elements without
+// type variables in both don't depend on the other ones, so intersect these.
+static jl_value_t *intersect_closed_elements(jl_value_t *x, jl_value_t *y) JL_CANSAFEPOINT
+{
+    jl_value_t *tx = jl_unwrap_unionall(x), *ty = jl_unwrap_unionall(y);
+    if (!jl_is_tuple_type(tx) || !jl_is_tuple_type(ty) || jl_nparams(tx) != jl_nparams(ty) ||
+        jl_is_va_tuple((jl_datatype_t*)tx) || jl_is_va_tuple((jl_datatype_t*)ty))
+        return y;
+    jl_value_t *elt = NULL;
+    jl_svec_t *elts = jl_svec_copy(((jl_datatype_t*)ty)->parameters);
+    JL_GC_PUSH2(&elt, &elts);
+    for (size_t i = 0; i < jl_svec_len(elts) && elt != jl_bottom_type; i++) {
+        if (jl_has_free_typevars(jl_tparam(tx, i)) || jl_has_free_typevars(jl_svecref(elts, i)))
+            continue;
+        elt = jl_type_intersection(jl_tparam(tx, i), jl_svecref(elts, i));
+        jl_svecset(elts, i, elt);
+    }
+    if (elt != jl_bottom_type) {
+        elt = jl_apply_tuple_type(elts, 1);
+        elt = jl_rewrap_unionall_(elt, y);
+    }
+    JL_GC_POP();
+    return elt;
+}
+
 static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_only) JL_CANSAFEPOINT
 {
     jl_stenv_t e;
@@ -6765,6 +6790,8 @@ static jl_value_t *intersect_types(jl_value_t *x, jl_value_t *y, int emptiness_o
     e.inputs[0] = x;
     e.inputs[1] = y;
     jl_value_t *ans = intersect_all(x, y, &e, emptiness_only);
+    if (e.gave_up)
+        ans = intersect_closed_elements(x, y);
     free_stenv(&e);
     return ans;
 }
@@ -6953,6 +6980,8 @@ jl_value_t *jl_type_intersection_env_s(jl_value_t *a, jl_value_t *b, jl_svec_t *
             memset(env, 0, szb*sizeof(void*));
         e.envsz = szb;
         *ans = intersect_all(a, b, &e, 0);
+        if (e.gave_up)
+            *ans = intersect_closed_elements(a, b);
         free_stenv(&e);
         if (*ans == jl_bottom_type) goto bot;
         // TODO: code dealing with method signatures is not able to handle unions, so if

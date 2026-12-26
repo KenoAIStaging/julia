@@ -3386,6 +3386,16 @@ let X = Tuple{Ref{B}, C} where {A, B<:Ref{Ref{A}}, Ref{<:B}<:C<:B},
     Y = Tuple{Ref{Union{B, A}}, C} where {A, B<:Union{Ref{A}, Ref{<:A}}, C<:Ref{Ref{B}}}
     @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
 end
+# if `typeintersect` gives up, elements of tuples without type variables are still intersected
+let X(E...) = Tuple{Vector{S}, Vector{T}, E...} where {T, S<:AbstractVector{T}}, Y(E...) = Tuple{Vector{T}, Vector{S}, E...} where {T, S<:AbstractVector{T}},
+    W(E...) = Tuple{Vector{Vector{Union{}}}, Vector{Union{}}, E...}
+    @test W(Int) <: typeintersect(Y(Int), X(Any)) <: Tuple{Vector, Vector, Int}
+    @test W(Int) <: typeintersect(Y(Vararg{Int}), X(Vararg{Any}))
+    # `U` isn't diagonal, though it would be in `Tuple{U, U} where U`
+    for I in (typeintersect(X(Vector{Any}, Tuple{Any, Any}), Y(Vector{U}, Tuple{U, U}) where U), typeintersect(Y(Vector{U}, Tuple{U, U}) where U, X(Vector{Any}, Tuple{Any, Any})))
+        @test W(Vector{Any}, Tuple{Int, String}) <: I
+    end
+end
 # in an intersection, a check of bounds can lead back to itself
 let X = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{A}}, Y = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{Ref{A}}},
     W = Tuple{Ref{Union{}}, Ref{Union{}}}
