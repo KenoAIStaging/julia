@@ -3120,8 +3120,13 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
                     // all universal quantifiers before all existential qualifiers,
                     // so asking which of these cases we're in is equivalent to
                     // asking whether `B`'s depth is greater than `A`'s depth.
-                    if (yy && yy->depth0 < xx->depth0)
-                        return var_gt((jl_tvar_t*)y, xx->ub, e, param, yy, yinner);
+                    if (yy && yy->depth0 < xx->depth0) {
+                        // `A->ub` can be `B` itself, or a union with `B` as a member, e.g. in `S<:Union{T,Int}`.
+                        // `B` can't be its own lower bound, so compare `A->ub` with it like any other type, which
+                        // only adds the other members. `B` can still get in through one like `Vector{<:B}`.
+                        return jl_has_typevar(xx->ub, (jl_tvar_t*)y) ? subtype(xx->ub, y, e, param) :
+                            var_gt((jl_tvar_t*)y, xx->ub, e, param, yy, yinner);
+                    }
                 }
                 return var_gt((jl_tvar_t*)y, x, e, param, yy, yinner);
             }
