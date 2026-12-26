@@ -1418,7 +1418,21 @@ and [`prepend!`](@ref) and [`pushfirst!`](@ref) for the opposite order.
 function append! end
 
 function append!(a::Vector{T}, items::Union{AbstractVector{<:T},Tuple}) where T
-    items isa Tuple && (items = map(x -> convert(T, x), items))
+    if items isa Tuple
+        items = map(x -> convert(T, x), items)
+    elseif items !== a && mightalias(a, items)
+        # growing at the end can move the data of `a` and unset the old slots, which
+        # another array may still refer to, so copy that array first
+        return @noinline _append_copy!(a, items)
+    end
+    return _append_items!(a, items)
+end
+
+# A function of its own, because the code for the copy would slow down every `append!`.
+# Not `unaliascopy`, which throws if the copy has another type.
+_append_copy!(a::Vector, items::AbstractVector) = _append_items!(a, copy(items))
+
+function _append_items!(a::Vector, items::Union{AbstractVector,Tuple})
     n = Int(length(items))::Int
     _growend!(a, n)
     copyto!(a, length(a)-n+1, items, firstindex(items), n)
@@ -1426,8 +1440,19 @@ function append!(a::Vector{T}, items::Union{AbstractVector{<:T},Tuple}) where T
 end
 
 function append!(a::Vector{T}, x::AbstractVector{<:T}, y::AbstractVector{<:T}, items::AbstractVector{<:T}...) where T
-    # take every length before growing `a`, since a collection may share memory with `a`
     items = (x, y, items...)
+    if any(v -> v !== a && mightalias(a, v), items)
+        # as in the method for one collection
+        return @noinline _append_copies!(a, items)
+    end
+    return _append_all!(a, items)
+end
+
+_append_copies!(a::Vector, items::Tuple) =
+    _append_all!(a, map(v -> v !== a && mightalias(a, v) ? copy(v) : v, items))
+
+function _append_all!(a::Vector, items::Tuple)
+    # take every length before growing `a`, since it may be one of the collections
     ns = map(length, items)
     pos = length(a) + 1
     _growend!(a, sum(ns))
@@ -1438,7 +1463,13 @@ function append!(a::Vector{T}, x::AbstractVector{<:T}, y::AbstractVector{<:T}, i
     return a
 end
 
-append!(a::AbstractVector, iter) = _append!(a, IteratorSize(iter), iter)
+function append!(a::AbstractVector, iter)
+    if a isa Vector && mightalias(a, iter)
+        # `push!` can move the data of `a` and unset the old slots, so copy the array first
+        iter = copy(iter)
+    end
+    return _append!(a, IteratorSize(iter), iter)
+end
 push!(a::AbstractVector, iter...) = append!(a, iter)
 append!(a::AbstractVector, iter...) = (foreach(v -> append!(a, v), iter); a)
 
