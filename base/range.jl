@@ -202,8 +202,16 @@ range_length(len::Integer) = OneTo(len)
 range_stop(stop) = range_start_stop(oftype(stop, 1), stop)
 range_stop(stop::Integer) = range_length(stop)
 
+# `step * (len - 1)`, the distance between the ends of a range that starts or stops at `a`
+_range_span(a, step, len::Integer) = _range_wrapping_mul(step, len - oneunit(len))
+function _range_span(a, step, len::Unsigned)
+    # the elements are unsigned if and only if this is
+    T = promote_type(typeof(a), typeof(step), typeof(len))
+    return _index_diff_mul(T, len, oneunit(len), step)
+end
+
 function range_step_stop_length(step, a, len::Integer)
-    start = _range_wrapping_sub(a, _range_wrapping_mul(step, len - oneunit(len)))
+    start = _range_wrapping_sub(a, _range_span(a, step, len))
     if start isa Signed
         # overflow in recomputing length from stop is okay
         return StepRange{typeof(start),typeof(step)}(start, step, convert(typeof(start), a))
@@ -236,7 +244,7 @@ end
 range_start_stop(start, stop) = start:stop
 
 function range_start_step_length(a, step, len::Integer)
-    stop = _range_wrapping_add(a, _range_wrapping_mul(step, len - oneunit(len)))
+    stop = _range_wrapping_add(a, _range_span(a, step, len))
     if stop isa Signed
         # overflow in recomputing length from stop is okay
         return StepRange{typeof(stop),typeof(step)}(convert(typeof(stop), a), step, stop)
@@ -987,14 +995,31 @@ let BitInteger64 = Union{Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64} # fo
     end
 end
 
+# `(i - j) * step` for two indices `i` and `j` of a range with elements of type `T`
+_index_diff_mul(::Type, i::Integer, j::Integer, step) = (i - j) * step
+function _index_diff_mul(::Type{T}, i::L, j::L, step::S) where {T, L<:Unsigned, S}
+    if T <: Union{L, Rational{L}, Complex{L}, Complex{Rational{L}}}
+        # the elements are unsigned like the indices, so they wrap around in the same way
+        return _range_wrapping_mul(_range_wrapping_sub(i, j), step)
+    elseif promote_type(L, S) === S
+        # `step` is a float, for example. An `L` can't represent a negative difference, so
+        # negate the product instead. (With the integers below, this would be slower.)
+        y = ifelse(i < j, j - i, i - j) * step
+        return i < j ? -y : y
+    end
+    # The product of an `L` and a negative integer would be unsigned and wrap around.
+    # (No index needs all bits of a `UInt128`, and `BigInt` could change the element type.)
+    D = L === UInt128 ? Int128 : signed(widen(L))
+    return (D(i) - D(j)) * step
+end
+
 # unsafe_getindex is separate to make it useful even when running with --check-bounds=yes
 # it assumes the index is inbounds but does not segfault even if the index is out of bounds.
 # it does not check if the index isa bool.
 unsafe_getindex(v::OneTo{T}, i::Integer) where T = convert(T, i)
 unsafe_getindex(v::AbstractRange{T}, i::Integer) where T = convert(T, first(v) + (i - oneunit(i))*step_hp(v))
 function unsafe_getindex(r::StepRangeLen{T}, i::Integer) where T
-    u = oftype(r.offset, i) - r.offset
-    convert(T, (r.ref + u*r.step))
+    convert(T, r.ref + _index_diff_mul(T, oftype(r.offset, i), r.offset, r.step))
 end
 unsafe_getindex(r::LinRange, i::Integer) = lerpi(i-oneunit(i), r.lendiv, r.start, r.stop)
 
@@ -1115,9 +1140,8 @@ function getindex(r::StepRangeLen{T}, s::OrdinalRange{S}) where {T, S<:Integer}
     end
 end
 
-function _getindex_hiprec(r::StepRangeLen, i::Integer)  # without rounding by T
-    u = oftype(r.offset, i) - r.offset
-    r.ref + u*r.step
+function _getindex_hiprec(r::StepRangeLen{T}, i::Integer) where T  # without rounding by T
+    r.ref + _index_diff_mul(T, oftype(r.offset, i), r.offset, r.step)
 end
 
 function getindex(r::LinRange{T}, s::OrdinalRange{S}) where {T, S<:Integer}
