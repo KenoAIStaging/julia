@@ -10375,11 +10375,15 @@ static jl_llvm_functions_t
         return jl_path_is_tracked(file.data());
     };
     bool mod_is_tracked = in_tracked_path(ctx.file);
-    // Treat an unknown-module frame with an absolute path as user code. This
-    // preserves user macro coverage but can misclassify absolute sysimage paths.
-    auto frame_is_user_code = [&] (jl_module_t *modu, StringRef file) {
-        if (modu == NULL)
-            return mod_is_user_mod && jl_isabspath(file.data());
+    // A frame without a module (a macro expansion or generated code) belongs to the
+    // method around it, which may be inlined into a function of another module.
+    // Sysimage sources, such as those of Base's macros, have relative paths.
+    auto frame_is_user_code = [&] (jl_module_t *modu, jl_module_t *enclosing, StringRef file) {
+        if (modu == NULL) {
+            if (!jl_isabspath(file.data()))
+                return false;
+            modu = enclosing;
+        }
         if (modu == ctx.module)
             return mod_is_user_mod;
         return in_user_mod(modu);
@@ -10410,6 +10414,7 @@ static jl_llvm_functions_t
     // toplevel code has no CodeInstance for a backtrace to rebuild its frames from
     const bool inline_scopes = ctx.params->debug_info_inline_scopes || !jl_is_method(ctx.linfo->def.method);
     auto update_lineinfo = [&](size_t outerpc) {
+        jl_module_t *enclosing = ctx.module; // of the innermost frame so far that has a module
         std::function<bool(jl_debuginfo_t *, jl_value_t *, size_t, size_t, bool)>
             append_lineinfo = [&](jl_debuginfo_t *debuginfo, jl_value_t *func, size_t to,
                                   size_t pc, bool innermost) -> bool {
@@ -10433,6 +10438,8 @@ static jl_llvm_functions_t
                     DebugLineTable info;
                     info.edgeid = to;
                     jl_module_t *modu = func ? jl_debuginfo_module1(func) : NULL;
+                    if (modu != NULL)
+                        enclosing = modu;
                     info.file = jl_cdi_file(debuginfo);
                     info.line = i;
                     if (pc > 0 && jl_is_string(debuginfo->linetable))
@@ -10446,7 +10453,7 @@ static jl_llvm_functions_t
                     }
                     if (info.file.empty())
                         info.file = "<missing>";
-                    info.is_user_code = frame_is_user_code(modu, info.file);
+                    info.is_user_code = frame_is_user_code(modu, enclosing, info.file);
                     if (debug_enabled && !inline_scopes) {
                         if (new_lineinfo.empty()) {
                             DIScope *scope = SP;
@@ -10647,20 +10654,23 @@ static jl_llvm_functions_t
     };
     if (coverage_mode != JL_LOG_NONE) {
         // record all lines that could be covered
-        std::function<void(jl_debuginfo_t *debuginfo, jl_value_t *func)> record_line_exists = [&](jl_debuginfo_t *debuginfo, jl_value_t *func) {
+        std::function<void(jl_debuginfo_t *debuginfo, jl_value_t *func, jl_module_t *enclosing)>
+            record_line_exists = [&](jl_debuginfo_t *debuginfo, jl_value_t *func, jl_module_t *enclosing) {
             if (!jl_is_symbol(debuginfo->def)) // this is a path
                 func = debuginfo->def; // this is inlined
+            jl_module_t *modu = func ? jl_debuginfo_module1(func) : NULL;
+            if (modu != NULL)
+                enclosing = modu;
             for (size_t i = 0; i < jl_svec_len(debuginfo->edges); i++) {
                 jl_debuginfo_t *edge = (jl_debuginfo_t*)jl_svecref(debuginfo->edges, i);
-                record_line_exists(edge, NULL);
+                record_line_exists(edge, NULL, enclosing);
             }
             while (jl_is_debuginfo(debuginfo->linetable))
                 debuginfo = (jl_debuginfo_t*)debuginfo->linetable;
-            jl_module_t *modu = func ? jl_debuginfo_module1(func) : NULL;
             StringRef file = jl_cdi_file(debuginfo);
             if (file.empty())
                 file = "<missing>";
-            bool is_user_code = frame_is_user_code(modu, file);
+            bool is_user_code = frame_is_user_code(modu, enclosing, file);
             if (do_coverage(is_user_code, file)) {
                 int32_t extraline = jl_cdi_external_firstline(debuginfo);
                 if (extraline != -1)
@@ -10681,7 +10691,7 @@ static jl_llvm_functions_t
                 }
             }
         };
-        record_line_exists(src->debuginfo, (jl_value_t*)lam);
+        record_line_exists(src->debuginfo, (jl_value_t*)lam, ctx.module);
     }
 
     come_from_bb[0] = ctx.builder.GetInsertBlock();
