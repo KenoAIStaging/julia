@@ -111,3 +111,8 @@ The only changes in edition 1.14 are parsing changes.
 - Wrapping arithmetic operators (e.g. `+%`) are now supported
 - Space-separated macrocall arguments may now span multiple lines when the
   macrocall is wrapped with parentheses
+
+### 1.15
+
+- `import A: ..` imports the function named `..` from `A`; older editions require
+  parentheses, as in `import A: (..)`

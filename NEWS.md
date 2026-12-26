@@ -4,6 +4,9 @@ Julia v1.15 Release Notes
 New language features
 ---------------------
 
+* In edition 1.15, a function named `..` can be imported without parentheses, as in `import A: ..` or
+  `using A: .., x`. Older editions only accept `import A: (..)` ([#29131]).
+
 Language changes
 ----------------
 
