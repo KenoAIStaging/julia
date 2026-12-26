@@ -27,6 +27,10 @@ end
 
 bindingexpr(x) = Expr(:call, Binding, splitexpr(x)...)
 
+# `bindingexpr` creates a call of this method for `x.v` if `x` turns out not to be a module.
+Binding(@nospecialize(x), v::Symbol) = error("Could not find something to document: ",
+    "`$v` is a property of an object of type `$(typeof(x))`, not a name in a module.")
+
 defined(b::Binding) = invokelatest(isdefinedglobal, b.mod, b.var)
 resolve(b::Binding) = invokelatest(getglobal, b.mod, b.var)
 

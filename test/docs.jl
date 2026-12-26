@@ -514,6 +514,16 @@ end
 @test_throws ErrorException @doc("...", "error")
 @test_throws ErrorException @doc("...", @time 0)
 
+# Only names in a module can be documented (#25529)
+mutable struct NotAModule25529
+    x::Int
+end
+let msg(T) = "Could not find something to document: `x` is a property of an object of type `$T`, not a name in a module."
+    obj = NotAModule25529(0)
+    @test_throws msg(NotAModule25529) @doc("...", obj.x = 1)
+    @test_throws msg(DataType) @doc("...", NotAModule25529.x)
+end
+
 # test that when no docs exist, they fallback to
 # the docs for the typeof(value)
 let d1 = @doc(DocsTest.val)

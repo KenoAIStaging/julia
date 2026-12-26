@@ -162,6 +162,72 @@ end
     @test endswith(get_help_standard("ParametricStruct.not_a_field"), "ParametricStruct` has field `field_y`.\n")
 end
 
+module FieldAccessHelp
+    using Markdown
+    "Documented docstring"
+    struct Documented{T}
+        "field a docstring"
+        a::T
+        b
+    end
+    "callback(::Int) docstring"
+    callback(::Int) = 1
+    "callback(::String) docstring"
+    callback(::String) = 2
+    struct CustomDocs
+        n
+    end
+    Base.Docs.getdoc(c::CustomDocs) = Markdown.parse("CustomDocs number $(c.n)")
+    struct OwnDocMethod end # like the objects of PyCall
+    Base.Docs.doc(::OwnDocMethod) = Markdown.parse("OwnDocMethod docs")
+    Base.Docs.getdoc(::OwnDocMethod) = error("no docs")
+    mutable struct Undefined
+        x
+        Undefined() = new()
+    end
+    struct Properties end
+    Base.getproperty(::Properties, name::Symbol) =
+        name === :callback ? callback : error("no property $name")
+    calls = 0
+    documented() = (global calls += 1; Documented{Int}(1, CustomDocs(7)))
+end
+@testset "help for fields of any type or object (#51180, #29478)" begin
+    help(input) = string(Core.eval(FieldAccessHelp, REPL.helpmode(IOBuffer(), input, FieldAccessHelp)))
+    helpdoc(input) = string(Core.eval(FieldAccessHelp, :(@doc $(Meta.parse(input)))))
+    D = "$FieldAccessHelp.Documented"
+
+    # The type doesn't have to be a plain name
+    for T in ("Documented{Int}", "(Documented{T} where T)", "typeof(documented())")
+        @test help("$T.a") == "field a docstring\n"
+    end
+    @test helpdoc("Documented{Int}.a") == "field a docstring\n"
+    @test help("Documented{Int}.c") == "`$D{$Int}` has fields `a`, and `b`.\n"
+    @test help("@NamedTuple{a::Int}.b") == "`@NamedTuple{a::$Int}` has field `a`.\n"
+
+    # A field of an object: its docstring, or else help for the value
+    @test help("Documented(1, 2).a") == "field a docstring\n"
+    @test helpdoc("Documented(1, 2).a") == "field a docstring\n"
+    @test help("Documented(1, 2).b") == get_help_standard("$Int")
+    @test help("Documented(1, callback).b(\"\")") == "callback(::String) docstring\n"
+    @test help("Documented(1, CustomDocs(3)).b") == "CustomDocs number 3\n"
+    @test help("Documented(1, CustomDocs(3)).b(1)") == "CustomDocs number 3\n"
+    @test help("Documented(1, OwnDocMethod()).b") == "OwnDocMethod docs\n"
+    @test help("Properties().callback(1)") == "callback(::Int) docstring\n"
+    @test help("(; x = Documented(1, 2)).x.a") == "field a docstring\n"
+
+    # No such field or property, or no value
+    @test help("Documented(1, 2).c") == "`$D{$Int}` has fields `a`, and `b`.\n"
+    @test help("Undefined().x") == "`$FieldAccessHelp.Undefined` has field `x`.\n"
+    @test help("Properties().x") == "`$FieldAccessHelp.Properties` has no fields.\n"
+    @test help("(; x = 1).y") == "`@NamedTuple{x::$Int}` has field `x`.\n"
+    @test help("(; x = 1).\"x\"") == "`@NamedTuple{x::$Int}` has field `x`.\n"
+
+    # The object is evaluated only once
+    FieldAccessHelp.calls = 0
+    @test help("documented().b") == "CustomDocs number 7\n"
+    @test FieldAccessHelp.calls == 1
+end
+
 module InternalWarningsTests
 
     module A
@@ -203,6 +269,7 @@ module InternalWarningsTests
         @test startswith(docstring("A.B2.C.d"), prefix(["A.B2", "A.B2.C", "A.B2.C.d"]))
         @test startswith(docstring("A.B2.C.e"), prefix(["A.B2", "A.B2.C"]))
         @test docstring("A.B3") == "No docstring or readme file found for public module `$(@__MODULE__).A.B3`.\n\nModule does not have any public names.\n"
+        @test startswith(docstring("A.B.c()"), prefix(["A.B.c"]))
     end
 end
 
