@@ -210,6 +210,8 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int intersection;         // true iff subtype is being called from intersection
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
     int in_bound;             // when intersecting the bound of a variable
+    int optional;             // when intersecting members of a union, which can match others instead, or
+                              // the elements of a `Vararg`, which can be empty
     int ignore_lb_required;   // true while checking a variable's declared bound
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
                               // UnionAll var can only alias one already in `vars`;
@@ -3658,6 +3660,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->intersection = 0;
     e->triangular = 0;
     e->in_bound = 0;
+    e->optional = 0;
     e->ignore_lb_required = 0;
     e->closed_inputs = 0;
     e->inputs[0] = e->inputs[1] = NULL;
@@ -4475,8 +4478,11 @@ static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t 
             e->vars = NULL;
         }
         jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
+        int save_optional = e->optional;
+        e->optional = 1;
         a = R ? intersect_all(x, u->a, e, 0) : intersect_all(u->a, x, e, 0);
         b = R ? intersect_all(x, u->b, e, 0) : intersect_all(u->b, x, e, 0);
+        e->optional = save_optional;
         pop_unionstate(&e->Runions, &oldRunions);
         if (vars) e->vars = vars;
         jl_value_t *i = simple_join(a,b);
@@ -5797,6 +5803,8 @@ static jl_value_t *intersect_tuple(jl_datatype_t *xd, jl_datatype_t *yd, jl_sten
             jl_savedenv_t se;
             save_env(e, &se, 1);
             e->vararg_elements++;
+            int save_optional = e->optional;
+            e->optional = 1;
             ii = intersect_varargs((jl_vararg_t*)xi,
                                    (jl_vararg_t*)yi,
                                    lly - llx, // xi's offset: {A^n...,Vararg{T,N}} ∩ {Vararg{S,M}}
@@ -5804,6 +5812,7 @@ static jl_value_t *intersect_tuple(jl_datatype_t *xd, jl_datatype_t *yd, jl_sten
                                    e,
                                    param);
             e->vararg_elements--;
+            e->optional = save_optional;
             if (ii == jl_bottom_type)
                 restore_env(e, &se, 1);
             free_env(&se);
@@ -6257,8 +6266,13 @@ static jl_value_t *intersect(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_par
                 }
                 else if (var_always_occurs_as_parameter(xub, (jl_tvar_t*)y, 0) ||
                          var_always_occurs_as_parameter(yub, (jl_tvar_t*)x, 0)) {
-                    // special case for X<:Val{Y} ∩ Y
+                    // special case for X<:Val{Y} ∩ Y. Both can be `Union{}`, so make it the upper bound of both.
+                    // This misses types like `S` with `struct S <: Ref{S} end` for X<:Ref{Y} ∩ Y.
+                    // Don't set anything if the two don't have to be equal: if they are in the bounds of other vars,
+                    // which can be `Union{}` instead, or optional (see `jl_stenv_t`).
                     ccheck = 0;
+                    if (xoffset == 0 && !e->in_bound && !e->optional && subtype_in_env_existential(x, jl_bottom_type, e))
+                        (void)subtype_in_env_existential(y, jl_bottom_type, e);
                 }
                 else if (yub == xub ||
                     (subtype_by_bounds(xlb, yub, e) && subtype_by_bounds(ylb, xub, e))) {

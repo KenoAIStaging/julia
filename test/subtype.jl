@@ -3939,6 +3939,24 @@ let A = Tuple{Problem65566, Int, Union{C1, C2}} where {
     @test @elapsed(typeintersect(A, B)) < 10
 end
 
+# `B<:Vector{A}` and `A` can only be equal if they are `Union{}`
+@testintersect((Tuple{Ref{A}, Ref{A}} where A), (Tuple{Ref{B}, Ref{A}} where {A, B<:Vector{A}}), Tuple{Ref{Union{}}, Ref{Union{}}})
+# but `Ref{A}` and `Ref{B}` don't need a common type if they are only upper bounds
+@test NTuple{3, Ref{Union{}}} <: typeintersect(
+    Tuple{Ref{B}, A, Ref{B}} where {A, B<:Ref{A}},
+    Tuple{Ref{A}, Ref{B}, Ref{C}} where {A, A<:B<:Union{Ref{A}, A}, A<:C<:Ref{A}})
+# nor if `B` can match another member of the union
+let X = Tuple{Ref{Union{Vector{A}, Vector{B}}}, Ref{B}} where {A, B<:Val{A}},
+    Y = Tuple{Ref{Union{Vector{A}, Vector{Int}}}, Ref{A}} where A
+    @test Tuple{Ref{Union{Vector{Int}, Vector{Val{Int}}}}, Ref{Val{Int}}} <: typeintersect(X, Y)
+end
+# or if there may be no elements
+@test Tuple{Ref{Int}} <: typeintersect(
+    Tuple{Ref{A}, Vararg{Ref{B}}} where {A, B<:Vector{A}}, Tuple{Ref{A}, Vararg{Ref{A}}} where A)
+@test Tuple{Ref{Int}, Ref{Tuple{}}} <: typeintersect(
+    Tuple{Ref{A}, Ref{Tuple{Vararg{Ref{B}, N}}}} where {A, B<:Vector{A}, N},
+    Tuple{Ref{A}, Ref{Tuple{Vararg{Ref{A}, N}}}} where {A, N})
+
 # `obviously_unequal` looks inside `Type{X}`
 let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test unequal(Type{Int}, Type{Integer})
