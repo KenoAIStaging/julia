@@ -320,8 +320,8 @@ T[(x,y) for x in xs, y in ys]
 13  (call top.not_int %₁₂)
 14  (gotoifnot %₁₃ label₄₈)
 15  slot₂/
-16  (= slot₃/y (call core.getfield %₁₅ 1))
-17  (call core.getfield %₁₅ 2)
+16  (call core.getfield %₁₅ 2)
+17  (= slot₃/y (call core.getfield %₁₅ 1))
 18  (= slot₄/ (call top.iterate %₁))
 19  slot₄/
 20  (call core.=== %₁₉ core.nothing)
@@ -330,8 +330,8 @@ T[(x,y) for x in xs, y in ys]
 23  slot₃/y
 24  (= slot₅/y %₂₃)
 25  slot₄/
-26  (= slot₆/x (call core.getfield %₂₅ 1))
-27  (call core.getfield %₂₅ 2)
+26  (call core.getfield %₂₅ 2)
+27  (= slot₆/x (call core.getfield %₂₅ 1))
 28  (call core.tuple slot₆/x slot₅/y)
 29  (gotoifnot %₅ label₃₂)
 30  (call top.push! %₇ %₂₈)
@@ -340,13 +340,13 @@ T[(x,y) for x in xs, y in ys]
 33  (call top.setindex! %₇ %₂₈ %₃₂)
 34  slot₁/
 35  (= slot₁/ (call top.add_int %₃₄ 1))
-36  (= slot₄/ (call top.iterate %₁ %₂₇))
+36  (= slot₄/ (call top.iterate %₁ %₂₆))
 37  slot₄/
 38  (call core.=== %₃₇ core.nothing)
 39  (call top.not_int %₃₈)
 40  (gotoifnot %₃₉ label₄₂)
 41  (goto label₂₃)
-42  (= slot₂/ (call top.iterate %₂ %₁₇))
+42  (= slot₂/ (call top.iterate %₂ %₁₆))
 43  slot₂/
 44  (call core.=== %₄₃ core.nothing)
 45  (call top.not_int %₄₄)
