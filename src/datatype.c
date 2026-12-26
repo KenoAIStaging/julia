@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include "julia.h"
 #include "julia_internal.h"
+#include "builtin_proto.h"
 #include "julia_assert.h"
 #include "julia_gcext.h"
 
@@ -1041,12 +1042,9 @@ JL_DLLEXPORT jl_datatype_t *jl_new_datatype(
     return t;
 }
 
-JL_DLLEXPORT jl_datatype_t *jl_new_primitivetype(jl_value_t *name, jl_module_t *module,
-                                                 jl_datatype_t *super,
-                                                 jl_svec_t *parameters, size_t nbits)
+// Make the new type `bt`, whose parameters are set, a primitive type
+static void jl_set_primitivetype(jl_datatype_t *bt, size_t nbits) JL_NOTSAFEPOINT
 {
-    jl_datatype_t *bt = jl_new_datatype((jl_sym_t*)name, module, super, parameters,
-                                        jl_emptysvec, jl_emptysvec, jl_emptysvec, 0, 0, 0);
     uint32_t nbytes = (nbits + 7) / 8;
     uint32_t alignm = next_power_of_two(nbytes);
 # if defined(_CPU_X86_) && !defined(_OS_WINDOWS_)
@@ -1069,7 +1067,7 @@ JL_DLLEXPORT jl_datatype_t *jl_new_primitivetype(jl_value_t *name, jl_module_t *
     bt->isprimitivetype = 1;
     bt->ismutationfree = 1;
     bt->isidentityfree = 1;
-    bt->isbitstype = (parameters == jl_emptysvec);
+    bt->isbitstype = (bt->parameters == jl_emptysvec);
     // Round the value bytes up to a multiple of the alignment, so that `Core.sizeof`
     // is the allocation size; the trailing bytes are padding. Up to 64 bits this is
     // how C lays out `_BitInt(N)`.
@@ -1077,7 +1075,27 @@ JL_DLLEXPORT jl_datatype_t *jl_new_primitivetype(jl_value_t *name, jl_module_t *
     uint8_t unused_bits = (uint8_t)(size * 8 - nbits);
     bt->layout = jl_get_layout(size, 0, 0, alignm, unused_bits != 0, 1, 0, unused_bits, NULL, NULL);
     bt->instance = NULL;
+}
+
+JL_DLLEXPORT jl_datatype_t *jl_new_primitivetype(jl_value_t *name, jl_module_t *module,
+                                                 jl_datatype_t *super,
+                                                 jl_svec_t *parameters, size_t nbits)
+{
+    jl_datatype_t *bt = jl_new_datatype((jl_sym_t*)name, module, super, parameters,
+                                        jl_emptysvec, jl_emptysvec, jl_emptysvec, 0, 0, 0);
+    jl_set_primitivetype(bt, nbits);
     return bt;
+}
+
+// The number of bits in the definition of the primitive type `name`
+size_t jl_check_primitivetype_nbits(jl_value_t *vnb, jl_sym_t *name)
+{
+    if (!jl_is_long(vnb))
+        jl_errorf("invalid declaration of primitive type %s", jl_symbol_name(name));
+    ssize_t nb = jl_unbox_long(vnb);
+    if (nb < 1 || nb >= (1 << 23))
+        jl_errorf("invalid number of bits in primitive type %s", jl_symbol_name(name));
+    return nb;
 }
 
 JL_DLLEXPORT jl_datatype_t * jl_new_foreign_type(jl_sym_t *name,
@@ -2579,7 +2597,7 @@ static int is_typename_reachable(jl_value_t *t, jl_typename_t *target, htable_t 
 }
 
 // Forward declaration
-static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map) JL_CANSAFEPOINT;
+static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map, jl_array_t *roots) JL_CANSAFEPOINT;
 
 // Return the first typegroup placeholder TypeVar referenced by `t`, or NULL.
 // Used to reject group-member references in positions where they cannot be
@@ -2616,6 +2634,8 @@ static jl_tvar_t *find_typegroup_ref(jl_value_t *t, htable_t *subst_map) JL_NOTS
             return found;
         return vm->N ? find_typegroup_ref(vm->N, subst_map) : NULL;
     }
+    if (jl_is_some_Type(t))
+        return find_typegroup_ref(jl_some_Type_T(t), subst_map);
     if (jl_is_datatype(t)) {
         jl_svec_t *params = ((jl_datatype_t*)t)->parameters;
         size_t n = jl_svec_len(params);
@@ -2629,8 +2649,9 @@ static jl_tvar_t *find_typegroup_ref(jl_value_t *t, htable_t *subst_map) JL_NOTS
 }
 
 
-// Resolve type references, substituting TypeVars/TypeApps with their resolved DataTypes
-static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
+// Resolve type references, substituting TypeVars/TypeApps with their resolved DataTypes.
+// The results that are added to `subst_map` for later occurrences are rooted by `roots`.
+static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map, jl_array_t *roots)
 {
     // TypeVar -> look up in substitution map
     if (jl_is_typevar(t)) {
@@ -2642,15 +2663,16 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
         // the TypeVar if so, and record the mapping so that occurrences of
         // the old var (e.g. in a UnionAll body) resolve to the same new var.
         jl_tvar_t *tv = (jl_tvar_t*)t;
-        jl_value_t *lb = NULL, *ub = NULL;
-        JL_GC_PUSH2(&lb, &ub);
-        lb = resolve_type_refs(tv->lb, subst_map);
-        ub = resolve_type_refs(tv->ub, subst_map);
+        jl_value_t *lb = NULL, *ub = NULL, *result = NULL;
+        JL_GC_PUSH3(&lb, &ub, &result);
+        lb = resolve_type_refs(tv->lb, subst_map, roots);
+        ub = resolve_type_refs(tv->ub, subst_map, roots);
         if (lb == tv->lb && ub == tv->ub) {
             JL_GC_POP();
             return t;
         }
-        jl_value_t *result = (jl_value_t*)jl_new_typevar(tv->name, lb, ub);
+        result = (jl_value_t*)jl_new_typevar(tv->name, lb, ub);
+        jl_array_ptr_1d_push(roots, result);
         ptrhash_put(subst_map, t, result);
         JL_GC_POP();
         return result;
@@ -2662,44 +2684,32 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
         jl_value_t *cached = (jl_value_t*)ptrhash_get(subst_map, t);
         if (cached != HT_NOTFOUND)
             return cached;
-        // Collect params from the nested TypeApp chain
-        // TypeApp(TypeApp(head, p1), p2) => head, [p1, p2]
+        // Collect the arguments from the nested TypeApp chain
+        // TypeApp(TypeApp(head, p1), p2) => [head, p1, p2]
         jl_value_t *head = t;
-        size_t n = 0;
+        size_t n = 1;
         while (jl_is_typeapp(head)) {
             n++;
             head = ((jl_typeapp_t*)head)->head;
         }
-        JL_GC_PUSH1(&head);
-        jl_value_t **resolved;
-        JL_GC_PUSHARGS(resolved, n);
-        // Walk the chain again to collect and resolve params
+        jl_value_t **args;
+        JL_GC_PUSHARGS(args, n);
+        // Walk the chain again to resolve the params
         jl_value_t *cur = t;
-        for (size_t i = n; i > 0; i--) {
+        for (size_t i = n - 1; i > 0; i--) {
             jl_typeapp_t *ta = (jl_typeapp_t*)cur;
-            resolved[i - 1] = resolve_type_refs(ta->param, subst_map);
+            args[i] = resolve_type_refs(ta->param, subst_map, roots);
             cur = ta->head;
         }
-        jl_value_t *result;
-        // Special case: Union is stored as TypeApp with head == Union
-        if (head == (jl_value_t*)jl_uniontype_type) {
-            result = jl_type_union(resolved, n);
-        } else {
-            // Resolve the head type
-            head = resolve_type_refs(head, subst_map);
-            // Applying a TypeVar is invalid, as in jl_f_apply_type
-            if (jl_is_typevar(head))
-                jl_type_error("Type{...} expression", (jl_value_t*)jl_unionall_type, head);
-            // For parametric types, we need the wrapper (UnionAll), not the DataType
-            if (jl_is_datatype(head) && ((jl_datatype_t*)head)->name->wrapper != NULL) {
-                head = ((jl_datatype_t*)head)->name->wrapper;
-            }
-            result = jl_apply_type(head, resolved, n);
-        }
+        args[0] = resolve_type_refs(head, subst_map, roots);
+        // Unlike `jl_apply_type`, this checks the parameters and can apply a `Vararg`.
+        // (`X{A}{B}` has the same `TypeApp`s as `X{A,B}`, and is applied like it.)
+        jl_value_t *result = jl_f_apply_type(NULL, args, n);
+        args[0] = result; // keep it rooted
         // Cache the result
+        jl_array_ptr_1d_push(roots, result);
         ptrhash_put(subst_map, t, result);
-        JL_GC_POP();  // resolved
-        JL_GC_POP();  // head
+        JL_GC_POP();
         return result;
     }
 
@@ -2710,8 +2720,8 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
         JL_GC_PUSH2(&var, &body);
         // Resolve the var first so that occurrences of the old var in the
         // body get substituted with the rebuilt one.
-        var = resolve_type_refs((jl_value_t*)ua->var, subst_map);
-        body = resolve_type_refs(ua->body, subst_map);
+        var = resolve_type_refs((jl_value_t*)ua->var, subst_map, roots);
+        body = resolve_type_refs(ua->body, subst_map, roots);
         if (var == (jl_value_t*)ua->var && body == ua->body) {
             JL_GC_POP();
             return t;
@@ -2725,9 +2735,9 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
     // Regular Union -> resolve each member if needed
     if (jl_is_uniontype(t)) {
         jl_uniontype_t *u = (jl_uniontype_t*)t;
-        jl_value_t *a = resolve_type_refs(u->a, subst_map);
+        jl_value_t *a = resolve_type_refs(u->a, subst_map, roots);
         JL_GC_PUSH1(&a);
-        jl_value_t *b = resolve_type_refs(u->b, subst_map);
+        jl_value_t *b = resolve_type_refs(u->b, subst_map, roots);
         if (a == u->a && b == u->b) {
             JL_GC_POP();
             return t;
@@ -2741,15 +2751,26 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
     // Vararg -> resolve T and N if needed
     if (jl_is_vararg(t)) {
         jl_vararg_t *vm = (jl_vararg_t*)t;
-        jl_value_t *T = vm->T ? resolve_type_refs(vm->T, subst_map) : NULL;
+        jl_value_t *T = vm->T ? resolve_type_refs(vm->T, subst_map, roots) : NULL;
         jl_value_t *N = NULL;
         JL_GC_PUSH2(&T, &N);
-        N = vm->N ? resolve_type_refs(vm->N, subst_map) : NULL;
+        N = vm->N ? resolve_type_refs(vm->N, subst_map, roots) : NULL;
         if (T == vm->T && N == vm->N) {
             JL_GC_POP();
             return t;
         }
         jl_value_t *result = (jl_value_t*)jl_wrap_vararg(T, N, 1, 0);
+        JL_GC_POP();
+        return result;
+    }
+
+    // Type or TypeEgal -> resolve the parameter if needed
+    if (jl_is_some_Type(t)) {
+        jl_value_t *T = resolve_type_refs(jl_some_Type_T(t), subst_map, roots);
+        if (T == jl_some_Type_T(t))
+            return t;
+        JL_GC_PUSH1(&T);
+        jl_value_t *result = jl_is_typeegal(t) ? jl_wrap_TypeEgal(T) : (jl_value_t*)jl_wrap_Type(T);
         JL_GC_POP();
         return result;
     }
@@ -2766,7 +2787,7 @@ static jl_value_t *resolve_type_refs(jl_value_t *t, htable_t *subst_map)
         JL_GC_PUSHARGS(resolved, n);
         for (size_t i = 0; i < n; i++) {
             jl_value_t *orig = jl_svecref(params, i);
-            resolved[i] = resolve_type_refs(orig, subst_map);
+            resolved[i] = resolve_type_refs(orig, subst_map, roots);
             if (resolved[i] != orig)
                 changed = 1;
         }
@@ -2921,6 +2942,9 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
 
     // Steps 1-4: Create types, resolve references using subst_map
     { JL_TRY {
+        jl_array_t *roots = jl_alloc_vec_any(0); // see `resolve_type_refs`
+        JL_GC_PUSH1(&roots);
+
         // Step 1: Create empty DataTypes for each type in the typegroup
         for (size_t i = 0; i < n; i++) {
             jl_tvar_t *tv = (jl_tvar_t*)jl_svecref(typevars, i);
@@ -2929,10 +2953,15 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
 
             // Read struct info fields:
             // 0: parameters, 1: fieldnames, 2: fieldattrs, 3: mutabl, 4: min_initialized, 5: super, 6: fieldtypes
+            // An abstract or primitive type, which can only be defined alone, has no fields, and also
+            // 7: the symbol `abstract` or `primitive`, 8: the number of bits of a primitive type
             jl_svec_t *fieldnames = (jl_svec_t*)jl_svecref(info, 1);
             int mutabl = jl_unbox_bool(jl_svecref(info, 3));
             int min_initialized = (int)jl_unbox_long(jl_svecref(info, 4));
-            int abstract = 0;  // typegroup structs are not abstract
+            jl_value_t *kind = jl_svec_len(info) > 7 ? jl_svecref(info, 7) : NULL;
+            if (kind != NULL && n != 1)
+                jl_error("typegroup only supports struct definitions");
+            int abstract = kind == (jl_value_t*)jl_symbol("abstract");
 
             // Root tv, info, fieldnames across allocations
             JL_GC_PUSH3(&tv, &info, &fieldnames);
@@ -2982,7 +3011,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
                     // TypeVar is applied (e.g. the `F{Int}` in `T<:F{Int}`),
                     // and resolving it raises the error that would have been
                     // raised without the deferral.
-                    if (resolve_type_refs(p, &subst_map) != p)
+                    if (resolve_type_refs(p, &subst_map, roots) != p)
                         jl_errorf("invalid type parameter bound in definition of %s: "
                                   "bound of %s is not a type",
                                   jl_symbol_name(tv->name),
@@ -2991,6 +3020,8 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             }
 
             jl_gc_write(datatypes[i], datatypes[i]->parameters, jl_svec_t, params);
+            if (jl_svec_len(info) > 8)
+                jl_set_primitivetype(datatypes[i], jl_check_primitivetype_nbits(jl_svecref(info, 8), tv->name));
 
             // Create wrapper UnionAll chain
             if (datatypes[i]->name->wrapper == NULL) {
@@ -3045,7 +3076,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
                 const char *type_name = jl_symbol_name(tv->name);
                 jl_value_t *resolved_super = NULL;
                 JL_GC_PUSH3(&tv, &super, &resolved_super);
-                resolved_super = resolve_type_refs(super, &subst_map);
+                resolved_super = resolve_type_refs(super, &subst_map, roots);
                 // Check self-subtyping before jl_check_valid_supertype, which
                 // calls jl_subtype and would crash on types with super == NULL.
                 if (jl_is_datatype(resolved_super) &&
@@ -3058,7 +3089,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
         }
 
         // Note: circular supertype chain checking is not needed here because
-        // typegroup only supports struct definitions (not abstract types), so
+        // a typegroup of several types only supports struct definitions, so
         // types within the group can never be valid supertypes of each other.
         // Self-subtyping is already caught by the check above.
 
@@ -3072,7 +3103,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             ftypes = jl_alloc_svec(nf);
             for (size_t j = 0; j < nf; j++) {
                 jl_value_t *ft = jl_svecref(is_types, j);
-                jl_value_t *resolved = resolve_type_refs(ft, &subst_map);
+                jl_value_t *resolved = resolve_type_refs(ft, &subst_map, roots);
                 jl_svecset(ftypes, j, resolved);
             }
             jl_tvar_t *tv = (jl_tvar_t*)jl_svecref(typevars, i);
@@ -3081,6 +3112,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             jl_gc_write(dt, dt->types, jl_svec_t, ftypes);
             JL_GC_POP();
         }
+        JL_GC_POP();
     }
     JL_CATCH {
         htable_free(&subst_map);
@@ -3101,7 +3133,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             jl_svec_t *info = (jl_svec_t*)jl_svecref(struct_infos, i);
             int mutabl = jl_unbox_bool(jl_svecref(info, 3));
             jl_datatype_t *dt = unwrap_to_datatype(results[i]);
-            if (!mutabl && dt->types != NULL) {
+            if (!mutabl && !dt->name->abstract && dt->types != NULL) {
                 size_t nf = jl_svec_len(dt->types);
                 int mayinlinealloc = 1;
                 if (n == 1) {
@@ -3174,7 +3206,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
         for (size_t i = 0; i < n; i++) {
             jl_datatype_t *dt = unwrap_to_datatype(results[i]);
             JL_GC_PUSH1(&dt);
-            if (dt->types != NULL) {
+            if (dt->types != NULL && jl_is_structtype(dt)) {
                 jl_compute_field_offsets(dt);
             }
             jl_finish_inner_types(dt);
