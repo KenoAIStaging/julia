@@ -3857,6 +3857,56 @@ struct B64753{T,N,R} <: A64753{T,N} end
     end
 end
 
+# an outer existential var above a type with an inner forall var is above its `UnionAll`
+@testset "existential above a type with an inner forall var" begin
+    S = Vector{<:Union{Missing, T}} where T
+    for A in (Vector, Array, Ref, Dict{String}, Vector{<:Integer}, Vector{Tuple{V, V}} where V)
+        @test Vector{A} <: S
+        @test Vector{Union{Missing, A}} <: S
+        @test Tuple{Type{A}} <: (Tuple{Type{<:Union{Missing, T}}} where T)
+        @test Vector{Union{Missing, A}} <: (Vector{V} where {T, V<:Union{Missing, T}})
+        @test Ref{Ref{A}} <: (Ref{<:Union{Missing, Ref{<:Union{Missing, T}}}} where T)
+        @test Tuple{Vector{A}, Ref{A}} <: (Tuple{Vector{<:Union{Missing, T}}, Ref{T}} where T)
+        @test !(Tuple{Vector{A}, Ref{Vector{Int}}} <: (Tuple{Vector{<:Union{Missing, T}}, Ref{T}} where T))
+        @test !(Vector{A} <: (Vector{<:Union{Missing, T}} where T<:Vector{Int}))
+        @test !(Vector{A} <: (Vector{Union{Missing, T}} where T))
+        X = Vector{Union{Missing, A}}
+        @test typeintersect(X, S) == typeintersect(S, X) == X
+    end
+    @test Vector{Vector{<:Integer}} <: (Vector{<:Union{Missing, T}} where T<:Vector{<:Real})
+    @test !(Vector{Vector} <: (Vector{<:Union{Missing, T}} where T<:Vector{<:Real}))
+    @test Vector{Tuple{V, Vector{V}} where V} <: (Vector{<:Tuple{Any, T}} where T)
+    # but if the var has to be equal to or below the type, there is no solution
+    @test !(Vector{Array} <: (Vector{<:Union{Missing, Array{T}}} where T))
+    @test !(Ref{Ref{Vector{V}} where V} <: (Ref{<:Union{Missing, Ref{T}}} where T))
+    # and `Tuple{Vararg{Vector{V}}} where V` has only tuples with the same `V` in each element
+    @test Ref{Tuple{Vector{V}} where V} <: (Ref{Tuple{T}} where T)
+    @test !(Ref{Tuple{Vararg{Vector{V}}} where V} <: (Ref{Tuple{Vararg{T}}} where T))
+    @test !(Ref{Tuple{Vararg{Vector{V}}} where V} <: (Ref{>:Tuple{Vararg{T}}} where T>:Vector))
+
+    # the static parameter is the `UnionAll` itself
+    f(::AbstractVector{<:Union{Missing, T}}) where {T} = T
+    f(::Any) = nothing
+    @test f([[1], ["a"], missing]) === Vector
+    @test f(Union{Vector, Ref}[]) === Union{Vector, Ref}
+    g(::Vector{Union{Vector{Int}, T}}) where {T} = T
+    @test g(Array[]) === Array
+    @test g(Union{Ref, Vector}[]) === Union{Ref, Vector}
+
+    # issue #62464
+    h(::Type{Union{T, Nothing}}, ::T) where {T} = T
+    @test h(Union{Nothing, Vector}, nothing) === Union{Nothing, Vector}
+    @test h(Union{Nothing, Vector}, [1]) === Vector
+end
+
+# the upper bounds of existential vars can refer to each other
+let X = Vector{Union{V, W}} where {V, W}
+    @test Tuple{Ref{X}, Ref{X}} <: (Tuple{Ref{<:T}, Ref{>:Union{T, Vector{T}}}} where T)
+    @test Vector{X} <: (Vector{Union{T, Vector{T}}} where T)
+    @test Ref{Pair{Vector{Union{V, W}}, Int} where {V, W}} <: (Ref{>:Pair{Vector{T}, T}} where T)
+    @test !(Ref{Pair{Vector{Union{V, W}}, Int} where {V<:Real, W<:Real}} <: (Ref{>:Pair{Vector{T}, T}} where T>:String))
+end
+
 # `obviously_disjoint` looks through typevar bounds in covariant positions
 # and compares invariant typevars by their bounds
 @testset "obviously_disjoint with typevar bounds" begin

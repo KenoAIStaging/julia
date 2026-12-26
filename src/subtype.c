@@ -216,6 +216,8 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
                               // -1 until computed from `inputs` (see `may_capture_free_var`)
     jl_value_t *inputs[2];    // the top-level inputs (rooted by the caller)
     jl_typeenv_t *intersecting; // (var, type) pairs whose bound intersection is in progress
+    jl_typeenv_t *bounding;   // (var, type) pairs with a check in progress that the var's
+                              // upper bound allows the type as lower bound
     // Used to represent the length difference between 2 vararg.
     // intersect(X, Y) ==> X = Y + Loffset
     int Loffset;
@@ -999,6 +1001,25 @@ static jl_value_t *simple_join(jl_value_t *a, jl_value_t *b) JL_CANSAFEPOINT
     return simple_union(a, b);
 }
 
+// The union of `t` over all values of `var`. Wrap each member of a `Union` on its own, so that
+// `Union{Ref{T},Ref}` gives `Ref`, and not a type that is only equal to it.
+static jl_value_t *close_over_var(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT
+{
+    if (t == (jl_value_t*)var)
+        return var->ub;
+    if (!jl_has_typevar(t, var))
+        return t;
+    if (!jl_is_uniontype(t))
+        return jl_new_unionall(var, t);
+    jl_value_t *a = NULL, *b = NULL;
+    JL_GC_PUSH2(&a, &b);
+    a = close_over_var(((jl_uniontype_t*)t)->a, var);
+    b = close_over_var(((jl_uniontype_t*)t)->b, var);
+    a = simple_join(a, b);
+    JL_GC_POP();
+    return a;
+}
+
 // Compute a greatest lower bound of `a` and `b`
 // For the subtype path, we need to over-estimate this by returning `b` in many cases.
 // But for `merge_env`, we'd better under-estimate and return a `Union{}`
@@ -1335,6 +1356,16 @@ static int subtype_singleton_typevar(jl_value_t *a, jl_tvar_t *v) JL_NOTSAFEPOIN
     return 0;
 }
 
+// does `t` have an existential var with a bound that refers to an inner var whose scope has ended
+static int has_tainted_typevar(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    for (jl_varbinding_t *vb = e->vars; vb != NULL; vb = vb->prev) {
+        if (vb->existential && vb->tainted_inner && jl_has_typevar(t, vb->var))
+            return 1;
+    }
+    return 0;
+}
+
 // check that type var `b` is <: `a`, and update b's upper bound.
 static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -1361,7 +1392,9 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return sub;
     }
     record_var_pin(bb, a, e, param);
-    if (bb->ub == a)
+    // With `Ref` as lower bound of `S`, the first check of `S <: Ref{T}` ties `T` to the inner var of
+    // `Ref`. A second one, as for `Tuple{Vararg{S}} <: Tuple{Vararg{Ref{T}}}`, must then fail.
+    if (bb->ub == a && !has_tainted_typevar(a, e))
         return 1;
     if (!((bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e)))
         return 0;
@@ -1420,9 +1453,19 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return 1;
     }
     if (!(bb->ub == (jl_value_t*)jl_any_type && !jl_is_type(a) && !jl_is_typevar(a))) {
+        // The upper bounds of existential vars can refer to each other, e.g. `T<:Union{R,S}`
+        // and `S<:T`, and then checking `a <: T` leads back here. `a` can be added to all of
+        // them, unless it depends on their values.
+        for (jl_typeenv_t *f = e->bounding; f != NULL; f = f->prev) {
+            if (f->var == b && obviously_egal(f->val, a))
+                return !has_existential_typevar(a, e);
+        }
+        jl_typeenv_t frame = { b, a, e->bounding };
         int saved = e->ignore_lb_required;
         e->ignore_lb_required = 1;
+        e->bounding = &frame;
         int ub_ok = subtype_ccheck(a, bb->ub, e);
+        e->bounding = frame.prev;
         e->ignore_lb_required = saved;
         if (!ub_ok)
             return 0;
@@ -2074,9 +2117,19 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         jl_tvar_t *old_tvar = vb.var;
         // Rooted by `u` in `vb`'s frame
         JL_GC_PROMISE_ROOTED(old_tvar);
+        if (!R && lb_has_var && !ub_has_var && btemp->depth0 != vb.depth0 && vb.lb != vb.ub) {
+            // `∃S ∀T, Ref{T} <: S` needs a single `S` that is above `Ref{T}` for every `T`, so it
+            // must be above their union `Ref{T} where T`. But `S` can't be in its own lower bound,
+            // which happens if `T` has a bound with `S`.
+            jl_value_t *lb = close_over_var(btemp->lb, old_tvar);
+            if (!jl_has_typevar(lb, btemp->var)) {
+                btemp->lb = lb;
+                lb_has_var = 0;
+            }
+        }
         if (ub_has_var || lb_has_var) {
             if (btemp->depth0 != vb.depth0) {
-                // If we've passed through an invariant constructor, the bounds of the outer var can never
+                // If we've passed through an invariant constructor, these bounds of the outer var can never
                 // be satisfied. Consider (ignoring normalization) Ref{T where T} <: Ref{S} where S. This ends
                 // up as T<:S<:T. Since `T` is universally qualified over its bounds, this would require `S` to
                 // take the full range. However, the `∃` qualifier needs a single value, so unless `T` is similarly
@@ -3662,6 +3715,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->closed_inputs = 0;
     e->inputs[0] = e->inputs[1] = NULL;
     e->intersecting = NULL;
+    e->bounding = NULL;
     e->Loffset = 0;
     e->vararg_elements = 0;
     e->Lunions.depth = 0;      e->Runions.depth = 0;
