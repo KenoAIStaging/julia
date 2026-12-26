@@ -752,6 +752,15 @@ step(r::LinRange) = (last(r)-first(r))/r.lendiv
 step_hp(r::StepRangeLen) = r.step
 step_hp(r::AbstractRange) = step(r)
 
+# The step `st` of `r`, to compute the step of another range from it. Arithmetic on an integer
+# step could overflow although the elements are floats, so convert such a step to a float. That
+# is a `Float64` even if the elements are narrower, as in ranges made with `a:b:c`, because
+# they may not represent the integer.
+wide_step(r::AbstractRange, st=step(r)) = _wide_step(eltype(r), st)
+_wide_step(::Type, st) = st
+_wide_step(::Type{T}, st::Integer) where {T<:AbstractFloat} =
+    convert(promote_type(T, Float64) === Float64 ? Float64 : T, st)
+
 # Needed to ensure `has_offset_axes` can constant-fold.
 has_offset_axes(::StepRange) = false
 
@@ -1111,7 +1120,9 @@ function getindex(r::StepRangeLen{T}, s::OrdinalRange{S}) where {T, S<:Integer}
         ind = LinearIndices(s)
         offset = L(max(min(1 + round(L, (r.offset - first(s))/sstep), last(ind)), first(ind)))
         ref = _getindex_hiprec(r, first(s) + (offset - oneunit(offset)) * sstep)
-        return StepRangeLen{T}(ref, rstep*sstep, len, offset)
+        # `1` and not `sstep`, which can be unsigned and would make a negative `rstep` unsigned
+        newstep = s isa AbstractUnitRange ? rstep*1 : wide_step(r, rstep)*sstep
+        return StepRangeLen{T}(ref, newstep, len, offset)
     end
 end
 
