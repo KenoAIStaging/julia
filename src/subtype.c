@@ -5560,11 +5560,11 @@ static jl_value_t *intersect_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_
         else if (cov_count(&vb) && vb.occurs < 2 && noinv && never_occurs_in_inside_ub(u->body, u->var))
             vb.constraintkind = 1;
         int reintersection = constraint1 != vb.constraintkind || vb.concrete || (vb.occurs_inv == 1 && vb.occurs > 1);
-        // If only `constraintkind` changed but the first pass never consulted it and left
-        // every bound as it found it, the second pass would start from the same state and
-        // repeat the first. Skipping it keeps nested variables from doubling the work each (#65566).
-        if (reintersection && constraint1 != vb.constraintkind && !vb.concrete &&
-            !(vb.occurs_inv == 1 && vb.occurs > 1) && !vb.constraint_used && !vb.intvalued &&
+        // If the first pass left every bound as it found it, and `constraintkind` didn't change
+        // or was never consulted, the second pass would start from the same state and repeat
+        // the first. Skipping it keeps nested variables from doubling the work each (#65566).
+        if (reintersection && !vb.concrete &&
+            (constraint1 == vb.constraintkind || !vb.constraint_used) && !vb.intvalued &&
             vb.max_offset == -1 && vb.innervars == NULL && !vb.pinned && !vb.widened_to_kind &&
             !vb.lb_certainty && !vb.lb_required && !vb.lb_spell &&
             vb.lb == u->var->lb && vb.ub == u->var->ub &&

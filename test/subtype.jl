@@ -3912,6 +3912,13 @@ end
     @test typeintersect(Tuple{Tuple{T},T,Any} where T, Tuple{S,S,U} where S where U) === Union{}
 end
 
+# This would take minutes if each level were intersected six times as often as the one around it
+let nested(n, bound) = (A = TypeVar(:A); B = TypeVar(:B, bound(A));
+                        rest = n == 1 ? () : (nested(n - 1, bound),);
+                        UnionAll(A, UnionAll(B, Tuple{Ref{A}, Ref{B}, rest...})))
+    @test typeintersect(nested(10, identity), nested(10, A -> Ref{A})) !== Union{}
+end
+
 # issue #65566: each variable of a `Union` member used to be intersected twice, nested
 struct Cache65566{P, M} end
 struct Problem65566{A, B, C, D, E, F, G, H, I, J} end
