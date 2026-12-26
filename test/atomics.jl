@@ -1407,6 +1407,17 @@ test_memory_unset_multiptr(TwoInlinePtr,   AtomicMemory{TwoInlinePtr},   Val(:un
 # atomic memory with element size > MAX_POINTERATOMIC_SIZE: clears via lock + memset
 test_memory_unset_multiptr(ThreeInlinePtr, AtomicMemory{ThreeInlinePtr}, Val(:unordered))
 
+@testset "write and read! of AtomicMemory{$(typeof(x))}" for x in ((1, 2, 3, 4), (0x01, 0x02, 0x03))
+    mem = AtomicMemory{typeof(x)}(undef, 2)
+    @atomic mem[1] = x
+    @atomic mem[2] = reverse(x)
+    data = sprint(write, [x, reverse(x)])
+    for A in (mem, view(mem, 1:2), reinterpret(eltype(x), mem))
+        @test sprint(write, A) == data
+    end
+    @test_throws CanonicalIndexError read!(IOBuffer(data), mem)
+end
+
 # Test the public atomic unsetindex! overloads for memory references and memory.
 @testset "unsetindex_atomic!" begin
     for (T, value) in Any[(Any, "value"), (Float32, 1.0f0)]
