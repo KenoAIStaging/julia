@@ -900,7 +900,7 @@ function test_intersection()
             X = Tuple{Ptr{Bptr}, Ptr{Ptr{Bptr}}}
 
             @test X <: A1 && X <: A2
-            @test_broken X <: I
+            @test X <: I
         end
     end
 
@@ -3359,6 +3359,32 @@ for (X, Y, W, N) in (
     I = typeintersect(X, Y)
     @test W <: I && !(N <: I)
     @test !Base.has_free_typevars(I)
+end
+# the bounds of an inner variable can lead back to an outer variable. `W` is in both types
+for (X, Y, W) in (
+    (Tuple{Vector{A}, Vector{B}} where {A, B>:A}, Tuple{Vector{<:Vector{A}}, Vector{A}} where {A},
+     Tuple{Vector{Vector{Any}}, Vector{Any}}),
+    (Tuple{Vector{A}, Vector{Vector{B}}} where {A, B>:Vector{A}}, Tuple{Vector{<:A}, Vector{A}} where {A},
+     Tuple{Vector{Vector{Any}}, Vector{Vector{Any}}}),
+    (Tuple{Vector{Union{Int, B}}, Vector{A}} where {A, B<:A}, Tuple{A, Vector{B}} where {A, A<:B<:Vector},
+     Tuple{Vector{Union{Int, Vector}}, Vector{Vector}}),
+    (Tuple{Ref{B}, Ref{A}} where {A<:Ref, B<:Ref{<:Ref{<:A}}}, Tuple{Ref{<:B}, Ref{<:A}} where {A, B<:Ref{A}},
+     Tuple{Ref{Union{}}, Ref{Ref{Int}}}))
+    @test W <: typeintersect(X, Y) && W <: typeintersect(Y, X)
+end
+# `B` is an inner variable of `A` here
+let X = Tuple{Ref{Ref{B}}, Union{Ref{B}, Ref{Ref{C}}}, Ref{Ref{A}}} where {A, A<:B<:(Ref{T} where T>:Type{A}), C<:Union{Type{A}, A}},
+    Y = Tuple{Ref{A}, Ref{A}, Ref{B}} where {A, B}
+    @test Tuple{Ref{Ref{Union{}}}, Ref{Ref{Union{}}}, Ref{Ref{Union{}}}} <: typeintersect(Y, X)
+end
+# these would go on forever
+let X = Tuple{Ref{B}, Ref{Ref{C}}, Ref{A}} where {A, Ref{A}<:B<:Ref{<:Ref{<:A}}, C>:B},
+    Y = Tuple{Ref{A}, Ref{Ref{B}}, Ref{C}} where {A, A<:B<:Ref{<:A}, C>:B}
+    @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
+end
+let X = Tuple{Ref{B}, C} where {A, B<:Ref{Ref{A}}, Ref{<:B}<:C<:B},
+    Y = Tuple{Ref{Union{B, A}}, C} where {A, B<:Union{Ref{A}, Ref{<:A}}, C<:Ref{Ref{B}}}
+    @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
 end
 # in an intersection, a check of bounds can lead back to itself
 let X = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{A}}, Y = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{Ref{A}}},

@@ -224,7 +224,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
                               // -1 until computed from `inputs` (see `may_capture_free_var`)
     jl_value_t *inputs[2];    // the top-level inputs (rooted by the caller)
     jl_typeenv_t *intersecting; // (var, type) pairs whose bound intersection is in progress
-    int gave_up;              // has a check led back to itself? Then the intersection returns `y`
+    int gave_up;              // has a check or a bound led back to itself? Then the intersection returns `y`
     jl_ccheck_t *cchecks;     // unfinished checks, innermost first
     // Used to represent the length difference between 2 vararg.
     // intersect(X, Y) ==> X = Y + Loffset
@@ -5248,9 +5248,18 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
         }
         if (innerflag) {
             memset(checked, 0, vcount);
-            if (btemp->root == vb || bdepth0 != vb->depth0 ||
-                has_typevar_via_flatten_env(vb->lb, ivar, allvars, checked) ||
+            if (has_typevar_via_flatten_env(vb->lb, ivar, allvars, checked) ||
                 has_typevar_via_flatten_env(vb->ub, ivar, allvars, checked)) {
+                // The bounds of `vb->var` lead back to `ivar`, so a bound of `ivar` with `vb->var` would have to
+                // contain `ivar` itself. Give up, and take `vb->var` out of the bounds of `ivar`: the result won't
+                // use them, but following them could go on forever.
+                e->gave_up = 1;
+                if (innerflag & 1)
+                    set_ivar_slot(btemp, btemp->lb, jl_bottom_type);
+                if (innerflag & 2)
+                    set_ivar_slot(btemp, btemp->ub, (jl_value_t*)jl_any_type);
+            }
+            else if (btemp->root == vb || bdepth0 != vb->depth0) {
                 if (innerflag & 1)
                     set_ivar_slot(btemp, btemp->lb, jl_new_unionall(vb->var, ilb));
                 if (innerflag & 2)
