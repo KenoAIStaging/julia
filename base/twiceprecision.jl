@@ -599,9 +599,11 @@ function sum(r::StepRangeLen)
     W = widen(typeof(l))
     Δn = W(sp[1]) * W(sp[2]) - W(sn[1]) * W(sn[2])
     s = r.step * Δn
-    # Add in contributions of ref
-    ref = r.ref * l
-    convert(eltype(r), s + ref)
+    # Add in contributions of ref. If the product doesn't have the type of the elements, because
+    # only they are floats, or only `l` is unsigned, then it needs a wider signed type.
+    T = eltype(r)
+    ref = r.ref * (promote_type(typeof(r.ref), typeof(l)) === T ? l : signed(widen(l)))
+    convert(T, s + ref)
 end
 function sum(r::StepRangeLen{<:Any,<:TwicePrecision,<:TwicePrecision})
     l = length(r)
