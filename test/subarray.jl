@@ -1127,6 +1127,35 @@ end
     @test Base.mightalias(@view(C[begin:2:end, :, 1]), view(A, :, :, 2)) # This is overly conservative
 end
 
+# `Const` is a `DenseArray`, so the aliasing check of two views asks for its element size and pointer
+@testset "views of an `Experimental.Const`; Issue #55075" begin
+    Const = Base.Experimental.Const
+    @testset for a in ([1, 2, 3], ["a", "b", "c"], Union{Int,Nothing}[1, nothing, 3])
+        b = fill!(similar(a), a[1])
+        view(b, 2:3) .= view(Const(a), 2:3)
+        @test b == a
+        fill!(b, a[1])
+        copyto!(view(b, 2:3), view(Const(a), 2:3))
+        @test b == a
+        @test pointer(Const(a), 2) == pointer(a, 2)
+    end
+
+    a = [1, 2, 3, 4]
+    @test Base.mightalias(a, Const(a))
+    @test Base.mightalias(view(a, 1:2), view(Const(a), 2:3))
+    @test !Base.mightalias(view(a, 1:2), view(Const(a), 3:4))
+    @test !Base.mightalias(a, Const(copy(a)))
+    C = @inferred(Base.unaliascopy(Const(a)))::Const{Int,1}
+    @test C == a && !Base.mightalias(a, C)
+    view(a, 2:4) .= view(Const(a), 1:3)
+    @test a == [1, 1, 2, 3]
+    a .= view(Const(a), 4:-1:1)
+    @test a == [3, 2, 1, 1]
+    a = [2, 3, 1]
+    a[Const(a)] = 1:3
+    @test a == [3, 1, 2]
+end
+
 @testset "aliasing check with reshaped subarrays" begin
     C = rand(2,1)
     V1 = @view C[1, :]
