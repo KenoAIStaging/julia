@@ -1188,6 +1188,11 @@ function getindex(r::StepRangeLen{T}, s::OrdinalRange{S}) where {T, S<:Integer}
         ref = _getindex_hiprec(r, first(s) + (offset - oneunit(offset)) * sstep)
         # an unsigned `sstep` would make a negative `rstep` unsigned, too
         sstep isa Unsigned && (sstep = signed(sstep + 0))
+        if !(s isa AbstractUnitRange)
+            rstep = wide_step(r, rstep)
+            # the new step can be negative, as that of `reverse(r)`
+            rstep isa Unsigned && (rstep = signed(rstep))
+        end
         return StepRangeLen{T}(ref, rstep*sstep, len, offset)
     end
 end
