@@ -1,0 +1,28 @@
+#!/bin/bash
+# srccheck TREE: what CI checks in src/ and an assertion build does not: every file without assertions and with -Werror, and the static analysis
+B=$(cd "$1"; pwd); O=${TMPDIR:-/tmp}/srccheck; rm -rf $O; mkdir -p $O; cd $B
+make -C src compile-database > $O/db.log 2>&1; DB=src/compile_commands.json; [ -f usr/include/clang/AST/ParentMapContext.h ] || make -C src install-analysis-deps NO_GIT=1 > $O/deps.log 2>&1; echo "database: $DB $(python3 -I -c "import json,sys; print(len(json.load(open('$DB'))))" 2>/dev/null)"
+python3 -I - "$DB" "$O" <<'PY'
+import json,subprocess,shlex,sys,re,concurrent.futures as cf
+D=json.load(open(sys.argv[1])); O=sys.argv[2]
+def one(e):
+    a=e.get('arguments') or shlex.split(e['command']); a=[x for x in a if x not in ('-c','-MD','-MP')]; b=[]; skip=False
+    for x in a:
+        if skip: skip=False; continue
+        if x in ('-o','-MT','-MF','-mllvm','-Xclang'): skip=True; continue
+        b.append(x)
+    f=e['file']
+    if not f.endswith(('.c','.cpp')): return f,0,''
+    cc='g++' if f.endswith('.cpp') else 'gcc'
+    b=[cc]+[x for x in b[1:] if not x.startswith(('--','-Xclang','-fcolor','-Wno-c++')) and x!='-Werror']+['-DNDEBUG','-DJL_NDEBUG','-Wall','-Wno-stringop-overflow','-Wno-stringop-overread','-Wno-maybe-uninitialized','-Werror=unused-variable','-Werror=unused-function','-Werror=unused-but-set-variable','-fsyntax-only']
+    r=subprocess.run(b,cwd=e['directory'],capture_output=True,text=True); return f,r.returncode,r.stderr
+n=bad=0; w={}
+with cf.ThreadPoolExecutor(24) as ex:
+    for f,r,s in ex.map(one,D):
+        n+=1
+        for l in s.split('\n'):
+            if re.search(r'(error|warning): ',l): w.setdefault(re.sub(r'.*/src/','src/',l),1)
+        bad+=r!=0
+print(n,'files without assertions:',bad,'with errors'); print('\n'.join(list(w)[:30]))
+PY
+nice -n 1 make -C src -k -j24 analyze NO_GIT=1 > $O/analyzegc.log 2>&1; echo "analyze exit $?"; sed 's/\x1b\[[0-9;]*m//g' $O/analyzegc.log | grep -E '(error|warning): |\*\*\*' | sed 's#.*/src/#src/#' | sort -u | head -30

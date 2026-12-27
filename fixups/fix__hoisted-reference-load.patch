@@ -1,0 +1,20 @@
+diff --git a/src/llvm-alloc-opt.cpp b/src/llvm-alloc-opt.cpp
+index 48bdc3f..d5b473c 100644
+--- a/src/llvm-alloc-opt.cpp
++++ b/src/llvm-alloc-opt.cpp
+@@ -1338,14 +1338,13 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
+                         IRBuilder<> builder(call);
+                         auto val_arg = cast<ConstantInt>(call->getArgOperand(1));
+                         auto size_arg = cast<ConstantInt>(call->getArgOperand(2));
+-                        uint8_t val = val_arg->getLimitedValue();
+                         uint32_t size = size_arg->getLimitedValue();
+                         for (unsigned idx = find_slot(offset); idx < nslots; idx++) {
+                             auto &slot = slots[idx];
+                             if (slot.offset + slot.size <= offset || slot.offset >= offset + size)
+                                 break;
+                             if (slot.isref) {
+-                                assert(val == 0);
++                                assert(val_arg->isZero());
+                                 StoreInst *store = builder.CreateAlignedStore(Constant::getNullValue(pass.T_prjlvalue), slot.slot, Align(sizeof(void*)));
+                                 store->setOrdering(AtomicOrdering::NotAtomic);
+                                 continue;
