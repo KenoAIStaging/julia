@@ -2165,8 +2165,9 @@ function accepted_tparams(@nospecialize(t), v::TypeVar, seen::IdSet{Any}, inner:
         end
         accepted &= accepted_tparams_in(p, v, TPARAM_ANY, seen, inner)
     end
-    # the supertype is instantiated with these parameters as well
-    return accepted & accepted_tparams_in(t.super, v, 0x00, seen, inner)
+    # The supertype is instantiated with these parameters as well. `t.super` can be unset, e.g. in
+    # the bound of a type variable that was loaded from a package image.
+    return accepted & accepted_tparams_in(supertype(t), v, 0x00, seen, inner)
 end
 # the classes of parameters for `v` that are valid in `p`, a part of a type where the classes
 # `direct` are valid
