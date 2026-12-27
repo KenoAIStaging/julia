@@ -1350,7 +1350,10 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
                         uint32_t size = size_arg->getLimitedValue();
                         for (unsigned idx = find_slot(offset); idx < nslots; idx++) {
                             auto &slot = slots[idx];
-                            if (slot.offset + slot.size <= offset || slot.offset >= offset + size)
+                            // `find_slot` returns the slot before `offset` if none contains it
+                            if (slot.offset + slot.size <= offset)
+                                continue;
+                            if (slot.offset >= offset + size)
                                 break;
                             if (slot.isref) {
                                 assert(slot.offset >= offset &&
