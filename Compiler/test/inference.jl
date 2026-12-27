@@ -8714,7 +8714,7 @@ let VS = Tuple{Vararg{Symbol}}, VI = Tuple{Vararg{Int}}
         ((m, s) -> isdefinedglobal(m, s, true, :not_an_order), (Module, Symbol), Bool, Union{CVE, UndefVarError}),
         ((m, s) -> isdefinedglobal(m, s, true, :unordered, 1), (Module, Symbol), Union{}, ArgumentError),
         ((m, xs) -> isdefinedglobal(m, :x, true, :unordered, 1, xs...), (Module, VI), Union{}, ArgumentError),
-        ((m, xs) -> isdefinedglobal(m, xs...), (Module, VS), Bool, Union{CVE, TypeError, UndefVarError}),
+        ((m, xs) -> isdefinedglobal(m, xs...), (Module, VS), Bool, Union{ArgumentError, CVE, TypeError, UndefVarError}),
     ]
         @test Base.infer_return_type(f, argtypes) === rt
         @test Base.infer_exception_type(f, argtypes) === exct
@@ -9039,6 +9039,9 @@ end <: Any
 @test Base.infer_return_type((Module,Symbol,Vector{Any})) do m, n, xs
     isdefinedglobal(m, n, xs...)
 end <: Bool
+@test ArgumentError <: Base.infer_exception_type((Module,Symbol,Tuple{Vararg{Bool}})) do m, n, xs
+    isdefinedglobal(m, n, xs...) # `xs` may have too many elements
+end
 @test Base.infer_return_type((Module,Symbol,Vector{Any})) do m, n, xs
     Core.get_binding_type(m, n, xs...)
 end <: Type
