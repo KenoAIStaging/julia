@@ -531,8 +531,15 @@ void post_gc_func(int full) {}
 
 // Mark the outer stack object (containing only a pointer to the data).
 
+static jl_value_t *dead_stack = NULL; // see `test_dead_object_on_stack`
+static int dead_stack_marked = 0;
+
 uintptr_t mark_stack(jl_ptls_t ptls, jl_value_t *p)
 {
+    if (p == dead_stack) {
+        dead_stack_marked = 1;
+        return 0;
+    }
     if (!*(void **)p)
         return 0;
     return jl_gc_mark_queue_obj(ptls, *(jl_value_t **)p) != 0;
@@ -723,6 +730,51 @@ static void test_tagged_immediate_roots(void)
     check_fins_ran(1, "after JL_GC_PUSH frame was popped");
 }
 
+static void collect_with_pointer_on_stack(uintptr_t hidden)
+{
+    // `task_scanner` does not see frames above that of `jl_init`, so use a deeper part of the stack
+    volatile uintptr_t found[4096];
+    for (int i = 0; i < 4096; i++)
+        found[i] = ~hidden;
+    jl_gc_collect(JL_GC_INCREMENTAL);
+    (void)found[0];
+}
+
+// `task_scanner` may find a pointer to an object that is long dead. If an earlier collection
+// freed what the object refers to, it must have freed the object itself, too.
+static void test_dead_object_on_stack(void)
+{
+    jl_value_t *live = NULL, *dead = NULL;
+    uintptr_t hidden;
+    jl_value_t *data;
+    JL_GC_PUSH2(&live, &dead);
+    jl_gc_collect(JL_GC_FULL); // so that the next ones are not full
+    live = stk_make(); // keeps the page of `dead` in use
+    dead = stk_make();
+    for (int i = 0; i < 1000; i++) // so many that the data is not allocated from a pool
+        stk_push(dead, jl_nothing);
+    data = stk_blob(dead);
+    jl_gc_collect(JL_GC_INCREMENTAL); // they are old now
+    hidden = ~(uintptr_t)dead;
+    dead = NULL;
+    // free the data
+    jl_gc_set_cb_task_scanner(task_scanner, 0);
+    jl_gc_collect(JL_GC_INCREMENTAL);
+    jl_gc_set_cb_task_scanner(task_scanner, 1);
+    if (treap_find(bigvals, data) != NULL) {
+        fprintf(stderr, "the data of a dead object was not freed\n");
+        exit(1);
+    }
+    dead_stack = (jl_value_t *)~hidden;
+    collect_with_pointer_on_stack(hidden);
+    dead_stack = NULL;
+    if (dead_stack_marked) {
+        fprintf(stderr, "a dead object was marked after its data was freed\n");
+        exit(1);
+    }
+    JL_GC_POP();
+}
+
 int main()
 {
     // Install callbacks. This should happen before `jl_init()` and
@@ -787,6 +839,10 @@ int main()
             // disable the package manager
             "    ENV[\"JULIA_PKGDIR\"] = joinpath(dir, \"disabled\")\n"
             "end");
+
+    // Do this before the first output. If that goes to a pipe, it creates a task,
+    // and `task_scanner` crashes on the guard pages of its stack.
+    test_dead_object_on_stack();
 
     checked_eval_string(
             "module LocalTest\n"

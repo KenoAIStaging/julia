@@ -1312,6 +1312,7 @@ FORCE_INLINE int gc_sweep_page_cells(gc_page_profiler_serializer_t *s, jl_gc_pag
     int freedall = 1;
     int has_marked = 0;
     int has_young = 0;
+    int has_promoted = 0;
     // recomputed from the page's live contents: a page keeps its
     // has_weak_processing flag only while it still holds a live source
     // that future sweeps must detect (one with parents) or retain (one
@@ -1368,6 +1369,7 @@ FORCE_INLINE int gc_sweep_page_cells(gc_page_profiler_serializer_t *s, jl_gc_pag
         else { // marked young or old
             if (current_sweep_full || bits == GC_MARKED) { // old enough
                 bits = v->bits.gc = GC_OLD; // promote
+                has_promoted = 1;
             }
             prev_nold++;
             has_marked |= gc_marked(bits);
@@ -1390,6 +1392,12 @@ FORCE_INLINE int gc_sweep_page_cells(gc_page_profiler_serializer_t *s, jl_gc_pag
     // legitimately turn out fully dead here (it is retained for this cycle -
     // unlink writes may target it - and freed by the next sweep).
     assert(!freedall || lim_newpages < data + GC_PAGE_SZ || has_weakproc);
+    // If an object that was just promoted is dead by the next collection, a quick sweep would skip this
+    // page and keep the object, but free the big or malloc'd memory that it refers to, or objects in other
+    // pages. Conservative marking can still find the object, and must not mark through such references, so
+    // make the next quick sweep free it too. (After a full sweep, `nold` and `prev_nold` are enough.)
+    if (has_promoted && !current_sweep_full && jl_gc_conservative_gc_support_enabled())
+        has_young = 1;
     pg->has_marked = has_marked;
     // cells marked only for finalization are promoted below like any other
     // marked cell, but will be dead by the next collection: make sure the
