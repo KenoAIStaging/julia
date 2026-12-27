@@ -930,4 +930,7 @@ end
 
 include("PipeServer.jl")
 
+# A socket cannot be duplicated, like the other streams in Base
+Base.deepcopy_internal(x::Union{TCPSocket,TCPServer,PipeServer,UDPSocket}, stackdict::IdDict) = x
+
 end

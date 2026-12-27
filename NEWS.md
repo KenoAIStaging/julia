@@ -138,6 +138,10 @@ Standard library changes
   `Set` and the other set functions. Before, they used `==` for some types and lengths of the
   arguments. This changes results that depend on `NaN`, `missing` or the sign of a zero:
   `[NaN] ⊆ [NaN]` is now `true`, and `[0.0] ⊆ [-0.0]` is `false` ([#61893]).
+* `deepcopy` now replaces raw pointers (`Ptr`, `Cstring` and `Cwstring`) with null pointers, like
+  serialization, instead of copying them, since the copy could still use memory that the original
+  has freed. Types that own memory outside of Julia, or have pointers that stay valid, can define
+  a method of `Base.deepcopy_internal` to support `deepcopy` ([#52037]).
 
 #### Dates
 
