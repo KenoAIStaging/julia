@@ -24,4 +24,11 @@
 
 It needs git, Python 3, `gh` (reads the overview issues) and a Julia that knows the newest syntax (checks that merged test files parse). A rebuild takes three to six minutes.
 Store resolutions only with `bin/rr import DIR`, which takes complete pairs: git applies the difference between the two files of a pair, so a mixed pair gives wrong content without an error.
-After a rebuild: build Julia, run the tests (also `make -C test/llvmpasses`), compile `src/` without assertions and with `-Werror` and run `make -C src analyzegc` as CI does, precompile some large packages, then push `next` with `--force-with-lease`, and a copy as `next-YYYYMMDD`.
+After a rebuild, before the push:
+
+1. Build Julia and run all tests.
+2. `bin/srccheck TREE`: compiles `src/` without assertions and with `-Werror`, and runs all static analyses (`make -C src analyze`).
+3. `bin/cijobs TREE`: `test/clangsa`, `test/embedding`, `test/gcext` and `test/llvmpasses`, which `make test` does not run.
+4. Precompile some large packages and compare with a nightly build of the same master.
+
+Then push `next` with `--force-with-lease`, and a copy as `next-YYYYMMDD`.

@@ -1,6 +1,6 @@
-From ab6025cc12c11804e100a0e422bbd8b02ae27004 Mon Sep 17 00:00:00 2001
+From c4ddaf90e8631cbe243fe2ff110626356c206eb6 Mon Sep 17 00:00:00 2001
 From: Keno <Keno@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 19:01:41 +0000
+Date: Sun, 27 Dec 2026 20:57:47 +0000
 Subject: [PATCH] stdlib: Use the libraries with the fixes from the fork
 
 Branch `next` in KenoAIStaging/{Distributed,Pkg,Statistics,LinearAlgebra,
@@ -53,8 +53,8 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  delete mode 100644 deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/sha512
  create mode 100644 deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/md5
  create mode 100644 deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512
- create mode 100644 deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/md5
- create mode 100644 deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/sha512
+ create mode 100644 deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/md5
+ create mode 100644 deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/sha512
  delete mode 100644 deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5
  delete mode 100644 deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/sha512
  delete mode 100644 deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/md5
@@ -106,20 +106,20 @@ index 0000000000..c7d714b09b
 +++ b/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512
 @@ -0,0 +1 @@
 +9dab95b7340a2a392d2f7f79eaa60f627fddacee6b13a1c9172f3457c62173ec70cfda41fac5db4d4a8c8f8c60796992e759660c14decd4980bd4689d3aa75ed
-diff --git a/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/md5 b/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/md5
+diff --git a/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/md5 b/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/md5
 new file mode 100644
-index 0000000000..0861e9b8a4
+index 0000000000..0bcb9fee36
 --- /dev/null
-+++ b/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/md5
++++ b/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/md5
 @@ -0,0 +1 @@
-+aee11659febd81b44bb661d41656622a
-diff --git a/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/sha512 b/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/sha512
++96c392b8c7b279630e452ce5dff22dfb
+diff --git a/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/sha512 b/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/sha512
 new file mode 100644
-index 0000000000..539d00e01d
+index 0000000000..3c0657bf62
 --- /dev/null
-+++ b/deps/checksums/Distributed-c8df75ed04a773918fe24b77036408e4e41dda7a.tar.gz/sha512
++++ b/deps/checksums/Distributed-c2ed62412f547c77edb8784252ac9414a4052bf5.tar.gz/sha512
 @@ -0,0 +1 @@
-+8cdf09ead6e42e4c4a49ee42718695d5dd030d4c38998053da0f9e8c977239af7ff4a72e4f82cd5cf155d7a2cc753ca91738607246340116b68baecfaf1920e8
++ca60ad0ffc8838bf577810c216278fc4acf84cefc1a7e4db960b49606772c8db31f14584213eca554b5e44f92988c7509603e9f90306487a66913d0871b2fb21
 diff --git a/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5 b/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5
 deleted file mode 100644
 index f97e680191..0000000000
@@ -288,7 +288,7 @@ index 941162a427..ae43e7c1a2 100644
 +DELIMITEDFILES_GIT_URL := https://github.com/KenoAIStaging/DelimitedFiles.jl.git
 +DELIMITEDFILES_TAR_URL = https://api.github.com/repos/KenoAIStaging/DelimitedFiles.jl/tarball/$1
 diff --git a/stdlib/Distributed.version b/stdlib/Distributed.version
-index e953c47794..e9c52daf64 100644
+index e953c47794..43d452d78b 100644
 --- a/stdlib/Distributed.version
 +++ b/stdlib/Distributed.version
 @@ -1,4 +1,4 @@
@@ -297,7 +297,7 @@ index e953c47794..e9c52daf64 100644
 -DISTRIBUTED_GIT_URL := https://github.com/JuliaLang/Distributed.jl
 -DISTRIBUTED_TAR_URL = https://api.github.com/repos/JuliaLang/Distributed.jl/tarball/$1
 +DISTRIBUTED_BRANCH = next
-+DISTRIBUTED_SHA1 = c8df75ed04a773918fe24b77036408e4e41dda7a
++DISTRIBUTED_SHA1 = c2ed62412f547c77edb8784252ac9414a4052bf5
 +DISTRIBUTED_GIT_URL := https://github.com/KenoAIStaging/Distributed.jl
 +DISTRIBUTED_TAR_URL = https://api.github.com/repos/KenoAIStaging/Distributed.jl/tarball/$1
 diff --git a/stdlib/Downloads.version b/stdlib/Downloads.version

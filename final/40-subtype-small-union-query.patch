@@ -1,0 +1,130 @@
+From d725ca787e0543f9ef145c1e3d5214645c92510b Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 21:44:06 +0000
+Subject: [PATCH] subtype: Don't try other choices for a union if no variable
+ changed
+
+Comparing invariant parameters looks for a choice for the unions on the
+right for each combination of members of the unions on the left. If one
+member changed a variable, the other choices for all members were kept,
+and their numbers multiply. So some comparisons took minutes, or forever.
+
+Check whether a variable changed after each member on the left, and
+forget only the choices for that member. Compare bounds with `jl_egal`,
+because a bound can be a new, but equal type each time.
+
+This is what remains of the fix on top of fix/new-subtype-combined after
+JuliaLang/julia#66147.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/subtype.c   | 28 +++++++++++++++++++++++-----
+ test/subtype.jl | 32 ++++++++++++++++++++++++++++++++
+ 2 files changed, 55 insertions(+), 5 deletions(-)
+
+diff --git a/src/subtype.c b/src/subtype.c
+index b683e996be..8cd3b25df1 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -1344,7 +1344,7 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
+         if (v->concrete != se->buf[j+7])
+             return 0; // check if a variable became concrete
+         if (v->existential) {
+-            if (v->lb != roots[i] || v->ub != roots[i + 1])
++            if (!jl_egal(v->lb, roots[i]) || !jl_egal(v->ub, roots[i + 1]))
+                 return 0; // check if bounds changed
+             int8_t saved_cov = se->buf[j];     // saved occurs_cov
+             int8_t saved_diag = se->buf[j+1];  // saved cov_diag
+@@ -4382,6 +4382,8 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t
+         limit_slow = kindx || kindy;
+     jl_savedenv_t se;
+     save_env(e, &se, 1);
++    jl_savedenv_t se1; // env before the current ∀Union member, unless that is `se`
++    se1.buf = NULL;
+     int nvars = current_env_length(e);
+     int8_t *cov_entry = (int8_t*)alloca(2 * nvars);
+     int8_t *cov_max = cov_entry + nvars;
+@@ -4399,9 +4401,25 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t
+         while (1) {
+             start_left_unions(e);
+             if (count < 4) count++;
++            int16_t Rmore = e->Runions.more;
++            if (Rmore > oldRmore) {
++                set_occurs_cov(e, cov_max);
++                if (se1.buf == NULL)
++                    save_env(e, &se1, 1);
++                else
++                    re_save_env(e, &se1, 1);
++            }
+             set_occurs_cov(e, cov_entry);
+             sub = subtype(x, y, e, param);
+             max_occurs_cov(e, cov_max);
++            if (sub && e->Runions.more > Rmore) {
++                // If env is unchanged, other ∃Union decisions can't be better for this ∀Union member.
++                // Ignore them, as otherwise it might cause combinatorial explosion without making any
++                // difference to the result.
++                set_occurs_cov(e, cov_max);
++                if (env_unchanged(e, Rmore > oldRmore ? &se1 : &se))
++                    e->Runions.more = Rmore;
++            }
+             if (limit_slow && count == 4)
+                 limited = 1;
+             if (!sub || !next_union_state(e, 0))
+@@ -4432,10 +4450,10 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t
+         set_occurs_cov(e, cov_max);
+     if (!sub)
+         assert(e->Runions.more == oldRmore);
+-    else if (e->Runions.more > oldRmore && (limited || env_unchanged(e, &se)))
+-        // Ignore the rest ∃Union decisions if env is unchanged/limited.
+-        // As otherwise it might cause combinatorial explosion without making any difference to the result.
+-        e->Runions.more = oldRmore;
++    else if (limited)
++        e->Runions.more = oldRmore; // ignore the rest ∃Union decisions
++    if (se1.buf != NULL)
++        free_env(&se1);
+     free_env(&se);
+     pop_lunionstate(&e->Lunions, &oldLunions);
+     return sub;
+diff --git a/test/subtype.jl b/test/subtype.jl
+index b891f78168..dfea02c48d 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -4965,3 +4965,35 @@ end
+ # `T` isn't 1 if there are no elements
+ @test Tuple{Tuple{},Val{2}} <:
+     typeintersect(Tuple{Tuple{Vararg{Val{1}}},Any}, Tuple{Tuple{Vararg{Val{T}}},Val{T}} where {N,T>:N})
++# A choice for a union on the right that doesn't restrict the variables of that side can't be improved
++# by another one. If all combinations were tried, these would take minutes, or forever.
++let U = Union{Int8,Int16}, V = Union{Int8,String}
++    @test !((Ref{Tuple{Tuple{U,U},S}} where S<:V) <:
++            (Ref{Tuple{Tuple{Union{Real,T},Union{Real,T}},Union{Real,T}}} where T))
++    # the same type with other variables
++    @test (Ref{Tuple{Union{Int,S,T},Union{Int,S,T}} where T} where S) <:
++        Union{Nothing, Ref{Tuple{Union{Int,Q,R},Union{Int,Q,R}} where R} where Q}
++    # the lower bound of `R` gets a new, but equal `Vector{T} where T<:V` each time
++    @test !((Ref{Tuple{Vararg{Union{Real,Vector{T},S,T}}} where T<:V} where S<:V) <:
++            (Ref{Tuple{Vararg{Union{Real,R}}}} where R))
++end
++f_two_in_union(::Ref{Tuple{Vararg{Union{S,T,Missing}}}}, ::T) where {S,T} = 1
++f_two_in_union(::Ref{Tuple{Vararg{Union{Q,R,Missing}}}}, ::Q) where {Q,R} = 2
++@test length(methods(f_two_in_union)) == 1
++@test f_two_in_union(Ref{Tuple{Vararg{Union{Int,String,Missing}}}}(), "a") == 2
++# ... but if a choice restricts a variable too much, another one is tried
++let X = Ref{Tuple{Union{Int8,V},Union{Int16,V},Union{Int32,V},V} where V>:Real}
++    @test X <: (Ref{Tuple{Union{Int8,T},Union{Int16,T},Union{Int32,T},T}} where T)
++    @test !(X <: (Ref{Tuple{Union{Int8,T},Union{Int16,T},Union{Int32,T},T}} where T<:Real))
++end
++# ... also if it only requires that a variable is concrete
++@test (Ref{Tuple{Union{Int,T},T} where T<:Real}) <: (Ref{Tuple{Union{Int,R},R} where R<:S} where S)
++@test (Ref{Tuple{Union{Int,T},Union{Int,T}} where T<:S} where S) <:
++    Union{Nothing, Ref{Tuple{Union{Int,R},Union{Int,R}} where R<:Q} where Q}
++# ... and `S` can be abstract if it only had to be concrete for a choice that was given up
++let U = Union{String,Real}, V = Union{Int8,Int16,String}
++    @test (Ref{Tuple{U,U,Vararg{Union{Real,T}}} where T<:U}) <:
++        (Ref{Tuple{Union{String,S},S,Vararg{Union{Real,T}}} where T<:S} where S)
++    @test (Ref{Tuple{V,Union{Int16,T},Union{Int16,T}} where T<:V}) <:
++        (Ref{Tuple{Union{Int16,S},Union{Int16,T},Union{Int16,T}} where T<:Union{Int16,S}} where S)
++end
+-- 
+2.56.0
+

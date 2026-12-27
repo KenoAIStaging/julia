@@ -1,0 +1,8 @@
+#!/bin/bash
+# cijobs TREE: the small jobs of Julia's CI that `make test` does not include
+B=$(cd "$1"; pwd); O=${TMPDIR:-/tmp}/cijobs; rm -rf $O; mkdir -p $O/e $O/g; cd $B
+[ -f usr/include/clang/AST/ParentMapContext.h ] || make -C src install-analysis-deps NO_GIT=1 > $O/deps.log 2>&1; nice -n 1 make -C test/clangsa --keep-going > $O/clangsa.log 2>&1; echo "clangsa exit $?"
+nice -n 1 make -C test/embedding check JULIA=$B/usr/bin/julia BIN=$O/e > $O/embedding.log 2>&1; echo "embedding exit $?"
+(ulimit -v 40000000; timeout -k 10 600 make -C test/gcext check JULIA=$B/usr/bin/julia BIN=$O/g > $O/gcext.log 2>&1; echo "gcext exit $?")
+nice -n 1 make -C test/llvmpasses -j12 > $O/llvmpasses.log 2>&1; echo "llvmpasses exit $?"
+grep -hE 'Test Failed|Error During|^FAIL|error:' $O/*.log | cut -c1-200 | head

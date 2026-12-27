@@ -39,7 +39,6 @@ fix/typecache-lookup-lazy-supertype	b60c87c891cce7cc13d19c5e4c8dbea2855b05e9
 fix/unionall-captured-identity	1a05cb9a4e9ef43309c3c1bf74690f4a72ed92cf
 fix/value-sparam-bound	a0669391f91307326ab7e771f01376e62522fe12
 fix/intersect-typevar-error	28f3860f9646c6c976c7f0d63242cd4036d58501
-fix/subtype-equal-var-lunions	ff43f030d116f65dc240a55ef87692937db7d94a
 fix/sparam-empty-bound	61153515fc37ec1dc0260cbf4373524cf4b43ac2
 fix/isect-circular-inner-var-bounds	9df47839ceff1bd987b4ac15cbafd75bc7020d5e
 fix/ccall-vecelement-struct	0374691a68c3ef7dd857400dfd84ff22d055328d
@@ -108,7 +107,6 @@ fix/ccall-cancel-handler-lowering	d378027acb49f107addedb77309f77bc65814d7a
 fix/stack-overflow-foreign-thread	049bf180176297e730e4b12b3d00d0fb450810f7
 fix/signal-during-exit	dcb4e7496e6ae4a1101e73bd23f1a8fbcb846caa
 fix/types-equal-obvious-mismatch	c4f8eb081b289b7630811492ebad3d3c3257dd53
-fix/ccall-splat-error	db364dadd750ed6491c6a3d6a5619e169374a504
 fix/sigterm-lost-at-cancel-check	96b1f169d4d512164e813fcc900c63fcc2eeaf2a
 fix/invalid-builtin-args	50dfd50f291ec80cefe638a678afb6e72a0e8509
 fix/sparam-closed-marker	3d2c1494a082b60827c7f55a04e48dda9b8b6685
@@ -120,7 +118,6 @@ fix/precompile-exit-hang	8b38754f40ce31739b64d918a2b606de7db478d7
 fix/limit-type-size-bottom	59eb5ce1e99c17a7aeee0c19aa7c806e2b1b5f78
 fix/isect-vararg-lengths	a4607628312d31c3cd9c11b2be42e47407525e8e
 fix/isdefinedglobal-vararg	9b9120111a3ed798fc3b4c0e76321c62ae37d874
-fix/subtype-union-state	91c4190ad612c325b10b8fe9f6c2177332450ab6
 fix/sparam-union-arm	7f7abac2675a8126e589164c484245ea0dbac248
 fix/undef-union-comments	1bf004daf4c8dde1b3ca1e8ca785165609da057c
 fix/generated-closure-error	3c6465271d4aee3e2e863c0072b43c26ae73a253
@@ -154,7 +151,7 @@ fix/issue-59094-generator-unknown-vararg-length	80377825777cb110b58a2c53e88b265b
 fix/issue-32531-where-param-function-name	57a82de8e6d472b38780ca4cdfcf78bcccb1d582
 fix/issue-38908-raw-string-crlf-after-backslash	54a8687a0db37666bb280d632344b82c50577925
 fix/issue-48338-diagonal-typevar-distributivity	b7025b2498e2663b1b0bfdbc121716de80b4c6e5
-fix/issue-56121-tuple-abstract-call	01beec930dc1f7993823a638fe60238d6bc17993
+fix/issue-56121-tuple-abstract-call	42c53e1bc232e41a5a42d189bd4f15f2173ea7de
 fix/issue-58840-lower-function-identifier	82215c10dc054348db1f6183eb32a3f0f0a0d105
 fix/issue-58892-reject-triple-dot-macro-name	d7377515d5c1b143d6982d4835a646f0c974c113
 fix/issue-60001-chained-alias-assignment	ec76652921cd4d6e13c4f7ebe9dafedd9e775b5b
@@ -204,7 +201,7 @@ fix/issue-47201-cfunction-return-io-loop	24e844da99767bf131479d7bb9d596443e4b6c6
 fix/issue-58442-open-gc-safe	d5cfcc232c6e0297be37787586dad6cec0e7fbe8
 fix/issue-64522-finalizer-blocking-io	aaeb6ceef0a61eaf7f38aa13dc3b5d5394f51fd6
 fix/issue-65667-exit-waits-sigint-listener	5ab5636dfa713f0fefd1bbf3b2aff31d62d896c1
-fix/issue-65798-write-self-mem-error	5f21baba74a7662927f10c67791c03ef06795881
+fix/issue-65798-write-self-mem-error	1169a974eefe69e40ca176bd9617e56595001e19
 fix/issue-14914-complex-sinc-overflow	ed0a9e449be0b7de26f592a5e1e64800855187f0
 fix/issue-25757-source-path-cwd	709ff590bf4459b2c395aecef799965ada25cba5
 fix/issue-28775-sync-escaped-async	ea197af413bb6d4015c3bc98df93b934ab61f33a
@@ -215,7 +212,7 @@ fix/issue-36605-read-errors-not-eof	ec7246313841e85ba27578381e307e02a46d69e4
 fix/issue-36749-stat-inode-64bit	9b4f8fc3cb42c32d82b3ff2b9dd45e18d1c3dc66
 fix/issue-37276-linrange-lerp-precision	a1bae805f8af1438f7c2fe9fa3db59c4f9a2d480
 fix/issue-37651-dot-quote-show	397a46ed27b44c4e6e7b27d134a1851281112b5b
-fix/issue-42508-show-quoted-dot-symbol	afddfaa0dab6378cd6bcf063d42a90f275ea0795
+fix/issue-42508-show-quoted-dot-symbol	948123f1694d689ef56d68a4b04187123382e653
 fix/issue-43616-parenthesize-unionall-eltype	8814272295cce0212ea258db0d687b42be02e5d5
 fix/issue-44570-bigint-parse-whitespace	7c59691a882f6584db5e978736545228078943cd
 fix/issue-45804-at-dot-namedtuple	874cdfc8001a39fb933e2b51e832dd187171001a
@@ -312,7 +309,7 @@ fix/issue-48670-kwcall-frame	f821ee05ff855a46a69080d89c2c60653ffe63d3
 fix/issue-50396-multiline-pair-alignment	bb771a7c47dccbadeab6993b27ab5a0f925192c4
 fix/issue-50492-range-error-hint	dd3328b758c932dfb0282a23df85e3da2ca1b625
 fix/issue-52113-methoderror-type-limit	9112a7df2b4f8e82af0c65e3f8d43ad8c73de3b0
-fix/issue-52656-installed-source-paths	4fb3940695b7698485cd7dddfb7967eb1e8c3920
+fix/issue-52656-installed-source-paths	ac8c809482a8260a13e92685904af6eff3133e46
 fix/issue-53060-typevar-bound-hint	54654fd18456815991b63b6e97080ca3ac238009
 fix/issue-53179-union-bottom-argument-error	ea649eb81c71982a22f252fc7ab613ed2a54321b
 fix/issue-54068-systemerror-tilde-hint	03e4fee8047e163be85186c1491fbbe787c7eadb
@@ -468,7 +465,7 @@ fix/new-tryparse-annotatedstring-invalid-utf8	a2fcc00c446a3ee75538e117df60252623
 fix/new-unaliascopy-scalar-index-uninitialized	73c219d6908771d2d871722b85aa31dab4bebedd
 fix/new-view-escaped-index-in-macro-v2	3eb1f852b1e24ef347b7d144637951489e9e489d
 fix/new-view-private-macro-index-v2	b8e87fbd43a2b45c18252a9c1a1c5eaf2fc3bd72
-fix/new-annotatedstring-piecewise-write-slow	6a0f07de90d9655a85467966bb54204c6850e6b8
+fix/new-annotatedstring-piecewise-write-slow	69b9eafacc351dbd453885e4c892a67c4f0e6b96
 fix/new-assume-effects-quote-expr	163909438a2d8cc3806fa9dcd3586031eae7cb3e
 fix/new-bigfloat-from-float64-slower	10245b5e7b36eafae1a9be7604a997442f3675f0
 fix/new-empty-module-never-freed	8685cf7fd792ff3d96fb8ebdcccee33a39a3ce71
@@ -629,7 +626,7 @@ fix/issue-60936-heap-snapshot-all-one	576bbd911d5fdbcc0189961e3d6e8aa848510c08
 fix/issue-63443-heap-snapshot-inline-elements	a30d991ca9e10b5a3d2818edb973ca9ac5523689
 fix/issue-64042-gc-deferred-alloc-race	9ba22fc02c47933520864aae99b101e81696801f
 fix/issue-65939-exit-finalizer-queue	e0fa517de1206728fc65ee9954743aba830d20c1
-fix/issue-9224-randomize-profile-interval	9aec8ad30bcc456eb67d72e8328de8e4586f8866
+fix/issue-9224-randomize-profile-interval	c601f491c952a7c29117190b2210a8d697e0147f
 fix/new-atomicreplace-freed-object	dc700e12d2ae9a2ba33ba9707c8e7267d8c2184f
 fix/new-ccall-memcpy-args-not-rooted	dd4ee880494f041f91b6439996f12af66ba18c25
 fix/new-code-native-unsupported-atomic	9ec4aa43c10a1df25412d0af7e2f6631ef2c65aa
@@ -752,7 +749,7 @@ fix/issue-26676-macro-methoderror-hidden-args	64980b539b26599bc93526466ecdcc327a
 fix/issue-47288-show-pending-nodes	984b7a71768d07b96d1c89578dbdef51be070e4b
 fix/issue-49555-ambiguous-kwcall-error	3ac60469b763aa30e932447c063e86b2ea6cac0c
 fix/issue-53480-matrix-alignment-text-plain	312a57cd5f6f591f3463a4304877e9a94199e775
-fix/issue-58669-show-function-world	49422af59a53d35bc236f54ee0b69b1da6f4f402
+fix/issue-58669-show-function-world	45e092bea340aaaf3e131dc872c108bcd3d3471a
 fix/new-continue-in-loop-variable-type-crash	80da367eb6adc6cb44307cad3518b089ec07a709
 fix/new-finish-unionall-sort-count-assertion	94fa71acf7eba9a9753cfea87d622da01e04cf57
 fix/new-convert-union-of-tuples	6313bdce4a7f64c8c38d7bffc626147d4e60ecc9
@@ -838,9 +835,8 @@ fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25
 fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66
 fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739
-fix/gc-disabled-safepoint	83adc57f942102c5c475693e150e241fab41fe39
-fix/gc-enable-conservative-full-sweep	fa64542831146a70db4e0b57f21cc7026913ca31
-fix/jit-publish-unregistered-ci	20ff0701cf2fdf2536512ada14b0582cd39419ab
+fix/gc-disabled-safepoint	7b74d1d31b26d8f6e7a9bf5b65326efc36f4e7a4
+fix/gc-enable-conservative-full-sweep	9143a1adac828d39027f1aa288bc83708c2b8720
 fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67
 fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c
 fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4
@@ -849,3 +845,12 @@ fix/subtype-length-below-variable	152674ee9a49dd339dde29974695e0410e9a7c56
 fix/subtype-value-lower-bound	49ca8919b6fce199046c9f6307c75e95f05abe53
 fix/isect-tuple-of-bottom	34d08e61073a317de5fcd9455e0fbfed0ae7bc3d
 fix/isect-nested-vararg-slow	4bbfaa0c5bf06fb6ee8f7796548a47b48cff74e4
+fix/bitcast-bool	56d338807fcbb49657d8e503da1d5e7c753cec06
+fix/printf-bigfloat-following	746e7e2d7c49b4e6d5c4e7a6c3ac239364e4d53a
+fix/isect-known-variable-bound	12611208a36258ffb1b021528d99d79c1beb266c
+fix/new-backtrace-first-call-own-frame	027025de176b7c8fcbd5d6955ca6729af7beab03
+fix/new-libgit2-delete-branch-after-close-segfault	138d998d1fda9bc59ddbf1be7cad4ad196b90c77
+fix/new-dates-iterate-long-range-32bit	36a75d8f9488568938860e77954620b60bc1a864
+fix/new-repl-history-without-time-32bit	23793352f37946744ca7ba739bd8328402c8e9b9
+fix/new-multiversioning-opaque-closure-readonly	39f78b0099ec3b6cf4c691c84962e71c8c77342c
+fix/new-multiversioning-atomic-op-loop-parallel-image	b4302cd99697a41dec32110d063475b005b31830

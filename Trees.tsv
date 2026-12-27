@@ -18,7 +18,7 @@ fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	
 fix/isect-self-containing-bounds	b55bcec9f8214b33ccbf584af6ff4b7672f24774	#5		subtype: Don't rule out types that are their own parameter
 fix/enternode-scope-use	94680bc20fdab557e0f85262fc4e3396951b8e78	#5		codegen: Count the scope of an `EnterNode` as a use
 fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5	66193	codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
-fix/allocopt-memset-gap	c7e2946a45514b1ad316588f46759f95d474e0bd	#5	66184	AllocOpt: Don't drop a memset that begins in an unused field
+fix/allocopt-memset-gap	c7e2946a45514b1ad316588f46759f95d474e0bd	#5		AllocOpt: Don't drop a memset that begins in an unused field
 fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
@@ -39,7 +39,6 @@ fix/typecache-lookup-lazy-supertype	b60c87c891cce7cc13d19c5e4c8dbea2855b05e9	#5	
 fix/unionall-captured-identity	1a05cb9a4e9ef43309c3c1bf74690f4a72ed92cf	#5		compiler: Don't mix up the variables of `UnionAll`s that are `===`
 fix/value-sparam-bound	a0669391f91307326ab7e771f01376e62522fe12	#5		inference: Fix static parameters whose bound is another static parameter
 fix/intersect-typevar-error	28f3860f9646c6c976c7f0d63242cd4036d58501	#5		typeintersect: Handle invalid bounds of type variables
-fix/subtype-equal-var-lunions	ff43f030d116f65dc240a55ef87692937db7d94a	#5		subtype: Check all members of a union after a variable's bounds
 fix/sparam-empty-bound	61153515fc37ec1dc0260cbf4373524cf4b43ac2	#5		subtype: Don't rely on a parameter in a bound that `Union{}` meets
 fix/isect-circular-inner-var-bounds	9df47839ceff1bd987b4ac15cbafd75bc7020d5e	#5		subtype: Break circles in the bounds of inner variables
 fix/ccall-vecelement-struct	0374691a68c3ef7dd857400dfd84ff22d055328d	#5		ccall: Don't pass a struct of `VecElement`s like a vector
@@ -68,7 +67,7 @@ fix/precompile-env-update	b740d5e958ddb3f282d1f61b95994b84249e5fc3	#5		precompil
 fix/using-two-versions	bb6e2dfd5faeb9d5d5d8a98634aa48066a76bbdb	#5		loading: Don't mix two versions of a dependency in overlapping tasks
 fix/struct-self-reference	4dbdaeade8062348714c5877674d01a31a137142	#5		datatype: Fix recursive fields like `Tuple{Vararg{Tree{T}}}`
 fix/allocopt-nested-preserve	bf9b1525f5bfdc6fb389aca55117db4ff99b81ac	#5		AllocOpt: Keep objects alive to the end of an outer `GC.@preserve`
-fix/labeled-break-value	0122d90060351b51a5268ed8efc97f11b4b4f933	#5		lowering: Fix value of a labeled block after `break` without a value
+fix/labeled-break-value	0122d90060351b51a5268ed8efc97f11b4b4f933	#5	66151	lowering: Fix value of a labeled block after `break` without a value
 fix/latestworld-value	6239d8dcf97d1f9cd66a3fa57b392487cec326f0	#5		lowering: Return `nothing` for `latestworld-if-toplevel` used as a value
 fix/lift-comparison-loop	2e4352fb24166a790cb83bb52bec97884ec05db2	#5		optimizer: Fix comparisons like `z = z isa Int` in a loop
 fix/ifelse-lifted-bottom	d1ee09d4480a77fa0c12d38f61560b85620fc4b4	#5		optimizer: Fix crash for `isa` on a value from `ifelse`
@@ -108,7 +107,6 @@ fix/ccall-cancel-handler-lowering	d378027acb49f107addedb77309f77bc65814d7a	#5		J
 fix/stack-overflow-foreign-thread	049bf180176297e730e4b12b3d00d0fb450810f7	#5		init: Include the guard pages in the stack limits of a thread
 fix/signal-during-exit	dcb4e7496e6ae4a1101e73bd23f1a8fbcb846caa	#5		signals: Do not wait for other threads when a signal ends the process
 fix/types-equal-obvious-mismatch	c4f8eb081b289b7630811492ebad3d3c3257dd53	#5		subtype: Let values match a typevar in a `Union` bound
-fix/ccall-splat-error	db364dadd750ed6491c6a3d6a5619e169374a504	#5		JuliaLowering: Give a proper error for a splat in `ccall`
 fix/sigterm-lost-at-cancel-check	96b1f169d4d512164e813fcc900c63fcc2eeaf2a	#5		signals: Don't lose the exit after a SIGTERM
 fix/invalid-builtin-args	50dfd50f291ec80cefe638a678afb6e72a0e8509	#5		codegen: Check the arguments of `compilerbarrier` and `_svec_len`
 fix/sparam-closed-marker	3d2c1494a082b60827c7f55a04e48dda9b8b6685	#5		subtype: Don't report a known type parameter as uncertain
@@ -120,7 +118,6 @@ fix/precompile-exit-hang	8b38754f40ce31739b64d918a2b606de7db478d7	#5		precompila
 fix/limit-type-size-bottom	59eb5ce1e99c17a7aeee0c19aa7c806e2b1b5f78	#5		inference: Fix internal error for `Tuple{T} where T<:Union{}`
 fix/isect-vararg-lengths	a4607628312d31c3cd9c11b2be42e47407525e8e	#5		subtype: Fix typo in the intersection of `Vararg` lengths
 fix/isdefinedglobal-vararg	9b9120111a3ed798fc3b4c0e76321c62ae37d874	#5	66194	inference: Fix exception type of `isdefinedglobal` with a splat
-fix/subtype-union-state	91c4190ad612c325b10b8fe9f6c2177332450ab6	#5		subtype: Fix loop over unions when a type is compared with a variable
 fix/sparam-union-arm	7f7abac2675a8126e589164c484245ea0dbac248	#5		subtype: Don't report a static parameter without a value as defined
 fix/undef-union-comments	1bf004daf4c8dde1b3ca1e8ca785165609da057c	#5		codegen: Correct comments on undefined values in phi nodes
 fix/generated-closure-error	3c6465271d4aee3e2e863c0072b43c26ae73a253	#5		JuliaLowering: Fix error for closures in `@generated` functions
@@ -154,7 +151,7 @@ fix/issue-59094-generator-unknown-vararg-length	80377825777cb110b58a2c53e88b265b
 fix/issue-32531-where-param-function-name	57a82de8e6d472b38780ca4cdfcf78bcccb1d582	#7		JuliaLowering: Reject function names that are also static parameters
 fix/issue-38908-raw-string-crlf-after-backslash	54a8687a0db37666bb280d632344b82c50577925	#7		JuliaSyntax: Normalize line endings after a backslash in raw strings
 fix/issue-48338-diagonal-typevar-distributivity	b7025b2498e2663b1b0bfdbc121716de80b4c6e5	#7		subtype: Split union bounds of variables used inside an inner `where`
-fix/issue-56121-tuple-abstract-call	01beec930dc1f7993823a638fe60238d6bc17993	#7		inference: Don't assume that `Tuple(x)` returns a `Tuple`
+fix/issue-56121-tuple-abstract-call	42c53e1bc232e41a5a42d189bd4f15f2173ea7de	#7		inference: Don't assume that `Tuple(x)` returns a `Tuple`
 fix/issue-58840-lower-function-identifier	82215c10dc054348db1f6183eb32a3f0f0a0d105	#7		JuliaLowering: Reject `function` with a name but no argument list
 fix/issue-58892-reject-triple-dot-macro-name	d7377515d5c1b143d6982d4835a646f0c974c113	#7		JuliaSyntax: Reject `...` as a macro name
 fix/issue-60001-chained-alias-assignment	ec76652921cd4d6e13c4f7ebe9dafedd9e775b5b	#7		lowering: Fix scope of type parameters in a chained alias definition
@@ -204,7 +201,7 @@ fix/issue-47201-cfunction-return-io-loop	24e844da99767bf131479d7bb9d596443e4b6c6
 fix/issue-58442-open-gc-safe	d5cfcc232c6e0297be37787586dad6cec0e7fbe8	#7		filesystem: Don't block GC while `open` waits for a FIFO or a slow disk
 fix/issue-64522-finalizer-blocking-io	aaeb6ceef0a61eaf7f38aa13dc3b5d5394f51fd6	#7		task: Don't lose the wakeup of a task when a finalizer tries to block
 fix/issue-65667-exit-waits-sigint-listener	5ab5636dfa713f0fefd1bbf3b2aff31d62d896c1	#7		Base: Don't wait for the ^C listeners at exit
-fix/issue-65798-write-self-mem-error	5f21baba74a7662927f10c67791c03ef06795881	#7		cgmemmgr: Abort if code can't be written through /proc/self/mem
+fix/issue-65798-write-self-mem-error	1169a974eefe69e40ca176bd9617e56595001e19	#7		cgmemmgr: Abort if code can't be written through /proc/self/mem
 fix/issue-14914-complex-sinc-overflow	ed0a9e449be0b7de26f592a5e1e64800855187f0	#7		math: Avoid overflow in `sinc` and `cosc` of complex numbers
 fix/issue-25757-source-path-cwd	709ff590bf4459b2c395aecef799965ada25cba5	#7		base: Locate Base's source files independently of the current directory
 fix/issue-28775-sync-escaped-async	ea197af413bb6d4015c3bc98df93b934ab61f33a	#7		task: Fix `@sync` in a macro for tasks from its caller's code
@@ -215,7 +212,7 @@ fix/issue-36605-read-errors-not-eof	ec7246313841e85ba27578381e307e02a46d69e4	#7	
 fix/issue-36749-stat-inode-64bit	9b4f8fc3cb42c32d82b3ff2b9dd45e18d1c3dc66	#7		filesystem: Keep all 64 bits of the inode number in `stat`
 fix/issue-37276-linrange-lerp-precision	a1bae805f8af1438f7c2fe9fa3db59c4f9a2d480	#7		ranges: Interpolate `LinRange` in the precision of its elements
 fix/issue-37651-dot-quote-show	397a46ed27b44c4e6e7b27d134a1851281112b5b	#7		show: Print interpolated field names so that they parse back
-fix/issue-42508-show-quoted-dot-symbol	afddfaa0dab6378cd6bcf063d42a90f275ea0795	#7		show: Separate a quoted operator from the token after it
+fix/issue-42508-show-quoted-dot-symbol	948123f1694d689ef56d68a4b04187123382e653	#7		show: Separate a quoted operator from the token after it
 fix/issue-43616-parenthesize-unionall-eltype	8814272295cce0212ea258db0d687b42be02e5d5	#7		show: Parenthesize an array eltype that is printed with `where`
 fix/issue-44570-bigint-parse-whitespace	7c59691a882f6584db5e978736545228078943cd	#7		gmp: Reject whitespace and a second sign when parsing a `BigInt`
 fix/issue-45804-at-dot-namedtuple	874cdfc8001a39fb933e2b51e832dd187171001a	#7		Broadcast: Fix `@.` with named tuples and default arguments
@@ -312,7 +309,7 @@ fix/issue-48670-kwcall-frame	f821ee05ff855a46a69080d89c2c60653ffe63d3	#7		errors
 fix/issue-50396-multiline-pair-alignment	bb771a7c47dccbadeab6993b27ab5a0f925192c4	#7		show: Don't align pairs whose first part takes several lines
 fix/issue-50492-range-error-hint	dd3328b758c932dfb0282a23df85e3da2ca1b625	#7		ranges: Name the missing arguments when `range` gets too few
 fix/issue-52113-methoderror-type-limit	9112a7df2b4f8e82af0c65e3f8d43ad8c73de3b0	#7		errorshow: Give the types in a MethodError more room
-fix/issue-52656-installed-source-paths	4fb3940695b7698485cd7dddfb7967eb1e8c3920	#7		methodshow: Show installed paths for JuliaSyntax and JuliaLowering
+fix/issue-52656-installed-source-paths	ac8c809482a8260a13e92685904af6eff3133e46	#7		methodshow: Show installed paths for JuliaSyntax and JuliaLowering
 fix/issue-53060-typevar-bound-hint	54654fd18456815991b63b6e97080ca3ac238009	#7		errorshow: Add a hint for `<:` with a type variable
 fix/issue-53179-union-bottom-argument-error	ea649eb81c71982a22f252fc7ab613ed2a54321b	#7		method: Name the argument in the error for a type of `Union{}`
 fix/issue-54068-systemerror-tilde-hint	03e4fee8047e163be85186c1491fbbe787c7eadb	#7		errorshow: Show the hint about `~` also for a `SystemError`
@@ -468,7 +465,7 @@ fix/new-tryparse-annotatedstring-invalid-utf8	a2fcc00c446a3ee75538e117df60252623
 fix/new-unaliascopy-scalar-index-uninitialized	73c219d6908771d2d871722b85aa31dab4bebedd	#7		subarray: Fix `unaliascopy` of views with offset ranges
 fix/new-view-escaped-index-in-macro-v2	3eb1f852b1e24ef347b7d144637951489e9e489d	#7		views: Support escaped indices in `@view` and `@views`
 fix/new-view-private-macro-index-v2	b8e87fbd43a2b45c18252a9c1a1c5eaf2fc3bd72	#7		views: Look up macros in `@view` and `@views` where they were written
-fix/new-annotatedstring-piecewise-write-slow	6a0f07de90d9655a85467966bb54204c6850e6b8	#7		strings: Make `split` of an `AnnotatedString` linear
+fix/new-annotatedstring-piecewise-write-slow	69b9eafacc351dbd453885e4c892a67c4f0e6b96	#7		strings: Make `split` of an `AnnotatedString` linear
 fix/new-assume-effects-quote-expr	163909438a2d8cc3806fa9dcd3586031eae7cb3e	#7		base: Accept `Meta.quot(:name)` as a setting in `@assume_effects`
 fix/new-bigfloat-from-float64-slower	10245b5e7b36eafae1a9be7604a997442f3675f0	#7		scopedvalues: Skip the lookup in a scope with only `CANCEL_TOKEN`
 fix/new-empty-module-never-freed	8685cf7fd792ff3d96fb8ebdcccee33a39a3ce71	#7		module: Let dropped modules be garbage collected again
@@ -629,7 +626,7 @@ fix/issue-60936-heap-snapshot-all-one	576bbd911d5fdbcc0189961e3d6e8aa848510c08	#
 fix/issue-63443-heap-snapshot-inline-elements	a30d991ca9e10b5a3d2818edb973ca9ac5523689	#7		gc: Name edges from inline array elements in heap snapshots
 fix/issue-64042-gc-deferred-alloc-race	9ba22fc02c47933520864aae99b101e81696801f	#7		gc: Fix allocation counts while another thread toggles the GC
 fix/issue-65939-exit-finalizer-queue	e0fa517de1206728fc65ee9954743aba830d20c1	#7		gc: Don't let another thread take the finalizers that run at exit
-fix/issue-9224-randomize-profile-interval	9aec8ad30bcc456eb67d72e8328de8e4586f8866	#7		Profile: Randomize the time between samples
+fix/issue-9224-randomize-profile-interval	c601f491c952a7c29117190b2210a8d697e0147f	#7		Profile: Randomize the time between samples
 fix/new-atomicreplace-freed-object	dc700e12d2ae9a2ba33ba9707c8e7267d8c2184f	#7		codegen: Root the references in the operands of atomic operations
 fix/new-ccall-memcpy-args-not-rooted	dd4ee880494f041f91b6439996f12af66ba18c25	#7		codegen: Keep the arguments of a `ccall` to `memcpy` alive
 fix/new-code-native-unsupported-atomic	9ec4aa43c10a1df25412d0af7e2f6631ef2c65aa	#7		disasm: Let `code_native` print calls to library functions
@@ -699,7 +696,7 @@ fix/where-bound-local	10f6dea0dabf8b7d918a5cfa3c2c8a8027cfaf7a	#5	66134	JuliaLow
 fix/isect-env-refill	20d41bc281df39a6b254e69dd13717d0779005c1	#5		subtype: Refill the static parameters of an intersection from the start
 fix/ccall-sret-unknown-param	63f3c3a1185b17020ef514fe0121ca7c13923a3f	#5		ccall: Fix large struct results if the type is computed at run time
 fix/ccall-sret-alignment	c43275699fff177090f578a287fc8efbe42dc09c	#5		ccall: Align the memory for a returned struct as C expects
-fix/return-type-signature-variable	7d412dca5a19e72b3b347e4ec6909b1ac810ce5c	#5		JuliaLowering: Fix variables used in a declared return type
+fix/return-type-signature-variable	7d412dca5a19e72b3b347e4ec6909b1ac810ce5c	#5	66150	JuliaLowering: Fix variables used in a declared return type
 fix/signature-assigned-variable	d91dd3e28ab2bdbc4847f7489fe915cfbe10f60b	#5		JuliaLowering: Fix local function using a variable set in its signature
 fix/local-kwmethod-inner-scope	23bcda5b991f8022206cec7da2a6c8f0ffaad042	#5		lowering: Fix keyword method in an inner scope of a local function
 fix/sparam-declared-lower-bound	21b95361887ad5fa372c646ffe44349a8547ae65	#5		subtype: Bind a static parameter that can only be its declared lower bound
@@ -708,7 +705,7 @@ fix/compact-insert-order	b50ebb6c2065c963d92638d279b5e5eedf587973	#5		optimizer:
 fix/function-macro-return-type	e932acde8a5dde6abb41ce4df5b82e207666b121	#5		JuliaLowering: Allow `@__FUNCTION__` in a declared return type
 fix/function-macro-kwcall	c7e9f6f6f634d2aa546996ff64dba53f16385a0c	#5		lowering: Fix `@__FUNCTION__` in default values of keyword functions
 fix/interpret-optimized-try	f458b6452a21bbbb026e12f6de58c3276290e82f	#5		interpreter: Fix loops next to `try` in optimized code
-fix/goto-undef-ssa	88a5ad13d69614645d646d5164be6e74b4dfe256	#5		JuliaLowering: Fix crashes when `@goto` jumps into a loop or call
+fix/goto-undef-ssa	88a5ad13d69614645d646d5164be6e74b4dfe256	#5	66152	JuliaLowering: Fix crashes when `@goto` jumps into a loop or call
 fix/compact-inserted-block	f65d42ffb7c591caeeff71016777c46c9468abeb	#5		optimizer: Fix SROA using a field value from the wrong iteration
 fix/local-function-inner-capture	2eb3b4f937e42d7c08a244092c043f6cfeb7c4d6	#5		JuliaLowering: Fix `function f end` before methods in an inner scope
 fix/supertype-bounded-self-reference	4cd20762f95934999cdc8919e48a2c7de3cf6912	#5		jltypes: Fix stack overflow for a supertype with the type in a bound
@@ -729,7 +726,7 @@ fix/precompile-disabled-logmsg	6212b0b38872561f49c6eb302d209b3256696e83	#5		prec
 fix/require-cancel-leak	76cc56729d081758b23e88be2f3fd6c5cbe5dfb8	#5		loading: Wait for `require_lock` when cleaning up after a cancellation
 fix/phic-dominance	60779d0aa8c41de6998d52dfe61c49e69a398c2c	#5		slot2ssa: Fix crashes and wrong values with a `@with` that can't throw
 fix/local-method-scope	3fc57bdba63b3c6ddee9e74334cb143d5895b569	#5		JuliaLowering: Fix crash for local method capturing a later variable
-fix/unbox-captures	1f0135f68fd24f0e7df18704692b965138dc615a	#5		JuliaLowering: Fix closures in loops, box fewer captured variables
+fix/unbox-captures	1f0135f68fd24f0e7df18704692b965138dc615a	#5	66150	JuliaLowering: Fix closures in loops, box fewer captured variables
 fix/nested-signature-method	8ef99fb406e0e55b4e5089f1c6e5b915d1a03861	#5		JuliaLowering: Fix local method in the signature of a local method
 fix/sroa-block-order	8b09cdecbb6b7e7b1ecc9c40206b3a065d42c5f0	#5		Compiler: Keep blocks in dominance order when CFG edges go away
 fix/issue-37868-lowering-self-referential-type	ec0186c2c3acf79b27ae6f9b504fe830f2b35f15	#7		lowering: Fix stack overflow if a declared type mentions its own variable
@@ -752,7 +749,7 @@ fix/issue-26676-macro-methoderror-hidden-args	64980b539b26599bc93526466ecdcc327a
 fix/issue-47288-show-pending-nodes	984b7a71768d07b96d1c89578dbdef51be070e4b	#7		IRShow: Show the pending nodes of `IncrementalCompact`
 fix/issue-49555-ambiguous-kwcall-error	3ac60469b763aa30e932447c063e86b2ea6cac0c	#7		errorshow: Show ambiguous calls with keywords as calls of the function
 fix/issue-53480-matrix-alignment-text-plain	312a57cd5f6f591f3463a4304877e9a94199e775	#7		show: Align the columns of a matrix by the text that is printed
-fix/issue-58669-show-function-world	49422af59a53d35bc236f54ee0b69b1da6f4f402	#7		show: Print functions with `@world` if their name was redefined
+fix/issue-58669-show-function-world	45e092bea340aaaf3e131dc872c108bcd3d3471a	#7		show: Print functions with `@world` if their name was redefined
 fix/new-continue-in-loop-variable-type-crash	80da367eb6adc6cb44307cad3518b089ec07a709	#7		lowering: Fix `continue` in the type of a loop variable
 fix/new-finish-unionall-sort-count-assertion	94fa71acf7eba9a9753cfea87d622da01e04cf57	#7		subtype: Fix circular bounds of inner variables in intersections
 fix/new-convert-union-of-tuples	6313bdce4a7f64c8c38d7bffc626147d4e60ecc9	#7		inference: Fix `fieldtype` of a `Union` with an unknown field
@@ -838,9 +835,8 @@ fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25	#5		subt
 fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0	#5		subtype: Look for a variable in its bounds through a `where`, too
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66	#5		subtype: Try all choices after an empty `Vararg` intersection
 fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739	#5	66198	Printf: Fix missing digits of `%p` with the `0` flag
-fix/gc-disabled-safepoint	83adc57f942102c5c475693e150e241fab41fe39	#5	66192	gc: Stop for a running collection if the GC is disabled
-fix/gc-enable-conservative-full-sweep	fa64542831146a70db4e0b57f21cc7026913ca31	#5	66189	gc: Enable conservative scanning only after a full sweep
-fix/jit-publish-unregistered-ci	20ff0701cf2fdf2536512ada14b0582cd39419ab	#5		jit: Don't publish a CodeInstance that is unregistered already
+fix/gc-disabled-safepoint	7b74d1d31b26d8f6e7a9bf5b65326efc36f4e7a4	#5	66192	gc: Stop for a running collection if the GC is disabled
+fix/gc-enable-conservative-full-sweep	9143a1adac828d39027f1aa288bc83708c2b8720	#5	66189	gc: Enable conservative scanning only after a full sweep
 fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67	#5		codegen: Don't lose the value of a φ-node after a constant
 fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c	#5		objcache: Store an entry that needs more than 3/4 of the capacity
 fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4	#5		codegen: Don't replace a type by one with other `TypeVar`s
@@ -849,3 +845,12 @@ fix/subtype-length-below-variable	152674ee9a49dd339dde29974695e0410e9a7c56	#5		s
 fix/subtype-value-lower-bound	49ca8919b6fce199046c9f6307c75e95f05abe53	#5		subtype: Fix variables in the lower bound of a value
 fix/isect-tuple-of-bottom	34d08e61073a317de5fcd9455e0fbfed0ae7bc3d	#5		subtype: Don't lose `Tuple{T} where T<:Union{}` in intersections
 fix/isect-nested-vararg-slow	4bbfaa0c5bf06fb6ee8f7796548a47b48cff74e4	#5		subtype: Don't give the length of an empty `Vararg` two values
+fix/bitcast-bool	56d338807fcbb49657d8e503da1d5e7c753cec06	#5	66202	
+fix/printf-bigfloat-following	746e7e2d7c49b4e6d5c4e7a6c3ac239364e4d53a	#5		Printf: Keep room for what follows a long `BigFloat`
+fix/isect-known-variable-bound	12611208a36258ffb1b021528d99d79c1beb266c	#5		typeintersect: Don't restrict T by the bound of a C<:T
+fix/new-backtrace-first-call-own-frame	027025de176b7c8fcbd5d6955ca6729af7beab03	#7		backtrace: Don't show `backtrace` itself the first time
+fix/new-libgit2-delete-branch-after-close-segfault	138d998d1fda9bc59ddbf1be7cad4ad196b90c77	#7		LibGit2: Check if the repository of an object is closed
+fix/new-dates-iterate-long-range-32bit	36a75d8f9488568938860e77954620b60bc1a864	#7		Dates: Fix loops over ranges with 2^31 or more elements on 32-bit systems
+fix/new-repl-history-without-time-32bit	23793352f37946744ca7ba739bd8328402c8e9b9	#7		REPL: Show history entries without a time on 32-bit systems
+fix/new-multiversioning-opaque-closure-readonly	39f78b0099ec3b6cf4c691c84962e71c8c77342c	#7		llvm-multiversioning: Support cloned functions in constants
+fix/new-multiversioning-atomic-op-loop-parallel-image	b4302cd99697a41dec32110d063475b005b31830	#7		llvm-multiversioning: Define the slot of an inlinable function only once

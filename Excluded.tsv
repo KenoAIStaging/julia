@@ -2,6 +2,7 @@
 fix/abstract-redefinition-supertype	issue-47939-typedef-equiv-permuted-params fixes the same bug better
 fix/allocopt-setjmp-lifetime	#5: `inlined-try-corrections` replaces it, and fixes cases that this one gets wrong
 fix/bounded-min-set	master has the fix (JuliaLang/julia 66130)
+fix/ccall-splat-error	#5: **Duplicate:** [#65186] fixes the same, and also `cglobal` and keyword arguments
 fix/inlined-try	#5: use `inlined-try-corrections` instead: this one still gives a wrong value in some cases, and functions with many `try` blocks compile slowly
 fix/intersect-empty-varargs	#5: The PR has an old version, do not merge it. The new one has no fixed limits and at most three intersections, however many `Vararg`s there are; it is in its last review. `isect-vararg-lengths` and `sub
 fix/isect-bottom-field-error	#5: New `StackOverflowError` in `<:` for a rare type, where master only gives a wrong `false`. The commit on `subtype-inner-var-bounds`, which is in review, stops it
@@ -16,6 +17,7 @@ fix/issue-43204-local-docs-analytics	#7: already contained in `issue-19354-bundl
 fix/issue-47812-broadcast-scale-range	in new-ranges-combined
 fix/issue-51180-field-access-help	#7: replaced by `issue-51180-field-access-help-v2`: this version ignores a package's own `Docs.Binding(x, ::Symbol)` method, so GAP.jl and LazyModules.jl would lose help
 fix/issue-51217-local-kwmethod-inner-scope	#7: `local-kwmethod-inner-scope` (see #5) is the same fix, was there first, and also covers the old lowering and [#32350]. The two conflict. The closure tests of this branch pass with it
+fix/issue-52037-deepcopy-null-pointers	breaks packages: Makie copies its fonts with deepcopy, and the copy has a null pointer (segfault in its precompilation). FreeTypeAbstraction needs a method of deepcopy_internal first, and PkgEval should look for others
 fix/issue-53319-allocopt-stale-pointer-1.10	only for a release branch
 fix/issue-58138-float-range-length-types	in new-ranges-combined
 fix/issue-63599-mixed-addrspace-vectorization	#7: don't merge: with the external state (`pe`) that it declares for address spaces 11 and 13, LLVM may turn an identity comparison into one of integers, and then the object can be freed before it (the pr
@@ -53,7 +55,9 @@ fix/new-view-escaped-index-in-macro	#7: replaced by `new-view-escaped-index-in-m
 fix/new-view-private-macro-index	#7: replaced by `new-view-private-macro-index-v2`: this version still fails for a case with three modules on 1.14 and master, and would break it on 1.13
 fix/sroa-catch-pred	#5: `inlined-try-corrections` replaces it. The draft [#64961] contains the same check
 fix/subtype-bounded-by-variable	#5: **Please open no PR:** the third commit makes some calls that are right today throw a `MethodError`, and one of them can only be right with the new `<:`. A new version comes after that. Its first comm
+fix/subtype-equal-var-lunions	master has the fix (JuliaLang/julia 66147, at the same place)
 fix/subtype-outer-var-lower-bound	#5: A compiled call that is right on all versions throws a `MethodError` with it. Will be repaired as part of a series
+fix/subtype-union-state	master has the fix (JuliaLang/julia 66147 saves the position in `local_forall_exists_subtype` itself)
 fix/toplevel-load-overlap	#5: **Do not merge:** fixed in Distributed.jl instead ([create PR], after `require-cancel-leak`). Packages missing on Distributed workers if two tasks load packages at the same time
 fix/typegroup-layout	#5: Not needed any more: [#66100] repairs the same layouts, and all tests of this branch pass with it. Can be closed
 fix/undef-gc-root	#5: use `undef-gc-root-corrections` instead: the same code with shorter tests and corrected comments and message

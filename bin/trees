@@ -30,6 +30,8 @@ for n in (5,7,8,42):
             m=re.search(r'\[`([^`]+)`\]\(https://github.com/KenoAIStaging/julia/tree/([^)]+)\)',l)
             if not (l.startswith('|') and m): continue
             b=m[2]; c=[x.strip() for x in l.strip('| ').split(' | ')]; src='#5' if n==5 else '#7'
+            if h.startswith("## Don't merge") and '**Already a PR:**' in c[-1]:   # opened by somebody else: not to be opened again, but in here until it is merged
+                pr=re.search(r'Already a PR:\*\* .*?\[#(\d+)\]',c[-1]); T.setdefault(b,dict(src=src,pr=pr[1] if pr else '',title=next((x for x in c if re.match(r"^[`\w./ -]+: ",x) and '](' not in x),''))); continue
             if h.startswith("## Don't merge"): X.setdefault(b,f'{src}: '+re.sub(r'\(https[^)]*\)','',c[-1])[:200]); continue
             if h.startswith(('## Needs a decision','## Together','## Conflicts','## Looked','## Other','## Not pushed')): continue
             if 'compare/backports-release' in l: X.setdefault(b,'only for a release branch'); continue
