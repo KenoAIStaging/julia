@@ -2103,3 +2103,37 @@ end
         end
     end
 end
+
+# A thread that calls the GC while it is disabled stops for a collection that started before
+function gc_disabled_during_collection()
+    # a `ccall` by name can have a safepoint, since it looks the function up
+    gc_collect, gc_enable, gc_is_enabled = cglobal.((:jl_gc_collect, :jl_gc_enable, :jl_gc_is_globally_enabled))
+    ready, done = Atomic{Int}(0), Atomic{Bool}(false)
+    stopped = false
+    @threads :static for i in 1:3
+        atomic_add!(ready, 1)
+        while ready[] < 3
+            GC.safepoint()
+        end
+        t = time_ns()
+        if i == 1 # starts a collection, which waits for the other two threads
+            while time_ns() - t < 10^8; end
+            ccall(gc_collect, Cvoid, (Cint,), 2)
+        elseif i == 2 # disables the GC meanwhile, and enables it again after the collection
+            while time_ns() - t < 2 * 10^8; end
+            ccall(gc_enable, Cint, (Cint,), 0)
+            ccall(gc_enable, Cint, (Cint,), 1)
+            done[] = true
+        else
+            while ccall(gc_is_enabled, Cint, ()) != 0 && time_ns() - t < 5 * 10^9; end
+            while !done[] && time_ns() - t < 10^10
+                ccall(gc_collect, Cvoid, (Cint,), 2)
+            end
+            stopped = done[]
+        end
+    end
+    return stopped
+end
+if threadpoolsize(:default) >= 3 && Base.USING_STOCK_GC
+    @test gc_disabled_during_collection()
+end
