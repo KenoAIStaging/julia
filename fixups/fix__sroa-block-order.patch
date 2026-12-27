@@ -1,0 +1,14 @@
+diff --git a/Compiler/test/irpasses.jl b/Compiler/test/irpasses.jl
+index 2d131ed162..0df974bd84 100644
+--- a/Compiler/test/irpasses.jl
++++ b/Compiler/test/irpasses.jl
+@@ -1175,7 +1175,8 @@ for code in (Any[
+             # Block 6
+             ReturnNode(2),
+         ]), T in (Bool, Any, Union{Nothing,Bool}, Nothing)
+-    ir = make_ircode(copy(code); slottypes=Any[Tuple{}, T, Bool])
++    # not verified here, since not all of the blocks are in dominance order
++    ir = make_ircode(copy(code); slottypes=Any[Tuple{}, T, Bool], verify=false)
+     ir = Compiler.cfg_simplify!(ir)
+     Compiler.verify_ir(ir)
+     @test !any(stmt -> isa(stmt, GotoIfNot) && stmt.cond === Argument(2), ir.stmts.stmt)

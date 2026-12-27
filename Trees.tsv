@@ -20,9 +20,8 @@ fix/allocopt-memset-gap	aa9bcfddcca369c353db0313e8a2c7151fae8d33	#5		AllocOpt: D
 fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
 fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
-fix/gc-loaded-undef	5d44736f7ff25c5298660630df89d3f43533f8c7	#5		codegen: Don't declare the arguments of `julia.gc_loaded` as `noundef`
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
-fix/gc-loaded-docs	8bd93f7fed4c871e9c713fb7ed13efb07f0255a7	#5		devdocs: Document `julia.gc_loaded`
+fix/gc-loaded-docs	65c2362bc1d9e5fa39cf6d8c341455748c228c39	#5		devdocs: Document `julia.gc_loaded`
 fix/atomic-monotonic-reference	fdc45ca569a9a410832a7623193bf303a307b992	#5		codegen: Use at least `release` for each atomic store of a reference
 fix/subtype-vararg-union	64999f971c8e03b737a89d1349cdaf5cf7f4a1db	#5		subtype: Compare a union in a `Vararg` as a whole
 fix/isect-diagonal-type-args	186d3e58c66c23139de8b99af8c0194fb525b5e9	#5		subtype: Don't assume that a static parameter is within `Type{<:Real}`
@@ -468,6 +467,7 @@ fix/new-rationalize-bigint-typemax	deea58c0640290e1aa6d4d610c22694315888ca6	#7		
 fix/new-setrounding-bigfloat-ties-modes	c259e164d88205d7de0cc2d966553b5b58d87a97	#7		mpfr: Say that `setrounding` does not support ties away and ties up
 fix/new-steprange-signed-unsigned-step	2ea16e91e21dd18b27e9bab253a1797718d6bb59	#7		ranges: Fix `InexactError`s in the `StepRange` constructor
 fix/new-tryparse-annotatedstring-invalid-utf8	a2fcc00c446a3ee75538e117df60252623f849da	#7		strings: Fix `AnnotatedChar`s that are not valid UTF-8
+fix/new-unaliascopy-scalar-index-uninitialized	73c219d6908771d2d871722b85aa31dab4bebedd	#7		subarray: Fix `unaliascopy` of views with offset ranges
 fix/new-view-escaped-index-in-macro-v2	3eb1f852b1e24ef347b7d144637951489e9e489d	#7		views: Support escaped indices in `@view` and `@views`
 fix/new-view-private-macro-index-v2	b8e87fbd43a2b45c18252a9c1a1c5eaf2fc3bd72	#7		views: Look up macros in `@view` and `@views` where they were written
 fix/new-annotatedstring-piecewise-write-slow	6a0f07de90d9655a85467966bb54204c6850e6b8	#7		strings: Make `split` of an `AnnotatedString` linear
@@ -835,5 +835,5 @@ fix/issue-29938-misnamed-entry-file	c345a0c5e475a1810b5903db73b9d074bee3750b	#7	
 fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c02323208	#7		loading: Say which environment a missing package is missing from
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f	#7		rtutils: Number type variables named `_` in `jl_static_show`
 fix/new-ranges-combined	76fc44db613a2ee7b6c6e4c95491fa397bc0f1eb	#7		combined: issue-58138-float-range-length-types, new-range-unsigned-length-negative-integer-step, new-range-bigint-index-product-overflow, new-range-arithmetic-small-step-overflow, new-float-range-integer-step-overflow, new-float-range-integer-step-index-product-overflow, new-float-range-integer-step-slice-step-overflow, new-rational-range-divided-by-integer-float, issue-47812-broadcast-scale-range, new-range-sum-unsigned-length-negative-start
-fix/new-inference-diagonal-combined	13b092fd05e908cc6510f7621b72d67bbb2b76b7	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
+fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
 fix/new-subtype-combined	1fb512312ee4543b8f11e95255bf7d4f822967a2	#7		combined: new-subtype-bounded-variable-two-unions, new-subtype-unionall-under-union-bound, new-subtype-three-equal-elements-union-variable, new-subtype-tuple-parameter-chained-variable-diagonal, new-subtype-union-real-variable-diagonal, new-union-flattening-diagonal-variable
