@@ -94,6 +94,8 @@ namespace jl_alloc {
         bool returned:1;
         // The object is used in an error function
         bool haserror:1;
+        // There are uses outside of `valid_loop`, which were ignored
+        bool usedoutside:1;
         // For checking attributes of "uninitialized" or "zeroed" or unknown
         llvm::AllocFnKind allockind;
 
@@ -117,6 +119,7 @@ namespace jl_alloc {
             hasunknownmem = false;
             returned = false;
             haserror = false;
+            usedoutside = false;
             allockind = llvm::AllocFnKind::Unknown;
             has_unknown_objref = false;
             has_unknown_objrefaggr = false;
