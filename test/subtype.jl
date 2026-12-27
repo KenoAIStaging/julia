@@ -175,6 +175,60 @@ function test_diagonal()
         @test  issub(Tuple{X{Int}}, Tuple{Tuple{R, R, R}} where R)
     end
 
+    # `T` isn't diagonal if its lower bound can be abstract: (1, 1, 1, "a") isa X
+    let X = Tuple{P, P, T, T} where {P, T>:P}, Y = Tuple{R, R, Q, Q} where {R, Q}
+        @test  issub(Tuple{Int, Int, Int, String}, X)
+        @test !issub(X, Y)
+        @test !issub(Tuple{X}, Tuple{Y})
+        @test !issub(Tuple{X}, Tuple{Tuple{R, R, Q, Q}} where {R, Q})
+        @test  issub(X, Tuple{R, R, Q, S} where {R, Q, S})
+        @test  issub(Tuple{P, P, T, T} where {P, P<:T<:Int}, Y)
+        @test  issub(Tuple{P, P, T, T} where {P, P<:T<:P}, Y)
+        @test !issub(Tuple{P, P, T, T} where {P>:Integer, P<:T<:P}, Y)
+        @test  issub(Tuple{P, P, T, T} where {P, T>:Int}, Y)
+    end
+
+    # a `Vararg` can have no or one element, and then `T` isn't always diagonal here
+    let X = Tuple{S, Vararg{T}} where {T, S<:T}
+        @test  issub(Tuple{Int, String}, X)
+        @test !issub(Tuple{Int, String, String}, X)
+        @test !issub(X, Tuple{R, Vararg{R}} where R)
+        @test !issub(X, Tuple{Vararg{R}} where R)
+        @test  issub(X, Tuple{R, Vararg{Q}} where {R, Q})
+        @test  issub(Tuple{R, Vararg{R}} where R, X)
+        @test  issub(X{Int}, Tuple{R, Vararg{R}} where R)
+    end
+    let X = Tuple{T, S, Vararg{T}} where {T, S<:T}
+        @test  issub(Tuple{Int, String}, X)
+        @test !issub(Tuple{Int, String, Int}, X)
+        @test !issub(X, Tuple{R, R, Vararg} where R)
+        @test  issub(X, Tuple{R, Any, Vararg{R}} where R)
+        @test  issub(Tuple{T, S, T, Vararg{T}} where {T, S<:T}, Tuple{R, R, Vararg{R}} where R)
+    end
+    let X = Tuple{S, S, Vararg{T}} where {T, S<:T}, Y = Tuple{R, R, Vararg{R}} where R
+        @test !issub(X, Y)
+        @test !issub(Tuple{X}, Tuple{Y})
+        @test !issub(Tuple{X}, Tuple{Tuple{R, R, Vararg{R}}} where R)
+        @test !issub(Tuple{X, Int}, Tuple{Tuple{R, R, Vararg{R}}, Int} where R)
+        @test !issub(Ref{X}, Ref{<:Y})
+    end
+    @test !issub(Tuple{Tuple{S, S} where S<:T, Vararg{T}} where T, Tuple{Tuple{R, Any}, Vararg{R}} where R)
+    @test  issub(Tuple{Tuple{S, S} where S<:T, T, T, Vararg{T}} where T, Tuple{Tuple{R, Any}, Vararg{R}} where R)
+    @test !issub(Tuple{S, P, Vararg{T}} where {T, S<:Tuple{T}, P<:Tuple{T}}, Tuple{Tuple{R}, Tuple{R}, Vararg} where R)
+    # two that have the same length together contain no or at least two elements
+    @test  issub(Tuple{S, S, NTuple{N, T}, NTuple{N, T}} where {N, T, S<:T}, Tuple{R, R, NTuple{N, R}, NTuple{N, R}} where {N, R})
+    @test !issub(Tuple{S, S, NTuple{N, T}, NTuple{M, T}} where {N, M, T, S<:T}, Tuple{R, R, NTuple{N, R}, NTuple{M, R}} where {N, M, R})
+    @test !issub(Tuple{S, S, NTuple{N, T}} where {N, T, S<:T}, Tuple{R, R, NTuple{N, R}} where {N, R})
+    @test  issub(Tuple{Tuple{T}, NTuple{N, Int}, NTuple{N, T}} where {N, T>:Int}, Tuple{Tuple{R}, NTuple{N, R}, NTuple{N, R}} where {N, R})
+    # nested ones: ("a", ((1, 1), ("a", "a"))) is in the first type, and needs four elements
+    let X = Tuple{T, Tuple{Vararg{Tuple{Vararg{S}} where S<:T}}, Vararg{T}} where T
+        @test  issub(Tuple{String, Tuple{Tuple{Int, Int}, Tuple{String, String}}}, X)
+        @test !issub(X, Tuple{Any, Tuple{Vararg{Tuple{Vararg{R}}}}, Vararg{R}} where R)
+    end
+    # this doesn't take exponential time
+    @test !issub(Tuple{S, S, ntuple(i -> Tuple{Val{i}, Vararg{T}}, 40)...} where {T, S<:T},
+                 Tuple{R, R, ntuple(i -> Tuple{Val{i}, Vararg{R}}, 40)...} where R)
+
     @test  issub(Tuple{T, T} where Int<:T<:Int, Tuple{T, T} where Int<:T<:Int)
     @test  issub(Tuple{T, T} where T>:Int, Tuple{T, T} where T>:Int)
     @test  issub(Tuple{Tuple{T, T} where T>:Int}, Tuple{Tuple{T, T} where T>:Int})
@@ -234,6 +288,29 @@ call_same_types(b) = same_types(b.x)
 @testset "method for a field whose type has a non-diagonal variable" begin
     @test call_same_types(ChainedFieldType((1, 1, 2)))
     @test !call_same_types(ChainedFieldType((1, 1, 2.0)))
+end
+
+struct ChainedVarargFieldType
+    x::(Tuple{S, S, Vararg{T}} where {T, S<:T})
+end
+call_same_types(b::ChainedVarargFieldType) = same_types(b.x)
+struct LowerBoundFieldType
+    x::(Tuple{P, P, T, T} where {P, T>:P})
+end
+two_pairs(::(Tuple{R, R, Q, Q} where {R, Q})) = true
+two_pairs(::Tuple) = false
+call_two_pairs(b) = two_pairs(b.x)
+one_type_vararg(x::R, ys::R...) where {R} = true
+one_type_vararg(x::S, ys::T...) where {T, S<:T} = false
+@testset "method for a type with a variable that isn't always diagonal" begin
+    @test call_same_types(ChainedVarargFieldType((1, 1, 2)))
+    @test !call_same_types(ChainedVarargFieldType((1, 1, 2.0)))
+    @test call_two_pairs(LowerBoundFieldType((1, 1, "a", "a")))
+    @test !call_two_pairs(LowerBoundFieldType((1, 1, 1, "a")))
+    # the second method doesn't replace the first one
+    @test length(methods(one_type_vararg)) == 2
+    @test one_type_vararg(1, 2)
+    @test !one_type_vararg(1, 2.0)
 end
 
 # level 3: UnionAll
