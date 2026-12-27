@@ -1,0 +1,13 @@
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 7fd0ce1726..ef05cc7193 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -4911,7 +4911,7 @@ end
+             wait(run)
+             """
+         julia = `$(filter(!=("-q"), collect(Base.julia_cmd())))`
+-        cmd = addenv(`$julia $flags --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
++        cmd = addenv(`$julia $flags --startup-file=no --color=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
+         io = IOBuffer()
+         passed = success(pipeline(cmd; stderr=io))
+         output = String(take!(io))

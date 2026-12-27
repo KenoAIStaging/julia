@@ -1,0 +1,30 @@
+diff --git a/Compiler/test/codegen.jl b/Compiler/test/codegen.jl
+index 4a2f7ec835..f317cc73e8 100644
+--- a/Compiler/test/codegen.jl
++++ b/Compiler/test/codegen.jl
+@@ -1187,6 +1187,9 @@ end
+ end
+ @test !copy_boxed_reference(PreservedObj)
+ @test !copy_boxed_reference(SmallFields)
++# The reference is only there if the type check succeeds, so its load has to stay behind the check
++box_checked_field(r) = (x = r[]; x isa Wrapped{Wrapped{PreservedObj}} ? Base.inferencebarrier(x.x) : nothing)
++@test occursin("julia.objref_slot", get_llvm(box_checked_field, Tuple{Base.RefValue{Any}}, true, false, false))
+ 
+ # issue #32843
+ function f32843(vals0, v)
+diff --git a/src/cgutils.cpp b/src/cgutils.cpp
+index 89e12acb21..1465144d1e 100644
+--- a/src/cgutils.cpp
++++ b/src/cgutils.cpp
+@@ -1439,7 +1439,10 @@ static void emit_memcpy(jl_codectx_t &ctx, Value *dst, jl_aliasinfo_t const &dst
+     jl_datatype_t *typ = (jl_datatype_t*)src.typ;
+     if (sz <= max_integer_memcpy_size && jl_is_concrete_type(src.typ) && typ->layout->npointers > 0) {
+         assert(sz == jl_datatype_size(typ));
+-        jl_gc_roots_t roots(extract_gc_roots(ctx, src_ptr, typ, typ->layout->npointers, src_ai, is_volatile));
++        // LLVM doesn't move a volatile load in front of a check, so that one needs no `objref_slot`
++        jl_gc_roots_t roots(needs_objref_slot(src) && !is_volatile ?
++                            extract_gc_roots(ctx, src, typ->layout->npointers) :
++                            extract_gc_roots(ctx, src_ptr, typ, typ->layout->npointers, src_ai, is_volatile));
+         recombine_value(ctx, mark_julia_slot(src_ptr, src.typ, NULL, src_ai, std::move(roots)),
+                         dst, dst_ai, align_dst, is_volatile);
+         return;

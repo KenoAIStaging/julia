@@ -1,0 +1,123 @@
+From e7f82017cb6bc5f2f85893fad750442bf7501e5b Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 18:38:47 +0000
+Subject: [PATCH 1/2] llvm-multiversioning: Make constants with a cloned
+ function writable
+
+With several CPU targets, loading a package that creates an opaque closure in
+precompiled code fails:
+
+```julia
+module Foo
+using Base.Experimental: @opaque
+f(x) = 2x
+make_oc() = @opaque (x::Int) -> f(x)
+precompile(make_oc, ())
+end
+```
+
+With `JULIA_CPU_TARGET="generic;haswell,clone_all"`, `using Foo` throws a
+`ReadOnlyMemoryError`. In a build with assertions, the process that precompiles
+it aborts:
+
+    CloneCtx::fix_gv_uses(): Assertion `!val->isConstant()' failed.
+
+1.13.5 is fine, 1.14.0-rc1 is not. Without `JULIA_CPU_TARGET`, packages are
+compiled only for the CPU of the machine and are not affected.
+
+The closure object contains the addresses of its two functions. Codegen puts
+each into a private constant and copies it from there. If a function is cloned,
+its address is known only when the image is loaded, and then written into all
+global variables that contain it. But the constant stays in read-only memory.
+
+Clear the constant flag of such a variable, as it is not constant any more.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/llvm-multiversioning.cpp                  |  4 ++-
+ test/llvmpasses/multiversioning-clone-only.ll |  7 ++++--
+ test/precompile.jl                            | 25 +++++++++++++++++++
+ 3 files changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/src/llvm-multiversioning.cpp b/src/llvm-multiversioning.cpp
+index 820f43b170..c3b1ae63cc 100644
+--- a/src/llvm-multiversioning.cpp
++++ b/src/llvm-multiversioning.cpp
+@@ -844,7 +844,9 @@ void CloneCtx::fix_gv_uses()
+                 val = cast<GlobalVariable>(info.val);
+             }
+             assert(info.use->getOperandNo() == 0);
+-            assert(!val->isConstant());
++            // The relocation is written when the image is loaded, so this can't stay in read-only
++            // memory, even if it holds a constant, like a function pointer that is copied from it.
++            val->setConstant(false);
+             auto fid = get_func_id(orig_f);
+             auto addr = ConstantExpr::getPtrToInt(val, T_size);
+             if (info.offset)
+diff --git a/test/llvmpasses/multiversioning-clone-only.ll b/test/llvmpasses/multiversioning-clone-only.ll
+index 264e5b7fd2..bf6506134c 100644
+--- a/test/llvmpasses/multiversioning-clone-only.ll
++++ b/test/llvmpasses/multiversioning-clone-only.ll
+@@ -7,11 +7,12 @@
+ ; CHECK: @jl_fvar_idxs = hidden constant [1 x i32] zeroinitializer
+ ; CHECK: @jl_gvar_idxs = hidden constant [0 x i32] zeroinitializer
+ ; OPAQUE: @subtarget_cloned_gv = hidden global ptr null
++; OPAQUE: @subtarget_cloned_const = private unnamed_addr global ptr null
+ ; OPAQUE: @subtarget_cloned.reloc_slot = hidden global ptr @subtarget_cloned.autoinit_trampoline
+ ; CHECK: @jl_fvar_count = hidden constant i64 1
+ ; OPAQUE: @jl_fvar_ptrs = hidden global [1 x ptr] [ptr @subtarget_cloned]
+-; CHECK: @jl_clone_slots = hidden constant [5 x i32]
+-; CHECK-SAME: i32 2, i32 0, {{.*}} sub {{.*}}@subtarget_cloned.reloc_slot{{.*}}@jl_clone_slots
++; CHECK: @jl_clone_slots = hidden constant [7 x i32]
++; CHECK-SAME: i32 3, i32 0, {{.*}} sub {{.*}}@subtarget_cloned_const{{.*}} sub {{.*}}@subtarget_cloned.reloc_slot{{.*}}@jl_clone_slots
+ ; CHECK: @jl_clone_idxs = hidden constant [13 x i32]
+ ; COM: TODO actually check the clone idxs maybe?
+ ; OPAQUE: @jl_clone_ptrs = hidden constant [4 x ptr] [ptr @subtarget_cloned.1, ptr @subtarget_cloned.2, ptr @subtarget_cloned, ptr @subtarget_cloned]
+@@ -22,6 +23,8 @@
+ @jl_fvar_idxs = hidden constant [1 x i32] [i32 0], align 8
+ @jl_gvar_idxs = hidden constant [0 x i32] zeroinitializer, align 8
+ @subtarget_cloned_gv = hidden global i64* bitcast (i32 (i32)* @subtarget_cloned to i64*), align 8
++; COM: this is written when the image is loaded, so it can't stay constant
++@subtarget_cloned_const = private unnamed_addr constant ptr @subtarget_cloned, align 8
+ 
+ @subtarget_cloned_aliased = alias i32 (i32), i32 (i32)* @subtarget_cloned
+ 
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 50f2363f23..aa457d559f 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -1995,6 +1995,31 @@ precompile_test_harness("Opaque Closure creation") do load_path
+     end
+ end
+ 
++# With several CPU targets, the functions of the closure are replaced when the image is loaded,
++# also in constants
++if Base.JLOptions().use_pkgimages == 1
++    precompile_test_harness("Opaque Closure creation with several CPU targets") do load_path
++        write(joinpath(load_path, "OCTargets.jl"),
++            """
++            module OCTargets
++            using Base.Experimental: @opaque
++            callee(x) = 2x
++            create() = @opaque (x::Int)->callee(x)
++            precompile(create, ())
++            end
++            """)
++        withenv("JULIA_CPU_TARGET" => "native;native,clone_all") do
++            Base.compilecache(Base.PkgId("OCTargets"))
++        end
++        M = @eval (using OCTargets; OCTargets)
++        invokelatest() do
++            oc = M.create()
++            @test oc(4) === 8
++            @test Any[oc][1](4) === 8 # the entry point for boxed arguments
++        end
++    end
++end
++
+ # issue #39405
+ precompile_test_harness("Renamed Imports") do load_path
+     write(joinpath(load_path, "RenameImports.jl"),
+-- 
+2.56.0
+

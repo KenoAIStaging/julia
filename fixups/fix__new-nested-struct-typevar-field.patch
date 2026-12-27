@@ -1,0 +1,31 @@
+diff --git a/test/typegroup.jl b/test/typegroup.jl
+index 1dfcc38bd9..4f13351341 100644
+--- a/test/typegroup.jl
++++ b/test/typegroup.jl
+@@ -1307,24 +1307,8 @@ using Test
+             end
+         end
+         @test fieldtype(TG_DropUser{Any, Ptr{TG_DropB{Int}}}, :key) === TG_DropKey{Tuple{Any, Any}}
+-        # nor those that mention an instantiation that fails while it is laid out. (The field types of
+-        # a type with the free typevar V are computed lazily, here for the layout of `TG_Fail{Any}`,
+-        # which asks for a type that is equal to the one of the field in `TG_FailUser`.)
+-        V = TypeVar(:V)
+-        @eval primitive type TG_FailBig 2^23 - 8 end
+-        @eval typegroup
+-            struct TG_FailTarget{A, T, X}; a::A; b::Type{Ptr{TG_Fail{T}}}; end
+-            struct TG_FailMiddle{T, X}; x::TG_FailTarget{Tuple{Any, Any}, T, X}; end
+-            struct TG_Fail{T}
+-                p::Ptr{TG_Fail{T}}
+-                x::Some{TG_FailMiddle{T, $V}}
+-                big::NTuple{2048, TG_FailBig}
+-                TG_Fail() = nothing
+-            end
+-        end
+-        @eval struct TG_FailUser{T}; x::TG_FailTarget{Tuple{S, S} where S>:TG_FailUser, Any, $V}; end
+-        @test_throws "exceeds the page size" TG_Fail{Any}
+-        @test fieldtype(fieldtype(TG_FailUser, :x), :b) === Union{}
++        # (An instantiation that fails while it is laid out can't be tested like this: a definition with a
++        # free `TypeVar` in a field type is refused.)
+         # a key without a stable hash is found among many deferred types
+         @eval typegroup
+             struct TG_ManyDeferred

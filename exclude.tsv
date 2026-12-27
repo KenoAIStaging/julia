@@ -3,3 +3,4 @@ loop-method-sparam-closure	contained in issue-36484-kwarg-method-in-toplevel-loo
 abstract-redefinition-supertype	issue-47939-typedef-equiv-permuted-params fixes the same bug better
 fix/new-libgit2-closed-repo-config-reference-signature-segfault	better fixed in libgit2 itself (KenoAIStaging/libgit2, null-repository-checks)
 bounded-min-set	master has the fix (JuliaLang/julia 66130)
+issue-52037-deepcopy-null-pointers	breaks packages: Makie copies its fonts with deepcopy, and the copy has a null pointer (segfault in its precompilation). FreeTypeAbstraction needs a method of deepcopy_internal first, and PkgEval should look for others

@@ -211,7 +211,7 @@ fix/issue-28775-sync-escaped-async	ea197af413bb6d4015c3bc98df93b934ab61f33a	#7		
 fix/issue-30740-slice-eltype	4fa597fb954f15c69bef57c50295e379a043027c	#7		indices: Return only `Int`s from `Slice` and `IdentityUnitRange`
 fix/issue-33469-timer-timeout-overflow	947e9c94e6bcd286f1595af6e89bfd5b2beb9225	#7		asyncevent: Don't let a very long `Timer` fire at once
 fix/issue-36069-spawn-iostream-buffer	43cf84a6c84d6fd5c73216892285eb1007061871	#7		process: Sync an `IOStream` before passing it to a child
-fix/issue-36605-read-errors-not-eof	4c963b3e0f4340827672c5ad846ea75a712b5be9	#7		iostream: Don't treat a read error as the end of the file
+fix/issue-36605-read-errors-not-eof	ec7246313841e85ba27578381e307e02a46d69e4	#7		iostream: Don't treat a read error as the end of the file
 fix/issue-36749-stat-inode-64bit	9b4f8fc3cb42c32d82b3ff2b9dd45e18d1c3dc66	#7		filesystem: Keep all 64 bits of the inode number in `stat`
 fix/issue-37276-linrange-lerp-precision	a1bae805f8af1438f7c2fe9fa3db59c4f9a2d480	#7		ranges: Interpolate `LinRange` in the precision of its elements
 fix/issue-37651-dot-quote-show	397a46ed27b44c4e6e7b27d134a1851281112b5b	#7		show: Print interpolated field names so that they parse back
@@ -223,7 +223,7 @@ fix/issue-47577-steprange-intersect-overflow	486703b6d8c32f6a93818a2b5fc047c92f6
 fix/issue-47939-typedef-equiv-permuted-params	3e3b185c9866c1f7cd10c93784f6233399c7c443	#7		types: Notice a type definition with permuted parameters in the supertype
 fix/issue-48667-ios-trunc-buffer	41a5ac58e5203f1396fc036e11c21d64ac5a213f	#7		ios: Keep the position when truncating a file after reading
 fix/issue-49494-expr-print-parens	e78c9d8e54991eb3b5b4ef201154c6c92a3c2ed2	#7		show: Parenthesize the operands of `->` and `where` if needed
-fix/issue-50039-steprangelen-equality	cdd5dae5a62a983d26506a2c0bee95ebee9f1bd0	#7		ranges: Compare the elements of `StepRangeLen`s in `==`
+fix/issue-50039-steprangelen-equality	d87275927505899e063c9d18f8ae3c2f371a4fd4	#7		ranges: Compare the elements of `StepRangeLen`s in `==`
 fix/issue-50410-iostream-nonseekable-buffer	e12bd550d86a1b6704c73303baa9ae4e14f334e6	#7		ios: Don't write input back to a device that cannot seek
 fix/issue-5239-escape-html-methods	f0215eb75be1bbf0d36ac9d251803cd2381cb0f4	#7		methodshow: Escape text in the HTML output
 fix/issue-53920-filter-fixed-length-vector	b9942f99d0a1abd29468b42ad96c8aa97f540479	#7		array: Keep vectors intact that `filter!` and `unique!` cannot shrink
@@ -241,7 +241,7 @@ fix/issue-64123-range-intersect-overflow	35242197de6cd1682d0075ff3a5ea2b9171aa41
 fix/issue-64124-reverse-typemin-step	290102f6b5472c024ef5e395beadebaac5ecc461	#7		ranges: Throw if `reverse` cannot negate the step
 fix/issue-64136-range-tiny-endpoint	454c8ffc9a5bcbbf1133d25f843adb508509c91b	#7		twiceprecision: Hit both endpoints in `range(start, stop; length)`
 fix/issue-64237-iddict-setindex-rehash	96f125b14f3d63642f567f1fc4e1f02437fd995f	#7		iddict: Don't rehash when assigning to an existing key
-fix/issue-65013-twiceprecision-irrational	d3b251378f22181c3c5d4d017f3650b68d1c7c06	#7		irrationals: Keep twice the precision of constants in ranges
+fix/issue-65013-twiceprecision-irrational	6c0c5fadba90f94b1b3167dcdd330cc0d6a72709	#7		irrationals: Keep twice the precision of constants in ranges
 fix/issue-65569-separate-alloc-path	4282185bfd3b45314a90a6db6532504f2f1129e1	#7		options: Keep separate paths for coverage and allocation tracking
 fix/issue-65805-iterators-drop-drop-count	82d270b21131be3eff7ce1a090274172abc2210b	#7		iterators: Check the count when dropping from a `Drop`
 fix/issue-65923-closewrite-fifo-flush	31b8bd09ba0c69b331e61e5741ed3f0913e982ba	#7		stream: Don't close the stream when `closewrite` is not supported
@@ -264,7 +264,6 @@ fix/issue-45096-pipeline-append-stream	f641d0c5cc3ef1ee42e34832b1878ba8657a9c96	
 fix/issue-46250-complex-acosh-integer	748192abf0c34c9f7274fc582c06d803875b1a31	#7		complex: Convert to float before negating a component
 fix/issue-47896-multi-arg-push-recursion	a4634a8b434e01d62ed7251922e20c6545c9e4bb	#7		Base: Do not recurse over many items in `push!` and `pushfirst!`
 fix/issue-48655-abstract-cartesianindex-arrays	f4a97a9fbbf45f91f0ea869a06dadc1b2e57524c	#7		arrays: Support arrays of `CartesianIndex` with an abstract element type
-fix/issue-52037-deepcopy-null-pointers	b84d0391efa51ec30c3a914542b3a3da9034ba5f	#7		deepcopy: Replace raw pointers in the copy with `C_NULL`
 fix/issue-52122-file-read-unseekable	0b4ae7b26782710e0741a78a73c5dbccc59edf3e	#7		filesystem: Read pipes and devices opened as a `File`
 fix/issue-52308-unsafe-wrap-mixed-dims	5acd9f96a5d9e728deb78edc51ebec3a22e8eef7	#7		Base: Accept mixed integer types in the `dims` of `unsafe_wrap`
 fix/issue-53182-tuple-from-iterator	c75101a3f98e5228d389c21c1cf90dc5ae54cf9a	#7		tuple: Fix construction from iterators for types with type variables
@@ -274,7 +273,7 @@ fix/issue-54786-range-trailing-indices	47e7d375fb8e2b433e802e56d8c386bcd6aa5b16	
 fix/issue-55075-const-strided-view-alias	0f4a4951829011f5cca672fc144fb1dd34ec4b48	#7		experimental: Define the memory layout and aliasing of `Const`
 fix/issue-55926-rounding-float16	2ab9663520be7055ac6bfe899dcfc8afe16f7d8e	#7		base: Define `rounding(Float16)`
 fix/issue-56004-irrational-mod	53c1f95e1c454285fb00d232dff82b8fcb67b335	#7		irrationals: Support `mod`, `rem` and `div` of a constant by itself
-fix/issue-57502-bigint-shift-overflow	6150e8b3f4ff68f4ed48a662a19c9e84b76fc257	#7		operators: Don't return 0 for huge left shifts of `BigInt`
+fix/issue-57502-bigint-shift-overflow	abbffc4d672c74da0cd8b14b3cee0e4744c87870	#7		operators: Don't return 0 for huge left shifts of `BigInt`
 fix/issue-58188-fastmath-mixed-integers	439c758a75f213ece70cb46137960d7f3d30bcea	#7		fastmath: Don't promote integers and rationals
 fix/issue-58461-iocontext-tuple-of-pairs	6786121870cd08f9941b37910bede64e8a9bedfe	#7		show: Accept a tuple of pairs in `IOContext`
 fix/issue-58923-rational-abstract-float-promotion	95d04b8db6e7fac0e513f4ce55450aee4ef62b35	#7		rational: Promote `Rational{Integer}` with floats to `AbstractFloat`
@@ -369,7 +368,7 @@ fix/new-juliasyntax-adjoint-after-suffixed-adjoint	a682d2c7ff6d51b2b27e0d7dd463e
 fix/new-juliasyntax-unterminated-string-position	840a569ea18cf126fd71ee47f2c222b6cf63df6a	#7		JuliaSyntax: Report an unterminated string from its opening quote
 fix/new-local-function-name-is-where-parameter	e87dfff221cc242073e3783e0135528da9b6cd62	#7		JuliaLowering: Fix local function with the name of its type parameter
 fix/new-meta-parse-mismatched-bracket-incomplete	cdcf3472c2090c4df38f084329299c760bdf0142	#7		JuliaSyntax: Don't call a mismatched bracket incomplete input
-fix/new-opaque-closure-allow-partial-false-stale-code	2464409ba2f5472e812f1a48eeb3bd4ee640af2b	#7		compiler: Don't use code of an opaque closure without an edge to it
+fix/new-opaque-closure-allow-partial-false-stale-code	3a1178bc0bc9bbc2741cf075bc0c296377597e61	#7		compiler: Don't use code of an opaque closure without an edge to it
 fix/new-opaque-closure-toplevel-loop-latestworld	02e2a228841cca7a5998e2cab8ad957d5f62e1a8	#7		compiler: Fix opaque closures created after `:latestworld`
 fix/new-parser-function-dotdot-end	bd1939e84fd51f7d06f6835d0ceb927240432f49	#7		JuliaSyntax: Parse `function .. end`, `catch ..` and `a..isa(b, T)` again
 fix/new-parser-macro-name-assignment-operator	cc171da70893a171a48f6fbb0164739c6c2c14e0	#7		JuliaSyntax: Accept `@+=` and reject `@1` as macro names
@@ -392,7 +391,7 @@ fix/new-ccall-ref-ntuple-any-inline-elements	d09b370b02fd73dab9629573d2c417ccbd9
 fix/new-closed-stdout-abort-at-exit	2dab42e35f7310b0ef87b5c9088d34075cd77d53	#7		init: Open `/dev/null` for standard streams that are closed at startup
 fix/new-find-library-openblas-unload-crash	7164f7b325c19b52de5d7c7f74160a87035fe424	#7		openblas: Keep the library mapped after `dlclose`
 fix/new-index-vector-cartesianindex1-offset-axes	c1e1c97d1f17f0e4d28ec10b5ed1eb6c957a42c5	#7		arrays: Index the first dimension with an array of `CartesianIndex{1}`
-fix/new-late-loop-passes-memoryssa-abort	c7b01c25d15b3bfd59eb1f4f62e4cf78c78ab12a	#7		pipeline: Run the target's late loop passes without MemorySSA
+fix/new-late-loop-passes-memoryssa-abort	6116e56a0790090aec809de534e28409e1712b55	#7		pipeline: Run the target's late loop passes without MemorySSA
 fix/new-logical-index-trailing-dims-offset-vector	020cadddcc4bd88eaddd21ae9ff47b11b61140fc	#7		arrays: Fix masks with extra dimensions as the index of an offset vector
 fix/new-show-methoderror-nested-union-hang	db46168508753289785914a0c3587b9cebfa0c49	#7		errorshow: Avoid exponential intersections for method candidates
 fix/new-show-unionall-nested-union-alias-hang	8da8cfd10a5f974db94ba0aa16c6fc95a962e864	#7		show: Avoid exponential type comparisons when looking for an alias
@@ -425,11 +424,11 @@ fix/new-minimum-f-dims-missing	ed4feae7715e6f6b79ccd4a099cb69c1a97d20ed	#7		redu
 fix/new-minimum-f-dims-union-missing-wide	348831531bcdf47b23619e9db0f694bba2aac5d4	#7		reducedim: Fix `minimum(f, A; dims)` with `missing` if `f` changes the type
 fix/new-mv-cp-missing-source-message	f06e4cdc56312f43b099c1326bb47c12071da256	#7		Filesystem: Don't delete `dst` in `cp`/`mv` when `src` doesn't exist
 fix/new-park-cleanup-pending-wakeup-multiqueue	6a88b2bbd49e2aff34bbe7a5df7649457c7262d4	#7		task: Don't let an old wakeup end the next `wait`
-fix/new-prepend-aliased-matrix-or-iterator	f256000751807a1cbb31537eced7a0245f4b059e	#7		array: Fix `append!` and `prepend!` with items that are read from the vector
+fix/new-prepend-aliased-matrix-or-iterator	d1beee9ab0b48bf5bd407c83935fa0d8ff9f27cb	#7		array: Fix `append!` and `prepend!` with items that are read from the vector
 fix/new-range-endpoints-near-floatmin	55ddc4e62e8fcf4748305f2b20cc09513aaccb8b	#7		twiceprecision: Fix ends of very large and very long ranges
 fix/new-range-small-integer-index-overflow	49d42cbaf493b7c7b7dbd46b678ae7cf7f0a4e44	#7		ranges: Don't compute offsets in the type of the index
 fix/new-range-unsigned-zero-length-not-empty	e8a6792da2f9710c2d015f7b6e782428c7de9b30	#7		ranges: Fix `range` with an unsigned length of zero
-fix/new-raw-substring-start-inside-character	e379ef5232824badc734fd43611d6a7f743d0910	#7		strings: Fix `length` of a `SubString` that starts inside a character
+fix/new-raw-substring-start-inside-character	ccee28b32cca236e471886b08acf2abd0787ce4b	#7		strings: Fix `length` of a `SubString` that starts inside a character
 fix/new-redirect-null-handle-ignored	2b93fc3336f849024dd261612d4f15971c424d38	#7		process: Don't treat a stream with a null handle as `devnull`
 fix/new-reduce-dims-init-small-integers-wrap	eb8be186fef31aa9f752de81cab9f430342d38ab	#7		reducedim: Don't ignore the type of `init` in long slices
 fix/new-reduce-dims-init-type	2955d3433b0b766c01b7bf89e4b7d647cce3b576	#7		reducedim: Don't convert reduced values to the type of `init`
@@ -484,7 +483,7 @@ fix/new-cp-docstring-compat-version	8279974b184255e8e20acd227bb73800c0ab53de	#7	
 fix/new-cp-error-without-path	5e094362a0d5873a38ea13776af7776550c2fefd	#7		Filesystem: Name the files in the error of a failing `cp`
 fix/new-deprecation-caller-macro-location	ba22f90b67ca7ce50c0d21fb778e352b561d44d6	#7		Base: Locate calls given to `@time`, `@show` etc. in the caller's file
 fix/new-display-ambiguous-method-message	d6b78b2376c742ceb9f8090f394d64d4f0ff6f13	#7		display: Report an ambiguous `display` method instead of a missing one
-fix/new-filesystem-file-o-path-readable	16c90fcdcd21b7504ae47e38cdf0882d8c67b6bc	#7		filesystem: Fix `JL_O_*` flags that were 0 on Linux
+fix/new-filesystem-file-o-path-readable	2b3db2d5252d10cdf18f7b61a6a0fbf9ee59746b	#7		filesystem: Fix `JL_O_*` flags that were 0 on Linux
 fix/new-flisp-octal-float-literal-macrocall	c3caf9af4a7277e6395482ccc39287d115ed9bb0	#7		syntax: Reject binary and octal float literals in the old parser
 fix/new-history-md-cancellation	d060845d8a1db7d6756a8ba2c9051bb8c07f3117	#7		NEWS: Move task cancellation from 1.14 to 1.15
 fix/new-kwarg-splat-nonsymbol-name-error	751734d7f369cb8b14eef5837dfd0253ba876e2c	#7		namedtuple: Say that splatted keyword argument names must be Symbols
@@ -500,7 +499,7 @@ fix/new-libgit2-finalizer-lock-task-switch	6d1dc06305026aa77da7766a5b4bc06cdae63
 fix/new-libgit2-treewalk-entry-dangling	936a60cb7f58075f6c4e4659d7dab308e8c49f65	#7		LibGit2: Pass a copy of the entry to the `treewalk` callback
 fix/new-threads-exec-watchdog-not-closed	285e248089f8077a2fabdcf7a2006bad0516eeef	#7		test: Disarm the watchdog at the end of `threads_exec`
 fix/new-markdown-wraplines-endless-loop	4f63806f0cfd074fbabbeaffb3a9b6b44f5d7a7f	#7		Markdown: Fix endless loop on a long word after a line break
-fix/issue-17784-docstring-type-callee	5f950484ca06d0e1f0c897da3489f6e68f2075cc	#7		docs: Put docstrings of `(::Type{Foo})(...)` methods on `Foo`
+fix/issue-17784-docstring-type-callee	a283205eb28adc51ed388cd72bc07ccbeb63db0e	#7		docs: Put docstrings of `(::Type{Foo})(...)` methods on `Foo`
 fix/new-markdown-inline-block-element	203913402e4c2ebaba65cd9735c141d3f135d1a3	#7		Markdown: Fix endless recursion when showing some interpolated elements
 fix/issue-38229-markdown-leading-interpolation	a7cdf2fe3d979a012896a15966d84664ca67d07e	#7		Markdown: Don't split a paragraph after a leading interpolation or formula
 fix/issue-40169-markdown-list-tabs	46455022470f8b4c00cfca179857e9f0f11af616	#7		Markdown: Accept tabs in the indentation of list items
@@ -614,7 +613,7 @@ fix/new-findminmax-docstring-rind	e9b9a75aba900e993eebec3b0c5f012c085fd818	#7		d
 fix/new-invoke-docstring-method-sig	969a456e62701d50e5082bf9349a34bccfd5daa1	#7		docs: Correct the docstrings of `invoke` and `@opaque`
 fix/new-repl-help-levsort-useless-suggestion	9d398bbd5ded473b97ecf886f734f80df0f4e3f2	#7		REPL: Don't suggest an unrelated name in help mode
 fix/new-repl-transpose-at-start-no-redraw	f829f7b4f80fffc3ba975077346bebc241187665	#7		REPL: Redraw the line if an edit command only moves the cursor
-fix/issue-49899-llvmcall-missing-symbol	9a7cd3d5debb2be699931bf034720eb33c228009	#7		jit: Throw an error for a missing symbol in `llvmcall` code
+fix/issue-49899-llvmcall-missing-symbol	ae0225ae66a995296228d2e91a1b8ab3eaf2b5a3	#7		jit: Throw an error for a missing symbol in `llvmcall` code
 fix/issue-58691-nthreads-per-pool-unset	61d0d4fb04c735ba1e6d3d299165e1c0d028e5c3	#7		threading: Allow embedders to set only `jl_options.nthreads`
 fix/issue-59148-handle-signals-no-threads	9535ba840c1fe5ce40d8d1f42b901e69baa0f2d0	#7		threading: Allow only one thread with `--handle-signals=no`
 fix/issue-63896-bitcast-gc-addrspace	1e948259837e712231b99f4f706b0be85ef47b13	#7		codegen: Throw if `bitcast` can't convert a pointer in a GC address space
@@ -624,7 +623,7 @@ fix/new-heap-only-sysimage-segfault	ca351ac7ba0dddc33fef7f9bcd6b39d895b476ca	#7	
 fix/new-nested-struct-typevar-field	fe3df8a952692ad430390cd0f53dbf90cb12dfc8	#7		datatype: Refuse nested types that refer to an unfinished struct
 fix/new-open-type-constant-union-sigill	dc69b57420670ab522627904fad1ef4518a01789	#7		codegen: Use `TypeEgal` for constant types with free type variables
 fix/issue-52915-methodinstance-objectid	163f6d34c17173094fedc1fd84b76e1fcd3ec6f4	#7		builtins: Keep the `objectid` of a MethodInstance in package images
-fix/issue-58588-static-show-tvar-rename	383405f20f203a8df350ce2ef7d1dfeb048c8b46	#7		rtutils: Rename clashing type variables in `jl_static_show`
+fix/issue-58588-static-show-tvar-rename	c60b22a89d31c80ee496aaabb10e507ef25ff8d6	#7		rtutils: Rename clashing type variables in `jl_static_show`
 fix/issue-59194-refresh-checksums-make-user	a4464463de484494b5cbfc8e69c75475f3e350ab	#7		contrib: Ignore `USE_BINARYBUILDER_*` in Make.user when refreshing checksums
 fix/issue-60936-heap-snapshot-all-one	576bbd911d5fdbcc0189961e3d6e8aa848510c08	#7		Profile: Make `all_one` work again in `take_heap_snapshot`
 fix/issue-63443-heap-snapshot-inline-elements	a30d991ca9e10b5a3d2818edb973ca9ac5523689	#7		gc: Name edges from inline array elements in heap snapshots
@@ -666,7 +665,7 @@ fix/new-stacktrace-merged-calls-lose-inlined-frame	8802279e4525aba3fae916e04f13f
 fix/new-stdin-file-ctrl-c-cancels-rest	2fae539615961283e06c627dcbc9e956ee64316d	#7		client: Don't let ^C in redirected input or a REPL hook end the session
 fix/new-uninstall-compilerrt-missing	472940237a10a9aedaf6d567d71f89951e1eb7ef	#7		deps: Add missing uninstall targets for `compilerrt` and `BOLT`
 fix/new-uv-thread-create-unchecked	44263394ddddee35dfc2c3adb48973662a9b976a	#7		aotcompile: Compile on the main thread if no other can be created
-fix/issue-22426-bool-write-barrier	2a5fcca8445b0d30971f8580ec4fc81ad2f86a1d	#7		codegen: Omit the write barrier when storing a `Bool`
+fix/issue-22426-bool-write-barrier	fa1eed2e748f845d7d708741d97285bfac93eb3d	#7		codegen: Omit the write barrier when storing a `Bool`
 fix/issue-55073-opaque-closure-pkgimage-edges	c03ca63d5a74cfa10c5bf57f845c0e94144c1b96	#7		precompile: Don't discard code that creates opaque closures
 fix/issue-65332-stacked-depot-cache-path	686b8faaf922cbf3574f6f030738af41135a3d2c	#7		loading: Look for a cache's sources in the depot of the located package
 fix/new-opaque-closure-boxes-arguments	49f91239d88db1ab352fc792dbe0322b9e5d4311	#7		jit: Don't box the arguments of an opaque closure on every call

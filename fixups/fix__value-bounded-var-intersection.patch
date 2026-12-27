@@ -1,0 +1,19 @@
+diff --git a/test/subtype.jl b/test/subtype.jl
+index c5e71d47e7..76c980dfc0 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -3711,11 +3711,11 @@ let A = Tuple{Val{X}, Val{S}, Val{S}} where {S, X<:S}
+     @testintersect(Tuple{Val{:q}, Val{T}, Any} where T, A, Tuple{Val{:q}, Val{S}, Val{S}} where S)
+ end
+ # with two values below `S`, it can only be `Any`
+-@testintersect(Tuple{Ref{Val{1}}, Ref{Tuple{Vararg{Val{2}}}}, Any}, Tuple{Ref{Val{X}}, Ref{Tuple{Vararg{Val{Y}}}}, Val{S}} where {S, X<:S, Y<:S}, Tuple{Ref{Val{1}}, Ref{Tuple{Vararg{Val{2}}}}, Val})
++@testintersect(Tuple{Ref{Val{1}}, Ref{Tuple{Vararg{Val{2}}}}, Any}, Tuple{Ref{Val{X}}, Ref{Tuple{Vararg{Val{Y}}}}, Val{S}} where {S, X<:S, Y<:S}, Tuple{Ref{Val{1}}, Ref{Tuple{Vararg{Val{2}}}}, Val{Any}})
+ # `S <: 2` and `S <: X` don't make `2` a lower bound of `X`
+ @testintersect(Tuple{Val{S}, Val{T}, Val{Union{}}, Val{2}} where {T, S<:T}, Tuple{Val{<:X}, Val{Y}, Val{X}, Val{Y}} where {Y, X<:Y}, Tuple{Val{Union{}}, Val{2}, Val{Union{}}, Val{2}})
+-# `3` is only a member of the union, so `T` can be `Union{}`
+-@testintersect(Tuple{Type{3}, Val}, Tuple{Type{Union{T,S}}, Val{T}} where {T, S}, Tuple{Type{3}, Val{T}} where T)
++# `Union{T,S}` is a type, so it can't be `3`
++@testintersect(Tuple{Type{3}, Val}, Tuple{Type{Union{T,S}}, Val{T}} where {T, S}, Union{})
+ # an element of a tuple in a bound: `X` would have to be both `:q` and `Int`
+ @testintersect(Tuple{Val{<:Tuple{:q,Int}}}, Tuple{Val{Tuple{X,X}}} where X, Union{})
+ # a length can't be `Any`

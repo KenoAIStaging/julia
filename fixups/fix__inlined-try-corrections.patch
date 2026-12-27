@@ -1,0 +1,44 @@
+diff --git a/Compiler/test/codegen.jl b/Compiler/test/codegen.jl
+index cf2d9c00a4..2db3dfef18 100644
+--- a/Compiler/test/codegen.jl
++++ b/Compiler/test/codegen.jl
+@@ -2766,6 +2766,16 @@ function handler_slot(x::Int)
+     return t[1][]
+ end
+ @test handler_slot(2) == 2
++# and here only the address of a field: codegen computes it where it loads the object
++mutable struct HandlerCell; v::Any; end
++mutable struct HandlerCells; c::HandlerCell; end
++function handler_field_address(r, x)
++    c = r.c
++    handler_try(() -> (c.v = x; x === nothing && error()))
++    return c.v
++end
++@test handler_field_address(HandlerCells(HandlerCell(1)), nothing) === nothing
++@test handler_field_address(HandlerCells(HandlerCell(1)), 2) === 2
+ # the slot of a tuple that is made only after the handler doesn't escape there
+ @noinline handler_call(x::Int) = x > 1000 ? error() : x
+ function handler_unrelated(n::Int)
+diff --git a/src/codegen.cpp b/src/codegen.cpp
+index 9206c00d8e..a1457bf93f 100644
+--- a/src/codegen.cpp
++++ b/src/codegen.cpp
+@@ -9950,9 +9950,17 @@ static void escape_live_into_handlers(jl_codectx_t &ctx)
+             }
+             if (live_in.empty())
+                 continue;
++            // The result of `julia.objref_slot` may only be used for loads. Name its argument instead:
++            // AllocOpt looks through the call, so the object has to escape here.
++            Value *V = &I;
++            if (auto *CI = dyn_cast<CallInst>(&I)) {
++                Function *Callee = CI->getCalledFunction();
++                if (Callee && Callee->getName().starts_with("julia.objref_slot."))
++                    V = CI->getArgOperand(0);
++            }
+             for (size_t i = 0; i < escapes.size(); i++) {
+                 if (live_in.contains(ctx.eh_setjmps[i].second))
+-                    escapes[i].insert(&I);
++                    escapes[i].insert(V);
+             }
+         }
+     }
