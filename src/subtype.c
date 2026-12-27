@@ -46,16 +46,16 @@ typedef struct jl_bits_stack_t {
 } jl_bits_stack_t;
 
 typedef struct {
-    int16_t depth;
-    int16_t more;
-    int16_t used;
+    int depth;
+    int more;
+    int used;
     jl_bits_stack_t stack;
 } jl_unionstate_t;
 
 typedef struct {
-    int16_t depth;
-    int16_t more;
-    int16_t used;
+    int depth;
+    int more;
+    int used;
     uint8_t *stack;
 } jl_saved_unionstate_t;
 
@@ -250,8 +250,11 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int max_reps;             // how many of them to compare before the others are skipped,
                               // or 0 to compare all of them at once
     int skipped_reps;         // whether one that can make a difference was skipped
-    size_t nelements;         // number of tuple elements compared so far
+    size_t nelements;         // number of tuple elements (and choices, see `all_choices`) compared so far
     size_t max_elements;      // give up after this many
+    // Which choices for the unions on the right to try, see `forall_exists_subtype`:
+    int all_choices;          // whether to keep them for each member of the unions on the left
+    int skipped_choices;      // whether some were not tried
     // How many elements of a `Vararg` on the left to compare, see `check_vararg_lengths`:
     int vararg_lengths;       // whether to try no and only one element, too
     int vararg_matters;       // whether that can make a difference
@@ -322,7 +325,7 @@ static jl_varbinding_t *lookup(jl_stenv_t *e, jl_tvar_t *v) JL_GLOBALLY_ROOTED J
 
 static int statestack_get(jl_unionstate_t *st, int i) JL_NOTSAFEPOINT
 {
-    assert(i >= 0 && i < 32767); // limited by the depth bit.
+    assert(i >= 0);
     // get the `i`th bit in an array of 32-bit words
     jl_bits_stack_t *stack = &st->stack;
     while (i >= sizeof(stack->data) * 8) {
@@ -336,7 +339,7 @@ static int statestack_get(jl_unionstate_t *st, int i) JL_NOTSAFEPOINT
 
 static void statestack_set(jl_unionstate_t *st, int i, int val) JL_NOTSAFEPOINT
 {
-    assert(i >= 0 && i < 32767); // limited by the depth bit.
+    assert(i >= 0);
     jl_bits_stack_t *stack = &st->stack;
     while (i >= sizeof(stack->data) * 8) {
         if (__unlikely(stack->next == NULL)) {
@@ -524,8 +527,8 @@ static int current_env_length(jl_stenv_t *e)
 
 // Per-var saved env layout:
 // [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned,
-//  lb_not_concrete].
-#define JL_SAVEDENV_BYTES_PER_VAR 10
+//  lb_not_concrete, concrete].
+#define JL_SAVEDENV_BYTES_PER_VAR 11
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -539,7 +542,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[88]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -599,6 +602,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
         se->buf[j++] = v->lb_not_concrete;
+        se->buf[j++] = v->concrete;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -618,11 +622,12 @@ static void alloc_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_CANSAFEPOIN
             se->gcframe.prev = ct->gcstack;
             ct->gcstack = &se->gcframe;
             jl_svec_t *sv = jl_alloc_svec(len * 3);
+            JL_GC_PROMISE_ROOTED(sv); // clang-sagc doesn't see the frame pushed above (see `free_env`)
             se->roots[0] = (jl_value_t*)sv;
         }
     }
     else {
-        if (root && len) {
+        if (root && len > 0) {
             for (int i = 0; i < len * 3; i++)
                 se->roots[i] = NULL;
             se->gcframe.nroots = JL_GC_ENCODE_PUSHARGS(len * 3);
@@ -705,12 +710,25 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
         v->lb_not_concrete = se->buf[j++];
+        j++; // `concrete` is not reset here, see `undo_choice`
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
     e->Runions.depth = se->rdepth;
     if (e->envout && e->envidx < e->envsz)
         memset(&e->envout[e->envidx], 0, (e->envsz - e->envidx)*sizeof(void*));
+}
+
+// Go back to `se` to try another choice for a union on the right. A variable that had to be concrete
+// for the previous choice may be abstract for the next one.
+static void undo_choice(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
+{
+    restore_env(e, se, 1);
+    int j = JL_SAVEDENV_BYTES_PER_VAR - 1;
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
+        v->concrete = se->buf[j];
+        j += JL_SAVEDENV_BYTES_PER_VAR;
+    }
 }
 
 #define flip_offset(e) ((e)->Loffset *= -1)
@@ -1220,8 +1238,10 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
     int i = 0, j = 2;
     while (v != NULL) {
         assert(roots != NULL);
+        if (v->concrete != se->buf[j+8])
+            return 0; // check if a variable has to be concrete now
         if (v->existential) {
-            if (v->lb != roots[i] || v->ub != roots[i + 1])
+            if (!jl_egal(v->lb, roots[i]) || !jl_egal(v->ub, roots[i + 1]))
                 return 0; // check if bounds changed
             int8_t saved_cov = se->buf[j];     // saved occurs_cov
             int8_t saved_diag = se->buf[j+1];  // saved cov_diag
@@ -3811,11 +3831,11 @@ static int is_existential_typevar(jl_value_t *x, jl_stenv_t *e)
     return vb && vb->existential;
 }
 
-static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT;
+static int forall_exists_subtype_checked(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT;
 
 static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param, int limit_slow)
 {
-    int16_t oldRmore = e->Runions.more;
+    int oldRmore = e->Runions.more;
     int sub;
     // fast-path for #49857
     if (obviously_in_union(y, x))
@@ -3834,7 +3854,7 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         e->Runions.depth = 0;
         e->Runions.more = 0;
         start_left_unions(e);
-        sub = forall_exists_subtype(x, y, e, param);
+        sub = forall_exists_subtype_checked(x, y, e, param);
         pop_unionstate(&e->Runions, &oldRunions);
         return sub;
     }
@@ -3861,6 +3881,8 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         limit_slow = kindx || kindy;
     jl_savedenv_t se;
     save_env(e, &se, 1);
+    jl_savedenv_t se1; // env before the current ∀Union member, unless that is `se`
+    se1.buf = NULL;
     int nvars = current_env_length(e);
     int8_t *cov_entry = (int8_t*)alloca(2 * nvars);
     int8_t *cov_max = cov_entry + nvars;
@@ -3878,9 +3900,29 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         while (1) {
             start_left_unions(e);
             if (count < 4) count++;
+            int Rmore = e->Runions.more;
+            if (Rmore > oldRmore && !e->all_choices) {
+                set_occurs_cov(e, cov_max);
+                if (se1.buf == NULL)
+                    save_env(e, &se1, 1);
+                else
+                    re_save_env(e, &se1, 1);
+            }
             set_occurs_cov(e, cov_entry);
-            sub = subtype(x, y, e, param);
+            if (e->all_choices && ++e->nelements > e->max_elements)
+                sub = 0;
+            else
+                sub = subtype(x, y, e, param);
             max_occurs_cov(e, cov_max);
+            if (sub && e->Runions.more > Rmore && !e->all_choices) {
+                // If env is unchanged, other ∃Union decisions restrict it more for this ∀Union member.
+                // Ignore them, as otherwise it might cause combinatorial explosion.
+                set_occurs_cov(e, cov_max);
+                if (env_unchanged(e, Rmore > oldRmore ? &se1 : &se)) {
+                    e->Runions.more = Rmore;
+                    e->skipped_choices = 1;
+                }
+            }
             if (limit_slow && count == 4)
                 limited = 1;
             if (!sub || !next_union_state(e, 0))
@@ -3904,7 +3946,7 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
             break;
         assert(e->Runions.more > oldRmore);
         next_union_state(e, 1);
-        restore_env(e, &se, 1); // also restore Rdepth here
+        undo_choice(e, &se); // also restore Rdepth here
         e->Runions.more = oldRmore;
     }
     if (sub)
@@ -3912,9 +3954,9 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
     if (!sub)
         assert(e->Runions.more == oldRmore);
     else if (e->Runions.more > oldRmore && (limited || env_unchanged(e, &se)))
-        // Ignore the rest ∃Union decisions if env is unchanged/limited.
-        // As otherwise it might cause combinatorial explosion without making any difference to the result.
-        e->Runions.more = oldRmore;
+        e->Runions.more = oldRmore; // ignore the rest ∃Union decisions, as above
+    if (se1.buf != NULL)
+        free_env(&se1);
     free_env(&se);
     return sub;
 }
@@ -4057,11 +4099,11 @@ static int exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_savede
             // We preserve `envout` here as `subtype_unionall` needs previous assigned env values.
             int oldidx = e->envidx;
             e->envidx = e->envsz;
-            restore_env(e, se, 1);
+            undo_choice(e, se);
             e->envidx = oldidx;
         }
         else {
-            restore_env(e, se, 1);
+            undo_choice(e, se);
             return 0;
         }
     }
@@ -4128,7 +4170,7 @@ static int check_skipped_reps(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_sa
     return sub;
 }
 
-static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
+static int forall_exists_subtype_checked(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param)
 {
     int max_reps = e->max_reps, skipped_reps = e->skipped_reps;
     int vararg_lengths = e->vararg_lengths, vararg_matters = e->vararg_matters;
@@ -4164,6 +4206,31 @@ static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl
     return sub;
 }
 
+// `local_forall_exists_subtype` doesn't try other choices for a union on the right after one that
+// changed no variable. They can't restrict the variables less, but could still be the only ones that
+// work, because the rules for the variables are not exact. For example, an inner variable that an outer
+// one depends on is rejected if its bounds still differ at the end of its scope. So if the answer is
+// `false`, search again with all choices. As that can take exponential time, give up early then.
+static int forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t param) JL_CANSAFEPOINT
+{
+    jl_savedenv_t se;
+    save_env(e, &se, 1);
+    int sub = forall_exists_subtype_checked(x, y, e, param);
+    if (!sub && e->skipped_choices) {
+        undo_choice(e, &se);
+        size_t max_elements = e->max_elements;
+        e->max_elements = e->nelements + 100000;
+        e->all_choices = 1;
+        start_left_unions(e);
+        e->Runions.depth = e->Runions.more = 0;
+        sub = forall_exists_subtype_checked(x, y, e, param);
+        e->all_choices = 0;
+        e->max_elements = max_elements;
+    }
+    free_env(&se);
+    return sub;
+}
+
 static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
 {
     e->vars = NULL;
@@ -4191,6 +4258,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->skipped_reps = 0;
     e->nelements = 0;
     e->max_elements = SIZE_MAX;
+    e->all_choices = e->skipped_choices = 0;
     e->vararg_lengths = 0;
     e->vararg_matters = 0;
     e->left_vararg = 0;

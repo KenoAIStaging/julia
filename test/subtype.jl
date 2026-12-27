@@ -4251,3 +4251,46 @@ let x = EqualElements((1, 2.0, missing)), y = EqualElements((1, 2.0, 2.0))
     @test !isa_equal_elements(x)
     @test isa_equal_elements(y)
 end
+
+# After a choice for a union on the right that doesn't restrict the variables of that side, the others
+# are only tried up to a limit. If all combinations were tried, these would take minutes, or forever.
+let U = Union{Int8,Int16}, V = Union{Int8,String}
+    @test !((Ref{Tuple{Tuple{U,U},S}} where S<:V) <:
+            (Ref{Tuple{Tuple{Union{Real,T},Union{Real,T}},Union{Real,T}}} where T))
+    # the same type with other variables
+    @test (Ref{Tuple{Union{Int,S,T},Union{Int,S,T}} where T} where S) <:
+        Union{Nothing, Ref{Tuple{Union{Int,Q,R},Union{Int,Q,R}} where R} where Q}
+    # the lower bound of `R` gets a new, but equal `Vector{T} where T<:V` each time
+    @test !((Ref{Tuple{Vararg{Union{Real,Vector{T},S,T}}} where T<:V} where S<:V) <:
+            (Ref{Tuple{Vararg{Union{Real,R}}}} where R))
+end
+# more than 2^15 choices, since there are 3^8 members on the left
+let Ts = Any[TypeVar(Symbol(:T, i)) for i = 1:8]
+    Y = Ref{Tuple{(Union{Missing,Nothing,T} for T in Ts)...}}
+    foreach(T -> (Y = UnionAll(T, Y)), Ts)
+    @test Ref{Tuple{(Union{Missing,Nothing,Val{i}} for i = 1:8)...}} <: Y
+end
+f_two_in_union(::Ref{Tuple{Vararg{Union{S,T,Missing}}}}, ::T) where {S,T} = 1
+f_two_in_union(::Ref{Tuple{Vararg{Union{Q,R,Missing}}}}, ::Q) where {Q,R} = 2
+@test length(methods(f_two_in_union)) == 1
+@test f_two_in_union(Ref{Tuple{Vararg{Union{Int,String,Missing}}}}(), "a") == 2
+# ... but if a choice restricts a variable too much, another one is tried
+let X = Ref{Tuple{Union{Int8,V},Union{Int16,V},Union{Int32,V},V} where V>:Real}
+    @test X <: (Ref{Tuple{Union{Int8,T},Union{Int16,T},Union{Int32,T},T}} where T)
+    @test !(X <: (Ref{Tuple{Union{Int8,T},Union{Int16,T},Union{Int32,T},T}} where T<:Real))
+end
+# ... also if it only requires that a variable is concrete
+@test (Ref{Tuple{Union{Int,T},T} where T<:Real}) <: (Ref{Tuple{Union{Int,R},R} where R<:S} where S)
+@test (Ref{Tuple{Union{Int,T},Union{Int,T}} where T<:S} where S) <:
+    Union{Nothing, Ref{Tuple{Union{Int,R},Union{Int,R}} where R<:Q} where Q}
+# ... and `S` can be abstract if it only had to be concrete for a choice that was given up
+let U = Union{String,Real}, V = Union{Int8,Int16,String}
+    @test (Ref{Tuple{U,U,Vararg{Union{Real,T}}} where T<:U}) <:
+        (Ref{Tuple{Union{String,S},S,Vararg{Union{Real,T}}} where T<:S} where S)
+    @test (Ref{Tuple{V,Union{Int16,T},Union{Int16,T}} where T<:V}) <:
+        (Ref{Tuple{Union{Int16,S},Union{Int16,T},Union{Int16,T}} where T<:Union{Int16,S}} where S)
+end
+# ... and if the choice that doesn't restrict `S` leaves the inner `T` with different bounds
+@test (Ref{Tuple{Union{Ref{T},T,String}} where T<:Real}) <: (Ref{Tuple{Union{Ref{T},T,S}} where T<:Real} where S>:Int)
+@test (Ref{Tuple{Union{Ref{T},T,R}} where T<:Real} where R) <: (Ref{Tuple{Union{Ref{T},T,S}} where T<:Real} where S>:Int)
+@test !((Tuple{Ref{Tuple{Union{R,T},Union{R,T}} where T},Int} where R) <: (Tuple{Ref{Tuple{Union{S,T},Union{S,T}} where T},S} where S))
