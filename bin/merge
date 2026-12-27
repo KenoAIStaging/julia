@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """merge [--from N] [--to N] [--only BRANCH,...] [--base REF]: build the branch `next` in ../julia from master and Trees.tsv, one merge commit per branch.
 A conflict is solved by, in this order: a resolution that git remembers (rr-cache), or, for tests and NEWS.md only, by keeping what both sides add (if the file still parses).
-Anything else is left out for now and listed in Conflicts.tsv; solve it with bin/resolve BRANCH, then run merge again.
+Else the version of the last state without conflicts (Good.tsv) is merged instead, or the branch is left out. Both are listed in Conflicts.tsv; solve it with bin/resolve BRANCH, then run merge again.
 fixups/BRANCH.patch is applied to the merge of BRANCH, for changes that git does not see (a merge that is clean but wrong)."""
 import subprocess,sys,os,re,time,tempfile,json
 D=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; W=os.environ.get('NEXT_TREE',os.path.dirname(D[:-1])+'/julia')
@@ -46,15 +46,15 @@ if arg('--only'): want=set(arg('--only').split(',')); trees=[t for t in trees if
 start=int(arg('--from','0')); trees=trees[:int(arg('--to',len(trees)))]
 if start==0 and '--only' not in sys.argv:
     base=arg('--base','refs/remotes/upstream/master'); g('checkout','-q','-f','-B','next',base); open(D+'merge.log','w').write(f'base {g("rev-parse","HEAD").stdout.strip()} {g("log","-1","--format=%cd %s").stdout.strip()}\n')
-conf=[] ; n=dict(clean=0,already=0,remembered=0,both=0,left=0); t0=time.time()
-for i,(b,c,src,pr,title) in enumerate(trees[start:],start):
-    def log(s): open(D+'merge.log','a').write(f'{i} {b} {c[:10]} {s}\n')
-    if g('merge-base','--is-ancestor',c,'HEAD',check=False).returncode==0: n['already']+=1; log('already in'); continue
-    msg=f"Merge {b} into next\n\n{title}\n\n"+(f'Pull request: JuliaLang/julia {pr}\n' if pr else '')+f'List: {src}, commit {c}\n'
-    fx=os.path.exists(f'{D}fixups/{b.replace("/","__")}.patch')
+conf=[] ; n=dict(clean=0,already=0,remembered=0,both=0,previous=0,left=0); t0=time.time()
+good=dict(l.rstrip('\n').split('\t')[:2] for l in open(D+'Good.tsv') if l[0]!='#') if os.path.exists(D+'Good.tsv') else {}   # branch -> commit in the last state without conflicts
+def merge(b,c,msg):
+    """merge commit c of branch b; returns (how it went, '') or ('', why not), and then nothing is changed"""
+    def no(why): g('merge','--abort',check=False); g('reset','-q','--hard'); return '',why
+    fx=f'{D}fixups/{b.replace("/","__")}.patch'
     r=g('merge','--no-ff','--no-commit','-X','no-renames',c,check=False); how='clean'
     um=g('diff','--name-only','--diff-filter=U').stdout.split('\n')[:-1]
-    if r.returncode and not um and 'MERGE_HEAD' not in ' '.join(os.listdir(g('rev-parse','--absolute-git-dir').stdout.strip())): log('FAILED '+r.stderr[-200:].replace('\n',' ')); conf.append((b,'merge failed: '+r.stderr[-150:].replace('\n',' '))); g('reset','-q','--hard'); n['left']+=1; continue
+    if r.returncode and not um and 'MERGE_HEAD' not in ' '.join(os.listdir(g('rev-parse','--absolute-git-dir').stdout.strip())): return no('merge failed: '+r.stderr[-150:].replace('\n',' '))
     if r.returncode: how='remembered'
     bad=[]
     for p in um:
@@ -63,11 +63,24 @@ for i,(b,c,src,pr,title) in enumerate(trees[start:],start):
         open(os.path.join(W,p),'w').write(s)
         if not parses(p): bad.append(p+' (does not parse)'); continue
         g('add',p); how='both'
-    if bad: log('CONFLICT '+' '.join(bad)); conf.append((b,' '.join(bad))); g('reset','-q','--hard'); n['left']+=1; continue
-    if fx:
-        r=g('apply','--index','--3way',f'{D}fixups/{b.replace("/","__")}.patch',check=False)
-        if r.returncode: log('FIXUP FAILED '+r.stderr[-200:].replace('\n',' ')); conf.append((b,'fixup failed')); g('reset','-q','--hard'); n['left']+=1; continue
-    g('commit','-q','--no-verify','-F','-',inp=msg); n[how]+=1; log(how+(' +fixup' if fx else ''))
+    if bad: return no(' '.join(bad))
+    if os.path.exists(fx):
+        r=g('apply','--index','--3way',fx,check=False)
+        if r.returncode: return no('fixup failed: '+r.stderr[-150:].replace('\n',' '))
+    g('commit','-q','--no-verify','-F','-',inp=msg(c)); return how,''
+for i,(b,c,src,pr,title) in enumerate(trees[start:],start):
+    def log(s): open(D+'merge.log','a').write(f'{i} {b} {c[:10]} {s}\n')
+    if g('merge-base','--is-ancestor',c,'HEAD',check=False).returncode==0: n['already']+=1; log('already in'); continue
+    msg=lambda c: f"Merge {b} into next\n\n{title}\n\n"+(f'Pull request: JuliaLang/julia {pr}\n' if pr else '')+f'List: {src}, commit {c}\n'
+    how,why=merge(b,c,msg)
+    if why:
+        old=good.get(b)
+        if old and old!=c and (g('cat-file','-e',old+'^{commit}',check=False).returncode==0 or g('fetch','-q','staging',old,check=False).returncode==0) and merge(b,old,msg)[0]:
+            how='previous'; conf.append((b,f'{why} (the previous version {old[:10]} is in)'))
+        else: how='left'; conf.append((b,why))
+        log(f'CONFLICT {why} -> {how}')
+    else: log(how)
+    n[how]+=1
     if i%50==0: print(i,len(trees),n,f'{time.time()-t0:.0f}s',flush=True)
 if '--only' not in sys.argv and '--to' not in sys.argv:   # changes that only the sum of the branches needs, as commits at the end
     for p in sorted(os.listdir(D+'final')) if os.path.isdir(D+'final') else []:

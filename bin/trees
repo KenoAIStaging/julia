@@ -62,6 +62,9 @@ while grow:
     for b in T:
         if b not in late and pre[b]&late: late.add(b); grow=True
 for b in late: rank[b]=(3,)+rank[b]
+# A branch keeps its place in the order, and new ones go last. So a new one that conflicts is left out alone, and does not invalidate the remembered resolutions of others.
+prev={l.split('\t')[0]:i for i,l in enumerate(l for l in open(D+'Trees.tsv') if l[0]!='#')} if os.path.exists(D+'Trees.tsv') and '--reorder' not in sys.argv else {}
+if prev: rank={b:(-1,prev[b]) if b in prev else r for b,r in rank.items()}
 out=[]; done=set(); st={}
 def visit(b,path=()):
     if b in done: return

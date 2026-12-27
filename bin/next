@@ -19,4 +19,5 @@ bin/rr import "$W/.git/rr-cache"
 echo "new:";     join -t$'\t' -v2 <(cut -f1 .cache/Trees.old | sort) <(cut -f1 Trees.tsv | sort) | head -40
 echo "gone:";    join -t$'\t' -v1 <(cut -f1 .cache/Trees.old | sort) <(cut -f1 Trees.tsv | sort) | head -40
 echo "changed:"; join -t$'\t' -o 1.1,1.2,2.2 <(cut -f1,2 .cache/Trees.old | sort) <(cut -f1,2 Trees.tsv | sort) | awk -F'\t' '$2!=$3{print $1}' | head -40
+grep -qv '^#' Conflicts.tsv || cut -f1,2 Trees.tsv > Good.tsv
 echo "conflicts:"; grep -v '^#' Conflicts.tsv || echo none

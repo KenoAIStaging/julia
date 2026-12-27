@@ -14,10 +14,12 @@ fix/hoisted-reference-load	1e38483f1fe4528b7bedd846d82f9fcee24aa546	#5	66120	cod
 fix/uninhabited-field-layout	f19833ee47a34cc71d8aa172b0cbb8dca91fdd27	#5	66100	types: Only share a layout if no field type can become `Union{}`
 fix/compact-phic	936a5f26dee39f999726e60b346ecfa5de456d6e	#5	66042	optimizer: Fix stale references to code that compaction removes
 fix/method-instance-dispatchtuple	fe24ea0a7c49b8e50bf399edf8d51dbb594eb4e9	#5	66055	gf: Reject abstract signatures in `Base.method_instance`
+fix/isect-bottom-in-bounds	05435aa5034a4207df8cdb7045dd02b7b7aec789	#5		subtype: Don't count bounds of other variables in the check for `Union{}`
+fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
+fix/isect-self-containing-bounds	b55bcec9f8214b33ccbf584af6ff4b7672f24774	#5		subtype: Don't rule out types that are their own parameter
 fix/enternode-scope-use	5fbd99d9f03cf953de492c26fefad220304d935f	#5		codegen: Count the scope of an `EnterNode` as a use
 fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5		codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
 fix/allocopt-memset-gap	aa9bcfddcca369c353db0313e8a2c7151fae8d33	#5		AllocOpt: Don't drop a memset that begins in an unused field
-fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
 fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
@@ -396,6 +398,7 @@ fix/new-find-library-openblas-unload-crash	7164f7b325c19b52de5d7c7f74160a87035fe
 fix/new-index-vector-cartesianindex1-offset-axes	c1e1c97d1f17f0e4d28ec10b5ed1eb6c957a42c5	#7		arrays: Index the first dimension with an array of `CartesianIndex{1}`
 fix/new-late-loop-passes-memoryssa-abort	c7b01c25d15b3bfd59eb1f4f62e4cf78c78ab12a	#7		pipeline: Run the target's late loop passes without MemorySSA
 fix/new-logical-index-trailing-dims-offset-vector	020cadddcc4bd88eaddd21ae9ff47b11b61140fc	#7		arrays: Fix masks with extra dimensions as the index of an offset vector
+fix/new-show-methoderror-nested-union-hang	db46168508753289785914a0c3587b9cebfa0c49	#7		errorshow: Avoid exponential intersections for method candidates
 fix/new-show-unionall-nested-union-alias-hang	8da8cfd10a5f974db94ba0aa16c6fc95a962e864	#7		show: Avoid exponential type comparisons when looking for an alias
 fix/new-systemsleep-not-interruptible	418dd22102b35f03256d83b3bd57446dcb640c78	#7		libc: Let `^C` interrupt `systemsleep`
 fix/new-append-several-aliased-collections	b5ddacaf285da53750f61c1a17b798116e393d55	#7		array: Fix `append!` and `prepend!` of several collections sharing memory
@@ -836,4 +839,7 @@ fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c0232
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f	#7		rtutils: Number type variables named `_` in `jl_static_show`
 fix/new-ranges-combined	76fc44db613a2ee7b6c6e4c95491fa397bc0f1eb	#7		combined: issue-58138-float-range-length-types, new-range-unsigned-length-negative-integer-step, new-range-bigint-index-product-overflow, new-range-arithmetic-small-step-overflow, new-float-range-integer-step-overflow, new-float-range-integer-step-index-product-overflow, new-float-range-integer-step-slice-step-overflow, new-rational-range-divided-by-integer-float, issue-47812-broadcast-scale-range, new-range-sum-unsigned-length-negative-start
 fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
-fix/new-subtype-combined	1fb512312ee4543b8f11e95255bf7d4f822967a2	#7		combined: new-subtype-bounded-variable-two-unions, new-subtype-unionall-under-union-bound, new-subtype-three-equal-elements-union-variable, new-subtype-tuple-parameter-chained-variable-diagonal, new-subtype-union-real-variable-diagonal, new-union-flattening-diagonal-variable
+fix/new-subtype-combined	38f90cb3fde837b1de172096a7b07f96aac207ed	#7		combined: new-subtype-bounded-variable-two-unions, new-subtype-unionall-under-union-bound, new-subtype-three-equal-elements-union-variable, new-subtype-tuple-parameter-chained-variable-diagonal, new-subtype-union-real-variable-diagonal, new-union-flattening-diagonal-variable
+fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25	#5		subtype: Fix empty intersections due to bounds with inner variables
+fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0	#5		subtype: Look for a variable in its bounds through a `where`, too
+fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66	#5		subtype: Try all choices after an empty `Vararg` intersection
