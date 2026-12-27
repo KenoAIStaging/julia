@@ -4072,6 +4072,53 @@ let X = Vector{Union{V, W}} where {V, W}
     @test Ref{Pair{Vector{Union{V, W}}, Int} where {V, W}} <: (Ref{>:Pair{Vector{T}, T}} where T)
     @test !(Ref{Pair{Vector{Union{V, W}}, Int} where {V<:Real, W<:Real}} <: (Ref{>:Pair{Vector{T}, T}} where T>:String))
 end
+# ... and so can the lower ones: here, both `T` and `W` have to be above the other one
+let X = Ref{Vector{Vector{<:W}} where W}, Y = Ref{Union{Vector{Vector{T}}, R}} where {T, R}
+    @test (X <: Y) isa Bool # `true` would be right, with `T = Union{}`
+    @test X <: Union{Y, Ref{R} where R}
+    @test X <: typeintersect(X, Y)
+end
+@test !((Ref{Pair{Union{Pair{Int, S} where S<:W, W}, W} where W}) <: (Ref{Union{Pair{Union{R, U}, U} where U, T}} where {T, R<:T}))
+# A bound can need a new variable each time that it is checked: a lower bound `Vector{S}` of `T`
+# has to be compared with the upper bound `B`, which needs another `S`
+let B = Vector{Union{Vector{S}, S}} where S, Y = Ref{Union{Vector{Union{Vector{T}, T}}, T}} where T
+    @test !(Ref{Vector{B}} <: Y)
+    @test Ref{Vector{B}} <: Union{Y, Ref{Vector{T}} where T}
+    @test Ref{B} <: Y
+    @test !(Ref{Pair{Union{Integer, Pair{Union{V, W}, V} where {V, W}, Vector{B}}, Vector{Union{V, W}} where {V, W}}} <:
+            (Ref{P} where P<:(Pair{Union{Int, Vector{Union{Vector{T}, T}}, T}, Union{Missing, T}} where T)))
+    # this must not try all choices for the unions each time
+    @test !(Ref{Vector{Vector{Union{Vector{Union{Vector{S}, S}}, S}} where S}} <: Y)
+    # a comparison for equality checks the bounds, too
+    @test !(Ref{Vector{Vector{Union{Vector{Vector{S}}, Vector{S}, S}} where S}} <: Y)
+    # two variables are reopened here, and one is in the bound of the other one
+    let B = Pair{Union{S, R}, Pair{S, S}} where {R, S}
+        @test !(Ref{B} <: (Ref{>:Pair{T, T}} where T<:B))
+    end
+    # the lower bound of a variable can be reopened, too
+    @test Ref{B} <: (Ref{Union{Vector{Union{Vector{Union{T, R}} where R, T}}, T}} where T) # T = B
+    @test !(Ref{B} <: (Ref{Union{Vector{Vector{Union{Vector{Vector{Union{Vector{T}, R}}} where R, T}}}, T}} where T))
+    # to find out that a type is reopened must not take exponential time for nested `where`s
+    let S = TypeVar(:S), vars = [TypeVar(:S1)]
+        for i in 2:24
+            push!(vars, TypeVar(Symbol(:S, i), Pair{vars[end], vars[end]}))
+        end
+        B24 = foldr(UnionAll, vars; init=UnionAll(S, Vector{Union{Vector{S}, S, vars[end]}}))
+        @test !(Ref{Vector{B24}} <: Y)
+    end
+end
+# A comparison with a universal variable must not lose track of the union on the left
+@test !((Ref{Vector{S}} where S>:Any) <: (Ref{Union{Vector{Union{Vector{T}, T}}, T}} where T))
+@test !((Pair{Union{Vector{V}, V}, Int} where V<:(Vector{Union{Int, S}} where S)) <: (Pair{Union{R, T}, T} where {T, R}))
+# Nested types can need another `S` for each level as well, but that ends
+let B = Pair{S, S} where S, V = Vector{<:(Pair{R, S} where {S, R>:Vector{S}})}
+    nested(x) = Pair{Pair{Pair{Pair{Pair{Pair{x, O}, P}, Q}, R}, S}, T} where {O<:B, P<:B, Q<:B, R<:B, S<:B, T<:B}
+    vars_in_ref(t::UnionAll) = UnionAll(t.var, vars_in_ref(t.body))
+    vars_in_ref(t) = Ref{>:t}
+    @test Ref{B} <: vars_in_ref(nested(Pair{Int, Int}))
+    @test !(Ref{B} <: vars_in_ref(nested(Pair{Int, String})))
+    @test Tuple{Ref{V}, Ref{V}} <: (Tuple{Ref{T}, Ref{>:Vector{Pair{T, Pair{T, Pair{T, Pair{T, Pair{T, Union{}}}}}}}}} where T)
+end
 
 # `obviously_disjoint` looks through typevar bounds in covariant positions
 # and compares invariant typevars by their bounds
