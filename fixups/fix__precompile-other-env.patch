@@ -1,0 +1,23 @@
+diff --git a/base/precompilation.jl b/base/precompilation.jl
+index 9a4db55633..0ca6a0f3bd 100644
+--- a/base/precompilation.jl
++++ b/base/precompilation.jl
+@@ -3183,7 +3183,8 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+                     jobs[pkg_config] = job
+                 end
+                 new_circular = detect_circular_deps!(new_dd, new_graph.serial_deps, new_jobs, s.io, s.ext_to_parent)
+-                new_dd = filter(((pkgid, _),) -> any(config -> haskey(new_jobs, (pkgid, config)), request.configs), new_dd)
++                # not the same variable, since a closure above captures that
++                compile_dd = filter(((pkgid, _),) -> any(config -> haskey(new_jobs, (pkgid, config)), request.configs), new_dd)
+                 # The job of another request may have accepted a cache file without reading it. If
+                 # `checked_now!` drops that file below, the list is empty, and loading would take the
+                 # package from source. So have loading search the caches again for such a package.
+@@ -3199,7 +3200,7 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+                 end
+                 new_tasks = in_environment(request.loading_cache) do
+                     spawn_precompile_tasks!(s, packages;
+-                        direct_deps=new_dd, jobs, new_jobs, configs=request.configs,
++                        direct_deps=compile_dd, jobs, new_jobs, configs=request.configs,
+                         circular_deps=new_circular, requested_pkgids=effective_pkgids,
+                         pkg_names=new_pkg_names, requested_pkgs=request.pkgs,
+                         from_loading=request._from_loading)

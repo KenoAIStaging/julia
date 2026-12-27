@@ -1,0 +1,63 @@
+diff --git a/base/loading.jl b/base/loading.jl
+index c0d91b7160..8f21ea8579 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -3253,10 +3253,8 @@ function require(uuidkey::PkgId)
+ end
+ function __require(uuidkey::PkgId)
+     @lock require_lock begin
+-    # Set our own cache even if `LOADING_CACHE` has one. That may belong to another task, which
+-    # can end while `__require_prelocked` waits. After the wait, the cache is put back, and no
+-    # task would remove it.
+-    set_cache = SESSION_LOADING_CACHE[] === nothing
++    # keep the cache of a `using` that this task is running, which needs it afterwards
++    set_cache = loading_cache() === nothing
+     set_cache && (LOADING_CACHE[] = LoadingCache())
+     try
+         return _require_prelocked(uuidkey)
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 59472584bf..f2db3b4502 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -4201,9 +4201,13 @@ end
+             run = @async Base.Precompilation.precompilepkgs(; io=IOBuffer(), fancyprint=false)
+             wait_until(() -> isfile($(repr(started))) && isfile($(repr(waited_started))))
+             Base.set_active_project($(repr(other_project_path)))
+-            # stands for the cache of another task that is loading; `require` must not put it back after the wait
+-            Base.LOADING_CACHE[] = Base.LoadingCache()
+-            t = @async Base.require(waited)
++            t = @async begin
++                # stands for the cache of a `using` in this task; `require` must put it back after the wait
++                cache = Base.LOADING_CACHE[] = Base.LoadingCache()
++                m = Base.require(waited)
++                @assert Base.LOADING_CACHE[] === cache
++                m
++            end
+             # `require` has the lock until it waits for the run
+             wait_until(() -> @lock Base.require_lock haskey(Base.package_locks, waited))
+             touch($(repr(signal)))
+@@ -4211,7 +4215,6 @@ end
+             @assert !istaskdone(t)
+             touch($(repr(waited_signal)))
+             @assert Base.PkgId(fetch(t)) == waited
+-            @assert Base.LOADING_CACHE[] === nothing
+             @assert length(fetch(run)) == 3
+             """
+         cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
+@@ -4921,13 +4924,15 @@ end
+         project_path = write_precompile_env(depot, [
+             ("BlockingPkg", "c2500000-0000-0000-0000-000000000001", String[]),
+             ("SecondPkg", "c2500000-0000-0000-0000-000000000002", String[]),
+-            ("DependentPkg", "c2500000-0000-0000-0000-000000000003", ["BlockingPkg", "SecondPkg"])])
++            ("RequiredPkg", "c2500000-0000-0000-0000-000000000005", String[]),
++            ("DependentPkg", "c2500000-0000-0000-0000-000000000003", ["BlockingPkg", "RequiredPkg", "SecondPkg"])])
+         write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+         # its code runs in the task of the `using`, and so do the `using` in it
+         write(joinpath(depot, "dev", "DependentPkg", "src", "DependentPkg.jl"), """
+             __precompile__(false)
+             module DependentPkg
+             using BlockingPkg
++            Base.require(Base.PkgId(Base.UUID("c2500000-0000-0000-0000-000000000005"), "RequiredPkg"))
+             using SecondPkg
+             end
+             """)

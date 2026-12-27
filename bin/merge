@@ -6,7 +6,10 @@ fixups/BRANCH.patch is applied to the merge of BRANCH, for changes that git does
 import subprocess,sys,os,re,time,tempfile,json
 D=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; W=os.environ.get('NEXT_TREE',os.path.dirname(D[:-1])+'/julia')
 def g(*a,check=True,inp=None):
-    r=subprocess.run(['git','-C',W,*a],capture_output=True,text=True,input=inp,errors='replace')
+    for wait in (.2,.5,1,3,0):   # another git process may hold the index for a moment
+        r=subprocess.run(['git','-C',W,*a],capture_output=True,text=True,input=inp,errors='replace')
+        if not (r.returncode and 'index.lock' in r.stderr and wait): break
+        time.sleep(wait)
     if check and r.returncode: raise SystemExit(f'git {" ".join(a)[:200]}: {r.stderr[-800:]}')
     return r
 arg=lambda k,d=None: sys.argv[sys.argv.index(k)+1] if k in sys.argv else d
@@ -66,5 +69,10 @@ for i,(b,c,src,pr,title) in enumerate(trees[start:],start):
         if r.returncode: log('FIXUP FAILED '+r.stderr[-200:].replace('\n',' ')); conf.append((b,'fixup failed')); g('reset','-q','--hard'); n['left']+=1; continue
     g('commit','-q','--no-verify','-F','-',inp=msg); n[how]+=1; log(how+(' +fixup' if fx else ''))
     if i%50==0: print(i,len(trees),n,f'{time.time()-t0:.0f}s',flush=True)
+if '--only' not in sys.argv and '--to' not in sys.argv:   # changes that only the sum of the branches needs, as commits at the end
+    for p in sorted(os.listdir(D+'final')) if os.path.isdir(D+'final') else []:
+        r=g('am','-q','--3way',f'{D}final/{p}',check=False)
+        if r.returncode: g('am','--abort',check=False); conf.append(('final/'+p,'does not apply')); print('final/'+p,'DOES NOT APPLY')
+        else: open(D+'merge.log','a').write(f'final {p}\n')
 open(D+'Conflicts.tsv','w').write('# branch\tfiles\n'+''.join(f'{a}\t{f}\n' for a,f in conf))
 print(n,f'{time.time()-t0:.0f}s; HEAD',g('rev-parse','HEAD').stdout.strip())

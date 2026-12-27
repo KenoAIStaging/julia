@@ -1,8 +1,8 @@
 # branch	commit	list	pull request	title
 fix/new-subtype-env-assertion-typevar-bounds	02e6c3b0a6fb34b08dbb41efccb999636bffbc80	#5	66139	subtype: Fix quick answers for types that share a `TypeVar`
-fix/gc-loaded-undef	5d44736f7ff25c5298660630df89d3f43533f8c7	#5	66138	codegen: Don't declare the arguments of `julia.gc_loaded` as `noundef`
 fix/isdefined-datatype-types	6189e07a990f93b55af0a6ab8088dde3a2f317b9	#5	66128	codegen: Don't treat fields of a type that are set later as constant
 fix/isect-tvar-union-bound	26034db6352511aa9cf3d2f8c167f21ac6525f7a	#5	65967	subtype: Fix spurious intersections of a bounded typevar with a union
+fix/isect-closed-parameter	5b9c07b8bcbcec3952c8e463c375eba9a6cd1c10	#5	66153	subtype: Return the parameter that has no variables from intersections
 fix/runtime-intrinsics-bool	678a0165bc41068484fa18db3b1677bda6a46af0	#5	66114	runtime intrinsics: Do the operations on a `Bool` modulo 2
 fix/cycle-noreturn-unreachable	4fafc4ee42c71699d382504db2b626675f84dd00	#5	66116	inference: Mark code after a call that turns out not to return
 fix/finalizer-insert-point	4c299b1016d93c9bb300ee52ecc8c0fcd34a5348	#5	66088	optimizer: Run an inlined finalizer once, after the last use
@@ -14,12 +14,15 @@ fix/hoisted-reference-load	1e38483f1fe4528b7bedd846d82f9fcee24aa546	#5	66120	cod
 fix/uninhabited-field-layout	f19833ee47a34cc71d8aa172b0cbb8dca91fdd27	#5	66100	types: Only share a layout if no field type can become `Union{}`
 fix/compact-phic	936a5f26dee39f999726e60b346ecfa5de456d6e	#5	66042	optimizer: Fix stale references to code that compaction removes
 fix/method-instance-dispatchtuple	fe24ea0a7c49b8e50bf399edf8d51dbb594eb4e9	#5	66055	gf: Reject abstract signatures in `Base.method_instance`
+fix/enternode-scope-use	5fbd99d9f03cf953de492c26fefad220304d935f	#5		codegen: Count the scope of an `EnterNode` as a use
+fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5		codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
+fix/allocopt-memset-gap	aa9bcfddcca369c353db0313e8a2c7151fae8d33	#5		AllocOpt: Don't drop a memset that begins in an unused field
 fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
 fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
+fix/gc-loaded-undef	5d44736f7ff25c5298660630df89d3f43533f8c7	#5		codegen: Don't declare the arguments of `julia.gc_loaded` as `noundef`
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
 fix/gc-loaded-docs	8bd93f7fed4c871e9c713fb7ed13efb07f0255a7	#5		devdocs: Document `julia.gc_loaded`
-fix/isect-closed-parameter	5b9c07b8bcbcec3952c8e463c375eba9a6cd1c10	#5		subtype: Return the parameter that has no variables from intersections
 fix/atomic-monotonic-reference	fdc45ca569a9a410832a7623193bf303a307b992	#5		codegen: Use at least `release` for each atomic store of a reference
 fix/subtype-vararg-union	64999f971c8e03b737a89d1349cdaf5cf7f4a1db	#5		subtype: Compare a union in a `Vararg` as a whole
 fix/isect-diagonal-type-args	186d3e58c66c23139de8b99af8c0194fb525b5e9	#5		subtype: Don't assume that a static parameter is within `Type{<:Real}`
@@ -85,7 +88,7 @@ fix/compact-attached-order	44f97cd65115108069fdad125077ace7976d87b3	#5		optimize
 fix/typegroup-redefinition	d66d66afac08657d7efe2a323d7e5f8f7f191367	#5		datatype: Fix redefining a `typegroup`
 fix/subtype-chained-lower-bound	9a871679548eb32d13801342de923948139b4c5c	#5		types: Keep a variable that occurs in another variable's lower bound
 fix/precompile-cancel-workers	bf03125e86d88a3a066882d336fda260317543ff	#5		loading: End the worker of a cancelled precompilation
-fix/ifelse-unselected-roots	60bc0d57ad8506cbf1729428298ee9afd3e00643	#5		codegen: Don't load from the value `ifelse` doesn't select
+fix/ifelse-unselected-roots	eb76e27bdeae3a9b8ab7691955055d93249cdbab	#5		codegen: Don't load from the value `ifelse` doesn't select
 fix/memory-owner-load	0f5026555eb3543fdf7dd5cc17344c0157c6b210	#5		codegen: Keep the load of a `Memory`'s owner behind the check
 fix/sparam-empty-vararg-lift	add46ed21b8f1fc6d8e401084af2514fa8e27bf0	#5		optimizer: Fix `BoundsError` for the type parameter of an empty `Vararg`
 fix/readnb-cancel-deadlock	07ac01f28b29122e1fb60765ad5bb3c8368b79da	#5		stream: Fix a deadlock when a read is cancelled while data arrives
@@ -107,7 +110,6 @@ fix/stack-overflow-foreign-thread	049bf180176297e730e4b12b3d00d0fb450810f7	#5		i
 fix/signal-during-exit	dcb4e7496e6ae4a1101e73bd23f1a8fbcb846caa	#5		signals: Do not wait for other threads when a signal ends the process
 fix/types-equal-obvious-mismatch	c4f8eb081b289b7630811492ebad3d3c3257dd53	#5		subtype: Let values match a typevar in a `Union` bound
 fix/ccall-splat-error	db364dadd750ed6491c6a3d6a5619e169374a504	#5		JuliaLowering: Give a proper error for a splat in `ccall`
-fix/macro-name-operator	32fb9b65758c80b3545bd923968acecb43267da1	#5		JuliaSyntax: Don't lose the `@` of macros with names like `:=`
 fix/sigterm-lost-at-cancel-check	96b1f169d4d512164e813fcc900c63fcc2eeaf2a	#5		signals: Don't lose the exit after a SIGTERM
 fix/invalid-builtin-args	50dfd50f291ec80cefe638a678afb6e72a0e8509	#5		codegen: Check the arguments of `compilerbarrier` and `_svec_len`
 fix/sparam-closed-marker	3d2c1494a082b60827c7f55a04e48dda9b8b6685	#5		subtype: Don't report a known type parameter as uncertain
@@ -117,7 +119,7 @@ fix/modify-op-boxed-arg	e56a0272615b445cab690e3eaff310ac68d81a11	#5		codegen: Fi
 fix/global-order-conditional	352724a626e1e8b3b3da7dce4e4d4fc02e756650	#5		inference: Fix internal error for an atomic order read from a field
 fix/precompile-exit-hang	8b38754f40ce31739b64d918a2b606de7db478d7	#5		precompilation: Don't hang when exiting during a precompilation
 fix/limit-type-size-bottom	59eb5ce1e99c17a7aeee0c19aa7c806e2b1b5f78	#5		inference: Fix internal error for `Tuple{T} where T<:Union{}`
-fix/isect-vararg-lengths	b6fab9e94f1ae0cc8268b4e79c3bfcfb9773ec60	#5		subtype: Fix typo in the intersection of `Vararg` lengths
+fix/isect-vararg-lengths	a4607628312d31c3cd9c11b2be42e47407525e8e	#5		subtype: Fix typo in the intersection of `Vararg` lengths
 fix/isdefinedglobal-vararg	8af4274cb3ec67cb8aa0bec71c0e4115c6dfc66c	#5		inference: Fix exception type of `isdefinedglobal` with a splat
 fix/subtype-union-state	91c4190ad612c325b10b8fe9f6c2177332450ab6	#5		subtype: Fix loop over unions when a type is compared with a variable
 fix/sparam-union-arm	7f7abac2675a8126e589164c484245ea0dbac248	#5		subtype: Don't report a static parameter without a value as defined
@@ -252,7 +254,7 @@ fix/issue-24151-power-by-squaring-convert	71fe8e009cc5a8708ea021714d5b5a1c7c81f8
 fix/issue-24437-signed-flipsign-fallback	62c835b10456eacbe69cf1abbdc0f8455387dafc	#7		int: Give new `Signed` types a working `flipsign` and `copysign`
 fix/issue-24465-stream-read-keeps-mark	7f99c177d3b562e04348c1e84f5cd2dfad0f1538	#7		stream: Keep the mark when reading from a `LibuvStream`
 fix/issue-24506-so-reuseport	c41838c466facb67630cd0d7fb3e55146fb7ca1f	#7		jl_uv: Rely on `SO_REUSEPORT` on Unix instead of checking for it
-fix/issue-24582-typejoin-diagonal	a543f62ef1ec2595a3c344b934872fbdd4d42014	#7		typejoin: Don't wrongly restrict variables to concrete types
+fix/issue-24582-typejoin-diagonal	382eec0cdb04f93ad8d3f2d50224486ee786c0c8	#7		typejoin: Don't wrongly restrict variables to concrete types
 fix/issue-29939-round-ties-up-away-float-constructors	786f8f17126f24b358b282847deeea724a08c547	#7		rounding: Support ties up and away in float constructors
 fix/issue-34002-broadcast-scalar-into-empty	b5009cea69b9606a47cecf42232b8d530da1b432	#7		broadcast: Don't convert the value in `x .= value` if `x` is empty
 fix/issue-34103-irrational-bigfloat-rounding	44f5a94b5254f3b20ee1291c60df8192ec28239d	#7		irrationals: Support a `RoundingMode` in all `BigFloat` conversions
@@ -286,7 +288,7 @@ fix/issue-62384-float-range-overflow	b69f2de12c21dda61ba402a87da87f9c700813d2	#7
 fix/issue-63545-pkgimage-symlinked-loader	3c0599251990da8f072e0130bbae9319f738b73c	#7		linking: Find the dynamic linker if its path is a symlink
 fix/issue-63599-unify-loop-addrspaces	d119d71e4001ce4f5c2e83c13d1c076c26cfaeca	#7		pipeline: Vectorize loops over both arrays and pointers
 fix/issue-64893-assume-effects-nortcall	0c711465756f4af0f18364558975bcdb9333033e	#7		base: Accept `:nortcall`, reject unknown settings in `@assume_effects`
-fix/issue-65183-fastmath-expand-inner-macros	faf8b8696038439a214bb58cc6565bc62ed4f794	#7		fastmath: Expand other macros in the argument first
+fix/issue-65183-fastmath-expand-inner-macros	9f0bcfe578371083308f8388fe41c1f448115d56	#7		fastmath: Expand other macros in the argument first
 fix/issue-65759-iobuffer-view-grow-error	e8f8ac57e3a28145c626ad595c934b35badca8de	#7		iobuffer: Fix buffers with data that cannot be replaced
 fix/issue-31093-binomial-int128-bigint	122c58d240db656080a5c61d17c7a8e9edc30dcc	#7		intfuncs: Avoid `BigInt` in `binomial` for `Int128` and `UInt128`
 fix/issue-41396-show-float-iobuffer	19c476be62b4b3be3d58f7298d3b8d0628c7d0c5	#7		ryu: Print floats into an `IOBuffer` in place
@@ -306,7 +308,7 @@ fix/issue-36932-which-no-method-error	ed7589d97bcf1633d1d72b37f84c4db43b6f3fe0	#
 fix/issue-39091-show-matrix-operator	50ac4ecc975feea941ec0e15fd109d6d8386e56b	#7		show: Put operators in the rows of a matrix in parentheses
 fix/issue-39786-invalid-type-param-error	64d4bf86555ae0d766b104ec352129a7392013d9	#7		errorshow: Say what is allowed as a type parameter
 fix/issue-43519-ambiguity-hint-definition	2824d32d5b02691737c01deb9e71283b7405844e	#7		errorshow: Suggest a usable definition for an ambiguous call
-fix/issue-46173-collect-infinite-iterator	90b78ce0d993f41de91065b67c7b40baa2c2edb6	#7		array: Throw a clear error when collecting an infinite iterator
+fix/issue-46173-collect-infinite-iterator	2fa639eb4f928c8cc2c9a673628e505d03ee8308	#7		array: Throw a clear error when collecting an infinite iterator
 fix/issue-46245-range-missing-float-step	ff8fa2a27c4823ac72534d49944decbbb6cc4f3f	#7		ranges: Show the argument types in the error for `missing:0.1:missing`
 fix/issue-46982-show-emoji-zwj	9dd08955e201f08707010a8a0a14d91b9e27c448	#7		strings: Don't escape zero-width joiners in emoji sequences
 fix/issue-47709-method-url-stdlib	195fe51b36d9d7a01a5b06f109b20ad1f40dd92a	#7		methodshow: Link to GitHub for all methods that come with Julia
@@ -315,7 +317,7 @@ fix/issue-50396-multiline-pair-alignment	bb771a7c47dccbadeab6993b27ab5a0f925192c
 fix/issue-50492-range-error-hint	dd3328b758c932dfb0282a23df85e3da2ca1b625	#7		ranges: Name the missing arguments when `range` gets too few
 fix/issue-52113-methoderror-type-limit	9112a7df2b4f8e82af0c65e3f8d43ad8c73de3b0	#7		errorshow: Give the types in a MethodError more room
 fix/issue-52656-installed-source-paths	4fb3940695b7698485cd7dddfb7967eb1e8c3920	#7		methodshow: Show installed paths for JuliaSyntax and JuliaLowering
-fix/issue-53060-typevar-bound-hint	379754edef41e6242dc9de36548fe5b94bd2a3ad	#7		errorshow: Add a hint for `<:` with a type variable
+fix/issue-53060-typevar-bound-hint	54654fd18456815991b63b6e97080ca3ac238009	#7		errorshow: Add a hint for `<:` with a type variable
 fix/issue-53179-union-bottom-argument-error	ea649eb81c71982a22f252fc7ab613ed2a54321b	#7		method: Name the argument in the error for a type of `Union{}`
 fix/issue-54068-systemerror-tilde-hint	03e4fee8047e163be85186c1491fbbe787c7eadb	#7		errorshow: Show the hint about `~` also for a `SystemError`
 fix/issue-54126-namedtuple-pairs-typeinfo	dd5e96f4b2ab4285627477190d5ab991503c3f2f	#7		show: Don't leave out value types for `pairs(::NamedTuple)`
@@ -331,11 +333,12 @@ fix/new-flisp-comparison-chain-dotted-undef-value	95a5b39b05b6b129f7e1424517bf3a
 fix/new-flisp-let-inner-local-in-macro-crash	d9bb156833a55b41928a2b768d42840f8123649d	#7		macroexpand: Fix hygiene of the bindings of `let`
 fix/new-inference-typevar-user-method-crash	d5be82415eac07d106a48d93e12cf7ae25586bcb	#7		inference: Don't assume that `TypeVar` takes one to three arguments
 fix/new-labeled-break-skips-captured-assignment	94def95f92c334ceb5dce1e708cc63a999b42f6b	#7		lowering: Fix variables whose assignment is skipped by `break`
-fix/new-readonlymemoryerror-not-modelled-by-inference	402d8b495f5ba1315dc7c2c160f51bc3e3cfead2	#7		inference: Model the `ReadOnlyMemoryError` of a store
+fix/new-readonlymemoryerror-not-modelled-by-inference	ac867c2d053e0425ac564e7d333fb231596f52d3	#7		inference: Model the `ReadOnlyMemoryError` of a store
 fix/new-binary-octal-float-literal	37fbb48d84ade669f7a64d6e2c4983fce08ac280	#7		JuliaSyntax: Reject decimal points after binary and octal literals
 fix/new-compiler-oldssavalue-constant	1cbae95a254449779fe926bed6109336777e42d5	#7		Compiler: Quote constants of the optimizer's own marker types
 fix/new-dotted-plus-in-brackets-changed	ab3a21c2186948cf53c23297d87ca42377b2812d	#7		JuliaSyntax: Document and test that `[a .+b]` is `[a .+ b]`
 fix/new-flisp-anonymous-function-keyword-in-macro	b50fcb5f584a53705840b75e104246c99e5ff1b2	#7		macroexpand: Fix hygiene of function arguments
+fix/new-flisp-static-parameter-bound-uses-global	8b6305184b9c6355580b7eb7f7ff6f91488691bc	#7		lowering: Fix scope of static parameters in method signatures
 fix/new-generated-destructured-argument-return	47180f8656fb349badcb3910191f34abb6bd8b2b	#7		lowering: Keep destructured arguments when a generator uses `return`
 fix/new-inference-uninitialized-union-field-consistent	471a4494f24ec01c029757d06c51413c8f581246	#7		inference: Don't constant-fold reads of uninitialized `Union` fields
 fix/new-juliallowering-break-in-method-signature	14cd25d0bce9df140f24dcfa63f34c463ad5e7e1	#7		JuliaLowering: Reject `break` in code that is moved out of a loop
@@ -355,6 +358,7 @@ fix/new-eval-interpolated-generated-assert	5e4119120d584ced2ecc635d802cce7ac7ae8
 fix/new-fallback-repl-lone-paren-assertion	abfa3995c47b0d492ef2bda00905f6744183b5ac	#7		JuliaLowering: Fix the error for code that starts with a stray `)`
 fix/new-flisp-closure-in-boxed-declared-type	c586bbba9548ad4490596f17d67aefaef3f93d9d	#7		lowering: Fix closures in the declared type of a variable
 fix/new-flisp-closure-static-parameters-swapped	a99fffa6206082fe70dff64d820e85a7045c757c	#7		lowering: Fix swapped static parameters in local functions
+fix/new-flisp-positional-default-same-name-in-macro	f8bad47043bd76b2accc3cfc6f2d298b4e611880	#7		macroexpand: Fix hygiene of default values and destructured arguments
 fix/new-for-outer-global-syntax-error	c5f694750d07de7d0c4084fa6f681dad85ebf2f9	#7		JuliaLowering: Allow `for outer` with a variable declared `global`
 fix/new-index-splat-evaluated-before-array	45899e7817966fcb3f4610bc31aaaf02f7eacfc5	#7		lowering: Evaluate the array before splatted indices
 fix/new-inference-new-open-type-internal-error	c2a8f28ac94938f0045d4da58926893a6c3aed79	#7		inference: Fix internal error for `:new` of a type with free type variables
@@ -567,7 +571,7 @@ fix/new-libgit2-openssh-passphrase	0c09bcc40b0aaaf37e4d949cd6e00406338842e5	#7		
 fix/new-libgit2-ssh-port-known-hosts	aef772bee97b13ce9edb07a0e800084cd08414bd	#7		LibGit2: Use the port to look up SSH servers in known hosts files
 fix/new-markdown-term-invalid-utf8	c164e15195b8861e1e3b9572654e86b6dcbc9f08	#7		Markdown: Parse headers that are not valid UTF-8
 fix/new-markdown-wraplines-wide-space-stringindexerror	bcf010bd83b01ad2c8598f519edbcf4ccce4858f	#7		Markdown: Fix showing text with non-ASCII spaces in the terminal
-fix/new-serialize-tuple-of-zero-arg-closure	d1707c5d7a2811f4c9332362d8b316aa9835409f	#7		Serialization: Don't refer back to a type before it is complete
+fix/new-serialize-tuple-of-zero-arg-closure	b365c92f46146b81f4945687759df820c379c324	#7		Serialization: Don't refer back to a type before it is complete
 fix/new-test-throws-interruptexception-instance	ed534e54ceb522f7cdd3ffefb661fa33528386ae	#7		Test: Support `InterruptException()` in `@test_throws`
 fix/new-which-ref-private-macro-index	aa0df216f55b9ad9432fb98a5cd6394d09c787d0	#7		InteractiveUtils: Look up macros in `@which a[@m()]` where they were written
 fix/issue-19354-bundle-doc-assets	ffd25832c29a2acfdf20dd99f5c2a73a77ecff10	#7		doc: Make the local HTML manual work without a network
@@ -675,13 +679,13 @@ fix/issue-41921-code-llvm-compile-time	242ae452fdf6e9abac7f6532690d876025682c81	
 fix/issue-45253-method-on-nonconst-global-message	8db99bd2db29560056fbbbc920060014a5b8d92f	#7		runtime: Explain why a non-constant global can't name a method
 fix/issue-45517-threads-indexable-error	9399b65311f6a801099e4200e6bb74ed1bbe2ff8	#7		threads: Say what to do when `@threads` cannot index the collection
 fix/issue-47934-name-jlcall-wrapper-frames	31ee15cb8cf14b6b6cefbe02c4aa6567604e33f1	#7		debuginfo: Name JIT frames without debug info by their symbol
-fix/issue-49414-missing-extension-file-error	0fdbf607d1e7ea641743f84ac3d094eae3fa2a44	#7		loading: Name the missing source file of an extension
+fix/issue-49414-missing-extension-file-error	dbaddd7d91d32fad13d1ca00fd0fc7c9a4b10f4c	#7		loading: Name the missing source file of an extension
 fix/issue-49876-missing-script-backtrace	b9cd576356a4c4e002d8925bd712f8c82e8a9c23	#7		client: Hide internal stack frames if the script can't be read
 fix/issue-50952-wrong-module-name-error	f6de995e30ef15ef514525d9b6d3b5de1c60392a	#7		loading: Say when a dependency can't load because the module is misnamed
 fix/issue-51433-install-stdlib-hidden-files	3ab2147ada5c2763504c6c9191d8dfd6b313fd58	#7		build: Don't install the repository files of the stdlibs
 fix/issue-51774-version-check-no-manifest	a1b0c457be71f79589c14eaa3071f642cdfb5e8e	#7		deps: Don't warn about dependencies that have no version
 fix/issue-52190-analysis-tool-flags	df1fe9277c735dc0315606131cd0fac5d22725b2	#7		build: Pass the flags from Make.inc to the analysis tools too
-fix/issue-52811-static-show-closure-methods	6b4e41ea0cf9f74013af01248f1dbcfd99af2726	#7		rtutils: Show the type of a closure or callable object in method signatures
+fix/issue-52811-static-show-closure-methods	f9f7cda8c17f120ffad8e1c81b022390d2ef8c3e	#7		rtutils: Show the type of a closure or callable object in method signatures
 fix/issue-54577-debuginfo-none-comments	cef1c292e462edbdeb32f75502a78e70cbd4ce45	#7		disasm: Print no signature or `DEBUG_VALUE` comments with `debuginfo=:none`
 fix/issue-58942-cfunction-return-type-error	4ff67183779d280bcc787664c707b68cee6a38b0	#7		codegen: Name the function in the `TypeError` of a `@cfunction`
 fix/issue-59989-duplicate-zstd-link	3f20f1b4037eb24b205aa2fd41ddb44e3768086d	#7		build: Don't link zstd twice into libjulia-internal
@@ -786,7 +790,7 @@ fix/new-linking-loader-powerpc-musl	4eebdffe2015d297d70ae08a50e44d53be0422d1	#7	
 fix/new-linrange-nonbroadcast-elements	ebc0b1ffd99caf42b3f44ab067ae22b3c89228c4	#7		ranges: Fix `LinRange` of nested arrays and other vector-like elements
 fix/new-precompile-false-dependency-fails	5f3ae9f7894d9e81c131535c2982e15e0db072e8	#7		precompilation: Load dependents of `__precompile__(false)` packages again
 fix/new-show-type-of-subtype-where-variable	362a67fe2c0838336828e4387ac2a48eef9a3cbf	#7		show: Print `Type{<:Foo}` without the name of its variable again
-fix/new-stream-mark-during-large-read	b15bfd2beecd8b6c2e9e79fabe6f34ce5179ff0f	#7		stream: Fix reads and `mark` during another task's large read
+fix/new-stream-mark-during-large-read	b9b7de00b3ba488b6ae2f95300b639c499da3584	#7		stream: Fix reads and `mark` during another task's large read
 fix/new-systemsleep-usleep	ab31717793c6ce6bb46663ab80b8f652a2160f54	#7		libc: Make `systemsleep` sleep for the full time on Unix
 fix/new-constructor-warning-operator-name	ad25226da4c4cab07cd971f36d5aa3918d68a611	#7		module: Make the hints for extended constructors usable
 fix/new-irshow-compact-unused-number	cbaece7c494385a2509d2fd9207aaf341198e276	#7		IRShow: Fix which compacted statements are shown with a number
@@ -830,6 +834,6 @@ fix/issue-26320-fallback-repl-semicolon	9b3bdd8d700b7770383bca44623f2f8a0fdc6b1c
 fix/issue-29938-misnamed-entry-file	c345a0c5e475a1810b5903db73b9d074bee3750b	#7		loading: Say when a package's file name has the wrong case
 fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c02323208	#7		loading: Say which environment a missing package is missing from
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f	#7		rtutils: Number type variables named `_` in `jl_static_show`
-fix/new-ranges-combined	f653e1abbdcba6873a4bb4c45e96839543fb25d8	#7		combined: issue-58138-float-range-length-types, new-range-unsigned-length-negative-integer-step, new-range-bigint-index-product-overflow, new-range-arithmetic-small-step-overflow, new-float-range-integer-step-overflow, new-float-range-integer-step-index-product-overflow, new-float-range-integer-step-slice-step-overflow, new-rational-range-divided-by-integer-float, issue-47812-broadcast-scale-range, new-range-sum-unsigned-length-negative-start
-fix/new-inference-diagonal-combined	c452d6ae4b2864bd5d657e00c0fc90fba3a0b820	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
-fix/new-subtype-combined	5e03438b90845d1953c31c5c9f42e01f84af2d10	#7		combined: new-subtype-bounded-variable-two-unions, new-subtype-unionall-under-union-bound, new-subtype-three-equal-elements-union-variable, new-subtype-tuple-parameter-chained-variable-diagonal, new-subtype-union-real-variable-diagonal, new-union-flattening-diagonal-variable
+fix/new-ranges-combined	76fc44db613a2ee7b6c6e4c95491fa397bc0f1eb	#7		combined: issue-58138-float-range-length-types, new-range-unsigned-length-negative-integer-step, new-range-bigint-index-product-overflow, new-range-arithmetic-small-step-overflow, new-float-range-integer-step-overflow, new-float-range-integer-step-index-product-overflow, new-float-range-integer-step-slice-step-overflow, new-rational-range-divided-by-integer-float, issue-47812-broadcast-scale-range, new-range-sum-unsigned-length-negative-start
+fix/new-inference-diagonal-combined	13b092fd05e908cc6510f7621b72d67bbb2b76b7	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
+fix/new-subtype-combined	1fb512312ee4543b8f11e95255bf7d4f822967a2	#7		combined: new-subtype-bounded-variable-two-unions, new-subtype-unionall-under-union-bound, new-subtype-three-equal-elements-union-variable, new-subtype-tuple-parameter-chained-variable-diagonal, new-subtype-union-real-variable-diagonal, new-union-flattening-diagonal-variable

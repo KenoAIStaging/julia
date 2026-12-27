@@ -1,0 +1,74 @@
+From bc884b312b6eb61a25f79bf6ea1b0e7de3dbf252 Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 00:05:57 +0000
+Subject: [PATCH] deps: Use the LLVM with the fixes from the fork for source
+ builds
+
+Branch `julia23-next` of KenoAIStaging/llvm-project is `julia-release/23.x`
+of JuliaLang/llvm-project plus 98 backports from LLVM's main branch and the
+fixes for LLVM that came out of the triage of Julia's issues.
+
+This only matters for `make USE_BINARYBUILDER_LLVM=0`. The library that is
+downloaded by default doesn't have these fixes.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ deps/checksums/llvm | 4 ++--
+ deps/llvm.mk        | 4 ++--
+ deps/llvm.version   | 6 +++---
+ 3 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/deps/checksums/llvm b/deps/checksums/llvm
+index 50d913ca3b..e3bff9a8ba 100644
+--- a/deps/checksums/llvm
++++ b/deps/checksums/llvm
+@@ -134,7 +134,7 @@ libLLVM.v23.1.4+5.x86_64-w64-mingw32-cxx11-llvm_version+23.asserts.tar.gz/md5/af
+ libLLVM.v23.1.4+5.x86_64-w64-mingw32-cxx11-llvm_version+23.asserts.tar.gz/sha512/0eb97dcbc1494350a97f5eb7c42df2fa329b28026bf19307243e050916d76042a21ec0e4ef298a455e0b73dd32693f90a9d74f117c2012e8abf7ea1745a65906
+ libLLVM.v23.1.4+5.x86_64-w64-mingw32-cxx11-llvm_version+23.tar.gz/md5/5ed9ca1cecb211925cfc9a2eb46b17d0
+ libLLVM.v23.1.4+5.x86_64-w64-mingw32-cxx11-llvm_version+23.tar.gz/sha512/d2e07fa14c0ebcdf348c712fc70e391d9d8bcccc6ea9c1ea4abe3729c3c9ea323db4fa4c669a2861ad19ab625487e3dbfeb25c590d19b6b502c6932b53639e42
+-llvm-julia-23.1.4-5.tar.gz/md5/f866f0b1db51982e11f52e3262d98f39
+-llvm-julia-23.1.4-5.tar.gz/sha512/e9cbb4881b5cbeafafd09b7489fe18617d339fe3fec15318c67d37d10cfb22d1c01add53aa3c596fcb592da9fdaa0024aad4b690f31dfca372b670458dae7ab3
++llvm-40f01858ae9124fae51db4140dc23e79d6370b55.tar.gz/md5/9cea5f864cbd351092c3d435d22f5461
++llvm-40f01858ae9124fae51db4140dc23e79d6370b55.tar.gz/sha512/920631b79dfe89bdb2fd1e52ca38a62cf595e63a3bd979133fcb9e0d91aa11a846bd7d07cf1e2be5fa4652f0906c573a492689774a9ad3fd887ce22bd4a47956
+ llvm-project-19.1.4.tar.xz/md5/1e13043b18558e4346ea3769094c9737
+ llvm-project-19.1.4.tar.xz/sha512/a586f8a41dde5e0d9ca6d8c58e9ef2a2e59b70a86d2e2c46106dc31b5c096bb80af0cdbdb486179e9cc676a540099f49a1c2db9e5e84c50362db1f72e9af6906
+diff --git a/deps/llvm.mk b/deps/llvm.mk
+index c5e3d902e2..27f8474b3f 100644
+--- a/deps/llvm.mk
++++ b/deps/llvm.mk
+@@ -4,8 +4,8 @@ include $(SRCDIR)/llvm-ver.make
+ include $(SRCDIR)/llvm-options.mk
+ 
+ ifneq ($(USE_BINARYBUILDER_LLVM), 1)
+-LLVM_GIT_URL:=https://github.com/JuliaLang/llvm-project.git
+-LLVM_TAR_URL=https://api.github.com/repos/JuliaLang/llvm-project/tarball/$1
++LLVM_GIT_URL:=https://github.com/KenoAIStaging/llvm-project.git
++LLVM_TAR_URL=https://api.github.com/repos/KenoAIStaging/llvm-project/tarball/$1
+ $(eval $(call git-external,llvm,LLVM,CMakeLists.txt,,$(SRCCACHE)))
+ # LLVM's tarball contains symlinks to non-existent targets. This breaks the
+ # the default msys strategy `deepcopy` symlink strategy. To workaround this,
+diff --git a/deps/llvm.version b/deps/llvm.version
+index 715aac5edb..2a70fcfeb7 100644
+--- a/deps/llvm.version
++++ b/deps/llvm.version
+@@ -7,9 +7,9 @@ LLVM_ASSERT_JLL_VER := 23.1.4+5
+ # Version number of LLVM
+ LLVM_VER := 23.1.4
+ # Git branch name in `LLVM_GIT_URL` repository
+-LLVM_BRANCH=julia-23.1.4-5
++LLVM_BRANCH=julia23-next
+ # Git ref in `LLVM_GIT_URL` repository
+-LLVM_SHA1=julia-23.1.4-5
++LLVM_SHA1=40f01858ae9124fae51db4140dc23e79d6370b55
+ 
+ ## Following options are used to automatically fetch patchset from Julia's fork.  This is
+ ## useful if you want to build an external LLVM while still applying Julia's patches.
+@@ -20,4 +20,4 @@ LLVM_JULIA_DIFF_GITHUB_REPO := https://github.com/llvm/llvm-project
+ # Base GitHub ref for generating the diff.
+ LLVM_BASE_REF := llvm:llvmorg-23.1.4
+ # Julia fork's GitHub ref for generating the diff.
+-LLVM_JULIA_REF := JuliaLang:$(LLVM_SHA1)
++LLVM_JULIA_REF := KenoAIStaging:$(LLVM_SHA1)
+-- 
+2.56.0
+

@@ -1,0 +1,15 @@
+diff --git a/stdlib/REPL/test/docview.jl b/stdlib/REPL/test/docview.jl
+index 470f3d0..34be4f9 100644
+--- a/stdlib/REPL/test/docview.jl
++++ b/stdlib/REPL/test/docview.jl
+@@ -63,7 +63,9 @@ end
+         lines = split(String(take!(buf)), '\n'; keepempty=false)
+         @test lines[1] == "search: 'mutable struct'"
+         @test lines[2] == "Couldn't find 'mutable s'"
+-        @test occursin(r"^Perhaps you meant \S+$", lines[3])
++        eval(REPL.helpmode(io, "prinln"))
++        lines = split(String(take!(buf)), '\n'; keepempty=false)
++        @test occursin(r"^Perhaps you meant \S+$", lines[end])
+     end
+ end
+ 

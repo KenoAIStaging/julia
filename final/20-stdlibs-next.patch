@@ -1,0 +1,383 @@
+From 6a329a25081704ba713ab105d646ad18ec542a2a Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:45:30 +0000
+Subject: [PATCH] stdlib: Use the libraries with the fixes from the fork
+
+Branch `next` in KenoAIStaging/{Distributed,Pkg,Statistics,LinearAlgebra,
+SparseArrays,Downloads,DelimitedFiles}.jl is the version that master uses
+plus all bug fixes for it that are ready.
+
+Pkg also learns the new header of cache files there, and the tests of
+Statistics expect values where `cov` and `cor` threw an error.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
+ .../md5                                                   | 1 +
+ .../sha512                                                | 1 +
+ stdlib/DelimitedFiles.version                             | 8 ++++----
+ stdlib/Distributed.version                                | 8 ++++----
+ stdlib/Downloads.version                                  | 8 ++++----
+ stdlib/LinearAlgebra.version                              | 8 ++++----
+ stdlib/Pkg.version                                        | 8 ++++----
+ stdlib/SparseArrays.version                               | 8 ++++----
+ stdlib/Statistics.version                                 | 8 ++++----
+ test/show.jl                                              | 2 +-
+ 36 files changed, 43 insertions(+), 43 deletions(-)
+ delete mode 100644 deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/md5
+ delete mode 100644 deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/sha512
+ create mode 100644 deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/md5
+ create mode 100644 deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512
+ create mode 100644 deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/md5
+ create mode 100644 deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/sha512
+ delete mode 100644 deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5
+ delete mode 100644 deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/sha512
+ delete mode 100644 deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/md5
+ delete mode 100644 deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/sha512
+ create mode 100644 deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/md5
+ create mode 100644 deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/sha512
+ create mode 100644 deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/md5
+ create mode 100644 deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/sha512
+ delete mode 100644 deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/md5
+ delete mode 100644 deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/sha512
+ delete mode 100644 deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/md5
+ delete mode 100644 deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/sha512
+ create mode 100644 deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/md5
+ create mode 100644 deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512
+ delete mode 100644 deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5
+ delete mode 100644 deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/sha512
+ create mode 100644 deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
+ create mode 100644 deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
+ delete mode 100644 deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5
+ delete mode 100644 deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/sha512
+ create mode 100644 deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/md5
+ create mode 100644 deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/sha512
+
+diff --git a/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/md5 b/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/md5
+deleted file mode 100644
+index 4853de2122..0000000000
+--- a/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-02d619b1dadbd6e0b6efcc120823e3f7
+diff --git a/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/sha512 b/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/sha512
+deleted file mode 100644
+index 885d87d147..0000000000
+--- a/deps/checksums/DelimitedFiles-9614b48b2450e766cc25cc20dc14c51276d3a373.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-e6b6a470d53c84b71fef1c4d264100f401235a3d0d085ccd4837bfedbbe72ee01aa13297ee33ffe8f620c1e48798f1f69ada62a746375b25bc55a9b78bce3c79
+diff --git a/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/md5 b/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/md5
+new file mode 100644
+index 0000000000..673c86da54
+--- /dev/null
++++ b/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/md5
+@@ -0,0 +1 @@
++be9621717a5aa4611c203d40718951ad
+diff --git a/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512 b/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512
+new file mode 100644
+index 0000000000..c7d714b09b
+--- /dev/null
++++ b/deps/checksums/DelimitedFiles-e6262abc5853dd73f40aad3be645af3aa44c96d8.tar.gz/sha512
+@@ -0,0 +1 @@
++9dab95b7340a2a392d2f7f79eaa60f627fddacee6b13a1c9172f3457c62173ec70cfda41fac5db4d4a8c8f8c60796992e759660c14decd4980bd4689d3aa75ed
+diff --git a/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/md5 b/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/md5
+new file mode 100644
+index 0000000000..4d3d2715a4
+--- /dev/null
++++ b/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/md5
+@@ -0,0 +1 @@
++8d6ddc82f51b70eb966516c800efe668
+diff --git a/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/sha512 b/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/sha512
+new file mode 100644
+index 0000000000..6c7e0f69dc
+--- /dev/null
++++ b/deps/checksums/Distributed-b4e83815f2b0910a04e763c4efcbb6a5ded0df4f.tar.gz/sha512
+@@ -0,0 +1 @@
++c4e1652ccf60d9f4e877bb7f91bbd0e183c6d035bb6c072f483916fd2ec2ec29afdbef70fe19ba1b9872701de3bc060bf1cdcdcb6680a71a29c95cbcf6ca0514
+diff --git a/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5 b/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5
+deleted file mode 100644
+index f97e680191..0000000000
+--- a/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-fc1f0eef2bb34439f1b28191ac9081c9
+diff --git a/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/sha512 b/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/sha512
+deleted file mode 100644
+index 8665998019..0000000000
+--- a/deps/checksums/Distributed-cce9586eb9bbdedac4470375d35d2e740b7572de.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-e2a1a6d12097638e010154c8ad0f8e1cf6debce460a9dfd2e8eff7e5b8040f2ce2fbc85a52f4f26ae4941e48a67366036b126b27b79000f08ec5601d81082adf
+diff --git a/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/md5 b/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/md5
+deleted file mode 100644
+index 0d6903827a..0000000000
+--- a/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-68fdea28fe30356f40bc7ee12e8f3a09
+diff --git a/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/sha512 b/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/sha512
+deleted file mode 100644
+index a47bf135bf..0000000000
+--- a/deps/checksums/Downloads-9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-5d49c2bf00200732979d591273f81d532f8e0c4417e813e4e46509011c89216a84fbad8197a73e574845f162531e197d781e3ad1571878ee705e3296dda9a9ae
+diff --git a/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/md5 b/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/md5
+new file mode 100644
+index 0000000000..f825ff07e5
+--- /dev/null
++++ b/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/md5
+@@ -0,0 +1 @@
++d67805ef1a1089afb2fbc6bc9a8df891
+diff --git a/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/sha512 b/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/sha512
+new file mode 100644
+index 0000000000..b6e9f37642
+--- /dev/null
++++ b/deps/checksums/Downloads-c503dbcaddbf562105c243e2f6a8681804732a26.tar.gz/sha512
+@@ -0,0 +1 @@
++e0ac1c80b8e31c34116e4258a277b607c6d4b5d5af5bc0156416edd7bb1a2498195acd88d4976bc8e4b3b3206972b888a0d1ddd0e5a589fe96a18f6ff56c9de1
+diff --git a/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/md5 b/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/md5
+new file mode 100644
+index 0000000000..38247ae06d
+--- /dev/null
++++ b/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/md5
+@@ -0,0 +1 @@
++e205463d68d4ed7311a351561d08436c
+diff --git a/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/sha512 b/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/sha512
+new file mode 100644
+index 0000000000..299b9d75e8
+--- /dev/null
++++ b/deps/checksums/LinearAlgebra-2d244e1da54852dec254ac888b3614de46b124d1.tar.gz/sha512
+@@ -0,0 +1 @@
++21724c378075a120224f62a9e8181e45d0494eecc98b48fcf51ad0901ccccf65099bc9403797e1426100675c78480618299955dd17bbe6b9c31ae3c0f70da925
+diff --git a/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/md5 b/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/md5
+deleted file mode 100644
+index 1fdbbdfba9..0000000000
+--- a/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-3fd3de29982234f47c0126d1c9107c9a
+diff --git a/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/sha512 b/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/sha512
+deleted file mode 100644
+index 2478d7e476..0000000000
+--- a/deps/checksums/LinearAlgebra-499d6d69fc6af93a5b53a383eadc5214ccaba070.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-eb9c8522aafb6030223bfa09a5b4d5be6fdf55b0bcd64ce8d1772c30e7992a3431091460844cde1c776b11ef0ead892760bcef00399e6a7fbd8d71d9c8894882
+diff --git a/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/md5 b/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/md5
+deleted file mode 100644
+index a9537ec603..0000000000
+--- a/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-89a10184e068abd9209cb23e75f0b085
+diff --git a/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/sha512 b/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/sha512
+deleted file mode 100644
+index 1858de6a22..0000000000
+--- a/deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-b3ffc82cb05ed195d679a5affd69afe1c60ebf5865ef7d775d3b0646d85deea114932c34b17db42df4ea9de07fb6f34b84ac086fdf9d4f0b5b2b837436683b6f
+diff --git a/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/md5 b/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/md5
+new file mode 100644
+index 0000000000..a7fef5be97
+--- /dev/null
++++ b/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/md5
+@@ -0,0 +1 @@
++25feebd6d547d883d2f64a00e4ca1e45
+diff --git a/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512 b/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512
+new file mode 100644
+index 0000000000..52d9399fcb
+--- /dev/null
++++ b/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512
+@@ -0,0 +1 @@
++5bd10069c68852a64da737e07a925e8812973cdee53132cb24d2df2525c3bb72705c7f41bcf7e1ea8f43dc1ee2471bd3b2953ef3f32bd9c1fb0f0cd20de3018c
+diff --git a/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5 b/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5
+deleted file mode 100644
+index 23ee851faf..0000000000
+--- a/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-6e5f127e81d36e3d90301bfdeb87ef17
+diff --git a/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/sha512 b/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/sha512
+deleted file mode 100644
+index e17de61fb0..0000000000
+--- a/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-a214f69880e149e3b5fa7a6fe7b2e396d3d2892b6abfef62ef7a8963b4c08e6fcd9a581fccf056cb3713a449f5e33db1aa094829a7b321f7905c6eb91a20538c
+diff --git a/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5 b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
+new file mode 100644
+index 0000000000..0c70eb5521
+--- /dev/null
++++ b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
+@@ -0,0 +1 @@
++a4df165bda8294b89942196ebfc6a7e3
+diff --git a/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512 b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
+new file mode 100644
+index 0000000000..afc3f981bc
+--- /dev/null
++++ b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
+@@ -0,0 +1 @@
++1c1776d94a0ebd2830ab74e9671b3fb36019cbe8e0e707b01c1932f6a003d7d9f8042cfbfd6240784252388cff81af50aa04fcb4e026f39b498ded954ecfcc9a
+diff --git a/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5 b/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5
+deleted file mode 100644
+index 37c7b2807a..0000000000
+--- a/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5
++++ /dev/null
+@@ -1 +0,0 @@
+-fd266e0e2aca80e84bcc8109b68de129
+diff --git a/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/sha512 b/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/sha512
+deleted file mode 100644
+index 7ee0e481eb..0000000000
+--- a/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/sha512
++++ /dev/null
+@@ -1 +0,0 @@
+-ef50e82d8a2e033669a7e5f35e5b2127128e6bad82a73be2ff47337fbf82d5cf6402a47cabe741bcef782e3e0a538b028c143493d453146f176bc79ada7704e1
+diff --git a/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/md5 b/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/md5
+new file mode 100644
+index 0000000000..babfc50c20
+--- /dev/null
++++ b/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/md5
+@@ -0,0 +1 @@
++2341bb9774fbb652e76b18c344a92202
+diff --git a/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/sha512 b/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/sha512
+new file mode 100644
+index 0000000000..9af1627100
+--- /dev/null
++++ b/deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/sha512
+@@ -0,0 +1 @@
++b6d147aa95dcfd50414790e40ed5fe9888cab6b87883c3c358f2b5d25f3a07f6e17e9fe4349211815a012e8e852b10e0425e8591a130783d4e9fbf5b385d6cdc
+diff --git a/stdlib/DelimitedFiles.version b/stdlib/DelimitedFiles.version
+index 941162a427..ae43e7c1a2 100644
+--- a/stdlib/DelimitedFiles.version
++++ b/stdlib/DelimitedFiles.version
+@@ -1,4 +1,4 @@
+-DELIMITEDFILES_BRANCH = main
+-DELIMITEDFILES_SHA1 = 9614b48b2450e766cc25cc20dc14c51276d3a373
+-DELIMITEDFILES_GIT_URL := https://github.com/JuliaData/DelimitedFiles.jl.git
+-DELIMITEDFILES_TAR_URL = https://api.github.com/repos/JuliaData/DelimitedFiles.jl/tarball/$1
++DELIMITEDFILES_BRANCH = next
++DELIMITEDFILES_SHA1 = e6262abc5853dd73f40aad3be645af3aa44c96d8
++DELIMITEDFILES_GIT_URL := https://github.com/KenoAIStaging/DelimitedFiles.jl.git
++DELIMITEDFILES_TAR_URL = https://api.github.com/repos/KenoAIStaging/DelimitedFiles.jl/tarball/$1
+diff --git a/stdlib/Distributed.version b/stdlib/Distributed.version
+index e953c47794..475db4a418 100644
+--- a/stdlib/Distributed.version
++++ b/stdlib/Distributed.version
+@@ -1,4 +1,4 @@
+-DISTRIBUTED_BRANCH = master
+-DISTRIBUTED_SHA1 = cce9586eb9bbdedac4470375d35d2e740b7572de
+-DISTRIBUTED_GIT_URL := https://github.com/JuliaLang/Distributed.jl
+-DISTRIBUTED_TAR_URL = https://api.github.com/repos/JuliaLang/Distributed.jl/tarball/$1
++DISTRIBUTED_BRANCH = next
++DISTRIBUTED_SHA1 = b4e83815f2b0910a04e763c4efcbb6a5ded0df4f
++DISTRIBUTED_GIT_URL := https://github.com/KenoAIStaging/Distributed.jl
++DISTRIBUTED_TAR_URL = https://api.github.com/repos/KenoAIStaging/Distributed.jl/tarball/$1
+diff --git a/stdlib/Downloads.version b/stdlib/Downloads.version
+index 0d818f6eb5..b62cbc61ca 100644
+--- a/stdlib/Downloads.version
++++ b/stdlib/Downloads.version
+@@ -1,4 +1,4 @@
+-DOWNLOADS_BRANCH = master
+-DOWNLOADS_SHA1 = 9f6dd8b6f18e21ff155ff6c325a329b482ce9f0b
+-DOWNLOADS_GIT_URL := https://github.com/JuliaLang/Downloads.jl.git
+-DOWNLOADS_TAR_URL = https://api.github.com/repos/JuliaLang/Downloads.jl/tarball/$1
++DOWNLOADS_BRANCH = next
++DOWNLOADS_SHA1 = c503dbcaddbf562105c243e2f6a8681804732a26
++DOWNLOADS_GIT_URL := https://github.com/KenoAIStaging/Downloads.jl.git
++DOWNLOADS_TAR_URL = https://api.github.com/repos/KenoAIStaging/Downloads.jl/tarball/$1
+diff --git a/stdlib/LinearAlgebra.version b/stdlib/LinearAlgebra.version
+index 6480a5a8be..6ed4ec2ea8 100644
+--- a/stdlib/LinearAlgebra.version
++++ b/stdlib/LinearAlgebra.version
+@@ -1,4 +1,4 @@
+-LINEARALGEBRA_BRANCH = master
+-LINEARALGEBRA_SHA1 = 499d6d69fc6af93a5b53a383eadc5214ccaba070
+-LINEARALGEBRA_GIT_URL := https://github.com/JuliaLang/LinearAlgebra.jl.git
+-LINEARALGEBRA_TAR_URL = https://api.github.com/repos/JuliaLang/LinearAlgebra.jl/tarball/$1
++LINEARALGEBRA_BRANCH = next
++LINEARALGEBRA_SHA1 = 2d244e1da54852dec254ac888b3614de46b124d1
++LINEARALGEBRA_GIT_URL := https://github.com/KenoAIStaging/LinearAlgebra.jl.git
++LINEARALGEBRA_TAR_URL = https://api.github.com/repos/KenoAIStaging/LinearAlgebra.jl/tarball/$1
+diff --git a/stdlib/Pkg.version b/stdlib/Pkg.version
+index 29bca1723d..e0fb3574da 100644
+--- a/stdlib/Pkg.version
++++ b/stdlib/Pkg.version
+@@ -1,4 +1,4 @@
+-PKG_BRANCH = master
+-PKG_SHA1 = 9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc
+-PKG_GIT_URL := https://github.com/JuliaLang/Pkg.jl.git
+-PKG_TAR_URL = https://api.github.com/repos/JuliaLang/Pkg.jl/tarball/$1
++PKG_BRANCH = next
++PKG_SHA1 = dc5c77e9188a4204f317409017ec8cb535b18f81
++PKG_GIT_URL := https://github.com/KenoAIStaging/Pkg.jl.git
++PKG_TAR_URL = https://api.github.com/repos/KenoAIStaging/Pkg.jl/tarball/$1
+diff --git a/stdlib/SparseArrays.version b/stdlib/SparseArrays.version
+index 427f032a0d..90fa68a00a 100644
+--- a/stdlib/SparseArrays.version
++++ b/stdlib/SparseArrays.version
+@@ -1,4 +1,4 @@
+-SPARSEARRAYS_BRANCH = main
+-SPARSEARRAYS_SHA1 = 43e5265d50029f7cb2e31b4c9a60b4bbe7e09941
+-SPARSEARRAYS_GIT_URL := https://github.com/JuliaSparse/SparseArrays.jl.git
+-SPARSEARRAYS_TAR_URL = https://api.github.com/repos/JuliaSparse/SparseArrays.jl/tarball/$1
++SPARSEARRAYS_BRANCH = next
++SPARSEARRAYS_SHA1 = 9202e36b5accd865891af6cba1970e634928452b
++SPARSEARRAYS_GIT_URL := https://github.com/KenoAIStaging/SparseArrays.jl.git
++SPARSEARRAYS_TAR_URL = https://api.github.com/repos/KenoAIStaging/SparseArrays.jl/tarball/$1
+diff --git a/stdlib/Statistics.version b/stdlib/Statistics.version
+index 1a66dce1cf..4664193981 100644
+--- a/stdlib/Statistics.version
++++ b/stdlib/Statistics.version
+@@ -1,4 +1,4 @@
+-STATISTICS_BRANCH = master
+-STATISTICS_SHA1 = 59c5fece0f641364caf14f91e7d18afc3b33403d
+-STATISTICS_GIT_URL := https://github.com/JuliaStats/Statistics.jl.git
+-STATISTICS_TAR_URL = https://api.github.com/repos/JuliaStats/Statistics.jl/tarball/$1
++STATISTICS_BRANCH = next
++STATISTICS_SHA1 = ff44ba1c85428fa92fedf0a7fb515098f551d9b9
++STATISTICS_GIT_URL := https://github.com/KenoAIStaging/Statistics.jl.git
++STATISTICS_TAR_URL = https://api.github.com/repos/KenoAIStaging/Statistics.jl/tarball/$1
+diff --git a/test/show.jl b/test/show.jl
+index 07426fcf22..0232e27604 100644
+--- a/test/show.jl
++++ b/test/show.jl
+@@ -1262,7 +1262,7 @@ end
+     end
+     # standard libraries with a repository of their own
+     m = which(det, (Matrix{Float64},))
+-    prefix = r"^https://github\.com/JuliaLang/LinearAlgebra\.jl/tree/[0-9a-f]{40}/src/"
++    prefix = r"^https://github\.com/KenoAIStaging/LinearAlgebra\.jl/tree/[0-9a-f]{40}/src/"
+     @test occursin(prefix, Base.url(m))
+     @test endswith(Base.url(m), "/$(basename(string(m.file)))#L$(m.line)")
+     for (name, repo, commit) in Base.EXTERNAL_STDLIBS
+-- 
+2.56.0
+

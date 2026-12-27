@@ -42,7 +42,7 @@ for n in (5,7,8,42):
                     E.append((b,full(o)) if 'efore' in k else (full(o),b))
 for a,b in tsv('order.tsv'): E.append((full(a),full(b)))
 for g,mem in tsv('groups.tsv'):
-    mem=[full(x) for x in mem.split()]; T[full(g)]=dict(src='#7',pr='',title='combined: '+', '.join(x[4:] for x in mem))
+    mem=[full(x) for x in mem.split()]; T.pop(full(g),None); T[full(g)]=dict(src='#7',pr='',title='combined: '+', '.join(x[4:] for x in mem))
     for x in mem: T.pop(x,None); X[x]=f'in {g}'
     E=[(full(g) if a in mem else a,full(g) if b in mem else b) for a,b in E]
 for b,why in tsv('include.tsv'): T.setdefault(full(b),dict(src='#5',pr='',title=why)); X.pop(full(b),None)

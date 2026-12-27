@@ -1,0 +1,20 @@
+diff --git a/test/cmdlineargs.jl b/test/cmdlineargs.jl
+index 3cbc5a94ae..76c811ede9 100644
+--- a/test/cmdlineargs.jl
++++ b/test/cmdlineargs.jl
+@@ -2265,12 +2265,12 @@ let exename = `$(Base.julia_cmd()) --startup-file=no --color=no`
+         # the last command also prints the value of each expression
+         @test filter(startswith("f, "), readlines(cmd)) == [
+             "f, top-level scope",
+-            "f, macro expansion",
++            "f, @m",
+             "f, __init__",
+             "f, top-level scope, eval, top-level scope",
+             "f, top-level scope, eval, top-level scope", # the name of the macro
+-            "f, macro expansion, eval, top-level scope",
+-            "f, macro expansion, g",
++            "f, @m, eval, top-level scope",
++            "f, @m, g",
+             "f, top-level scope, h"]
+     end
+     rm(script; force=true)

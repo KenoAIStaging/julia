@@ -1,0 +1,13 @@
+diff --git a/test/cancellation.jl b/test/cancellation.jl
+index e2aa299..80b03ca 100644
+--- a/test/cancellation.jl
++++ b/test/cancellation.jl
+@@ -1686,6 +1686,8 @@ end
+         cancel!(srcw)
+         @test_throws TaskFailedException wait(tw)
+     finally
++        # `close(p.in)` writes the rest of the data first, and nothing reads it
++        close(p.out)
+         close(p)
+     end
+ end
