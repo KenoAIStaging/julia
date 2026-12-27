@@ -2099,9 +2099,10 @@ JL_EXTENSION struct _jl_typestack_t {
 
 // The instantiation stack of the critical region of `inst_datatype_inner`, or
 // of a lazy supertype computation (both under `typecache_lock`), on the task
-// holding the lock, NULL outside one. An instantiation nested in that region
-// continues from it, so that a type the region is still building is found on
-// the stack by name and parameters instead of being instantiated a second time
+// holding the lock. Outside one it is NULL, or left over from one whose handler
+// did not run (`jl_typecache_lock` resets it). An instantiation nested in that
+// region continues from it, so that a type the region is still building is found
+// on the stack by name and parameters instead of being instantiated a second time
 static jl_typestack_t *typecache_stack = NULL;
 
 #ifndef NDEBUG
@@ -2127,10 +2128,23 @@ static jl_typestack_t *typecache_stack_held(void) JL_NOTSAFEPOINT
 // The types of the same region that cannot be published yet (see
 // `jl_deferred_typecache_t`), lent the same way as `typecache_stack`
 static jl_deferred_typecache_t *typecache_region = NULL;
-// the `list` of every region: one exists at a time, and it ends empty
+// the `list` of every region: one exists at a time, and it starts empty (`jl_typecache_lock`)
 jl_array_t *jl_typecache_region_list JL_GLOBALLY_ROOTED = NULL;
 // the length of `list` from which its datatypes are indexed by hash
 #define REGION_INDEX_MIN 32
+
+// Take `typecache_lock`. If this task didn't hold it already, no region is open, but
+// the globals may still point to one whose handler did not run (see `region_pop_frame`)
+void jl_typecache_lock(void)
+{
+    JL_LOCK(&typecache_lock); // Might GC
+    if (typecache_lock.count > 1)
+        return;
+    typecache_stack = NULL;
+    typecache_region = NULL;
+    if (jl_typecache_region_list != NULL)
+        jl_array_del_end(jl_typecache_region_list, jl_array_nrows(jl_typecache_region_list));
+}
 
 static jl_deferred_typecache_t *typecache_region_held(void) JL_NOTSAFEPOINT
 {
@@ -2179,6 +2193,51 @@ static void region_pop(jl_deferred_typecache_t *r, int level) JL_NOTSAFEPOINT
     htable_free(&r->pending);
     htable_free(&r->writes);
     r->dirty = REGION_NONE;
+}
+
+// Remove the frame at `level`, and any deeper one. A deeper one is left behind if its
+// handler did not run: after a stack overflow, `jl_eh_restore_state` allocates memory
+// for the backtrace before the `JL_CATCH` block starts, and that can overflow the
+// stack again
+static void region_pop_frame(jl_deferred_typecache_t *r, int level) JL_NOTSAFEPOINT
+{
+    while (r->frames.len >= (size_t)level) {
+        void *t = arraylist_pop(&r->frames);
+        if (!region_clean(r))
+            ptrhash_remove(&r->pending, t);
+    }
+}
+
+// The state of `typecache_lock` that an instantiation changes, for a `JL_CATCH` that goes
+// on after a failed one: the handlers that take it back may not have run (`region_pop_frame`)
+typedef struct {
+    int held;
+    jl_typestack_t *stack;
+    jl_deferred_typecache_t *region;
+    size_t nframes;
+    int late_level;
+} jl_typecache_state_t;
+
+static jl_typecache_state_t typecache_save(void) JL_NOTSAFEPOINT
+{
+    jl_typecache_state_t st = { jl_mutex_held(&typecache_lock), typecache_stack_held(), typecache_region_held(), 0, -1 };
+    if (st.region != NULL) {
+        st.nframes = st.region->frames.len;
+        st.late_level = st.region->late_level;
+    }
+    return st;
+}
+
+static void typecache_restore(jl_typecache_state_t *st) JL_NOTSAFEPOINT
+{
+    if (!st->held)
+        return;
+    typecache_stack = st->stack;
+    typecache_region = st->region;
+    if (st->region != NULL) {
+        region_pop_frame(st->region, st->nframes + 1);
+        st->region->late_level = st->late_level;
+    }
 }
 
 // The level of the frame of the region building `t`, or 0 if none is
@@ -2580,10 +2639,12 @@ static void region_fail(jl_deferred_typecache_t *r, size_t mark, int level, jl_v
         return;
     volatile int drop = exc != NULL && (exc == jl_stackovf_exception || exc == jl_memory_exception);
     if (!drop) {
+        jl_typecache_state_t st = typecache_save();
         JL_TRY {
             region_late_end(r, mark);
         }
         JL_CATCH {
+            typecache_restore(&st);
             drop = 1;
         }
     }
@@ -2631,7 +2692,7 @@ static void region_finish(jl_deferred_typecache_t *r, jl_datatype_t *ndt, int le
 
 void jl_typecache_region_begin(jl_deferred_typecache_t *r)
 {
-    JL_LOCK(&typecache_lock); // Might GC
+    jl_typecache_lock();
     assert(typecache_region == NULL);
     region_init(r);
     region_dirty(r, 0);
@@ -2677,6 +2738,8 @@ void jl_typecache_region_layouts(jl_deferred_typecache_t *r)
 // (after `jl_typecache_region_layouts`), and close it
 void jl_typecache_region_end(jl_deferred_typecache_t *r, int publish)
 {
+    if (!publish)
+        region_pop_frame(r, 1);
     assert(typecache_region == r && r->frames.len == 0);
     if (!publish)
         region_fail(r, 0, 0, jl_current_exception(jl_current_task));
@@ -3336,11 +3399,13 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
 
         if (u->var->lb == u->var->ub || may_substitute_ub(body, u->var)) {
             body = (jl_value_t*)u;
+            jl_typecache_state_t st = typecache_save();
             JL_TRY {
                 jl_typeenv_t env = { u->var, u->var->ub, NULL };
                 t = inst_type_w_(u->body, &env, stack, 1, 0);
             }
             JL_CATCH {
+                typecache_restore(&st);
                 // just skip normalization
                 // (may happen for bounds inconsistent with the wrapper's bounds)
             }
@@ -3819,13 +3884,13 @@ static jl_value_t *inst_datatype_region(jl_datatype_t *dt, jl_datatype_t *ndt, j
     JL_GC_PUSH1(&res);
     // acquire the write lock now that we know we need a new object
     // since we're going to immediately leak it globally via the instantiation stack
-    JL_LOCK(&typecache_lock); // Might GC
+    jl_typecache_lock();
     jl_deferred_typecache_t local;
     region_init(&local);
     // lend the stack and the region to what is nested in this region: lazy
     // supertypes and field types, and every instantiation that starts without a
-    // stack (`typecache_stack_held`); every exit takes them back, so no dead
-    // frame is ever reachable from the globals
+    // stack (`typecache_stack_held`); every exit takes them back, except if the
+    // handler below does not run (see `region_pop_frame`)
     jl_typestack_t *saved = typecache_stack;
     // a nested region continues the stack it replaces (every instantiation
     // hands over its stack), so lazy supertypes still see the outer types
@@ -3843,9 +3908,7 @@ static jl_value_t *inst_datatype_region(jl_datatype_t *dt, jl_datatype_t *ndt, j
     volatile int done = 0;
     JL_TRY {
         res = inst_datatype_complete(dt, ndt, stack, env, check, nothrow, 1, defer);
-        arraylist_pop(&region->frames);
-        if (!region_clean(region))
-            ptrhash_remove(&region->pending, ndt);
+        region_pop_frame(region, level);
         done = 1;
         if (res == (jl_value_t*)ndt) {
             region_finish(region, ndt, level, mark);
@@ -3857,11 +3920,8 @@ static jl_value_t *inst_datatype_region(jl_datatype_t *dt, jl_datatype_t *ndt, j
         region_pop(region, level);
     }
     JL_CATCH {
-        if (!done) {
-            arraylist_pop(&region->frames);
-            if (!region_clean(region))
-                ptrhash_remove(&region->pending, ndt);
-        }
+        if (!done)
+            region_pop_frame(region, level);
         typecache_stack = saved;
         region_fail(region, mark, level, jl_current_exception(jl_current_task));
         region_pop(region, level);
@@ -3916,13 +3976,14 @@ static int super_applies_types(jl_datatype_t *dt) JL_CANSAFEPOINT
 static jl_value_t *inst_super(jl_datatype_t *primarydt, jl_datatype_t *ndt, jl_typestack_t *stack,
                               int nothrow) JL_CANSAFEPOINT
 {
-    JL_LOCK(&typecache_lock); // Might GC
+    jl_typecache_lock();
     jl_deferred_typecache_t local, *r = typecache_region;
     if (r == NULL) {
         region_init(&local);
         typecache_region = r = &local;
     }
-    jl_typestack_t *saved = typecache_stack;
+    jl_typecache_state_t st = typecache_save();
+    jl_typestack_t *saved = st.stack;
     assert(typestack_extends(stack, saved));
     typecache_stack = stack;
     int late = region_late_begin(r);
@@ -3946,7 +4007,7 @@ static jl_value_t *inst_super(jl_datatype_t *primarydt, jl_datatype_t *ndt, jl_t
             jl_typecache_region_layouts(r);
     }
     JL_CATCH {
-        typecache_stack = saved;
+        typecache_restore(&st);
         if (late)
             region_fail(r, mark, r->frames.len, jl_current_exception(jl_current_task));
         if (r == &local)
@@ -4133,7 +4194,8 @@ static jl_svec_t *inst_ftypes(jl_svec_t *p, jl_typeenv_t *env, jl_typestack_t *s
     jl_svec_t *np = jl_alloc_svec(lp);
     jl_value_t *pi = NULL;
     JL_GC_PUSH2(&np, &pi);
-    jl_deferred_typecache_t *region = typecache_region_held();
+    jl_typecache_state_t st = typecache_save();
+    jl_deferred_typecache_t *region = st.region;
     for (i = 0; i < lp; i++) {
         pi = jl_svecref(p, i);
         JL_TRY {
@@ -4143,6 +4205,7 @@ static jl_svec_t *inst_ftypes(jl_svec_t *p, jl_typeenv_t *env, jl_typestack_t *s
             }
         }
         JL_CATCH {
+            typecache_restore(&st);
             pi = jl_bottom_type;
             if (failed)
                 *failed = 1;
@@ -4485,10 +4548,12 @@ JL_DLLEXPORT jl_value_t *jl_instantiate_type_in_env(jl_value_t *ty, jl_unionall_
 {
     jl_value_t *typ = ty;
     if (jl_is_unionall(env)) {
+        jl_typecache_state_t st = typecache_save();
         JL_TRY {
             typ = _jl_instantiate_type_in_env(ty, env, vals, NULL, NULL);
         }
         JL_CATCH {
+            typecache_restore(&st);
             typ = jl_bottom_type;
         }
     }
@@ -4698,7 +4763,7 @@ JL_DLLEXPORT jl_datatype_t *jl_datatype_compute_super(jl_datatype_t *ndt JL_PROP
     jl_value_t *held = region_pending_write(typecache_region_held(), ndt, 0);
     if (held != NULL)
         return (jl_datatype_t*)held;
-    JL_LOCK(&typecache_lock); // Might GC
+    jl_typecache_lock();
     super = jl_atomic_load_acquire(superp);
     if (super != NULL) { // another task published it while we waited
         JL_UNLOCK(&typecache_lock);
