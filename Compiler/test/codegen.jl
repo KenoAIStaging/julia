@@ -1147,6 +1147,21 @@ let res = @timed a50317[:b]
     return res
 end
 
+# the scope of a `try` block is a use of `s`: another use must not take over its memory
+@noinline current_scope_noinline() = Core.current_scope()
+@eval function scope_used_twice(x)
+    s = (x, 2, 3)
+    t = (s, x)
+    return t, $(Expr(:tryfinally, :(current_scope_noinline()), nothing, :s))
+end
+@test scope_used_twice(1) === (((1, 2, 3), 1), (1, 2, 3))
+module UninferredScope # and a variable that is only used there needs a value
+import ..current_scope_noinline
+Base.Experimental.@compiler_options infer=false
+@eval f(x) = (s = Ref(x); $(Expr(:tryfinally, :(current_scope_noinline()), nothing, :s)))
+end
+@test UninferredScope.f(3)[] === 3
+
 # https://github.com/JuliaLang/julia/issues/50964
 @noinline bar50964(x::Core.Const) = Base.inferencebarrier(1)
 @noinline bar50964(x::DataType) = Base.inferencebarrier(2)
