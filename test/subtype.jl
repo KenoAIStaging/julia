@@ -150,6 +150,85 @@ function test_diagonal()
     @test !issub(Tuple{T, T, Ref{T}} where T>:Integer, Tuple{S, S, Ref{Q} where Q} where S)
     @test !issub(Tuple{T, T, Ref{T}} where T>:Any, Tuple{S, S, Ref{Q} where Q} where S)
 
+    # the same if the scope of the variable on the left ends first
+    @test !issub(Tuple{Tuple{T, T, Ref{T}} where T}, Tuple{Tuple{S, S, Ref}} where S)
+    @test  issub(Tuple{Tuple{T, T, Ref{T}} where T<:Int}, Tuple{Tuple{S, S, Ref}} where S)
+    @test !issub(Tuple{Tuple{T, T, Ref{T}} where T>:Int}, Tuple{Tuple{S, S, Ref}} where S)
+    @test !issub(Tuple{Tuple{T, T} where T>:Integer}, Tuple{Tuple{S, S}} where S)
+    @test !issub(Tuple{Tuple{T, Ref{T}} where T>:Integer, Integer}, Tuple{Tuple{S, Ref}, S} where S)
+    @test !issub(Tuple{Tuple{Ref{T}, Vararg{T}} where T}, Tuple{Tuple{Ref, Vararg{S}}} where S)
+    @test  issub(Tuple{Tuple{T, T, T} where T}, Tuple{Tuple{S, S, S}} where S)
+    @test  issub(Tuple{Tuple{T, Ref{T}} where T}, Tuple{Tuple{S, Ref}} where S)
+    # `S` is above the second `T` only for the first member of the union, which doesn't match
+    @test  issub(Tuple{Tuple{T, T} where T<:Real, Tuple{Tuple{T, Ref{T}} where T>:Real, String}},
+                 Tuple{Tuple{S, S}, Q} where {S, Q<:Union{Tuple{Tuple{S, Any}, Int}, Tuple{Any, V} where V>:String}})
+
+    # `T` isn't diagonal in `X` and `Y`: (1, 1, 2.0) isa X
+    let X = Tuple{S, S, T} where {T, S<:T}, Y = Tuple{T, S, S} where {T, S<:T}
+        @test  issub(Tuple{Int, Int, Float64}, X)
+        @test !issub(X, Tuple{R, R, R} where R)
+        @test !issub(Tuple{X}, Tuple{Tuple{R, R, R}} where R)
+        @test !issub(Tuple{Y}, Tuple{Tuple{R, R, R}} where R)
+        @test !issub(Tuple{X, Int}, Tuple{Tuple{Vararg{R}}, Int} where R)
+        @test !issub(Tuple{Tuple{X}}, Tuple{Tuple{Tuple{R, R, R}}} where R)
+        @test  issub(Tuple{X}, Tuple{Tuple{R, R, Q}} where {R, Q})
+        @test  issub(Tuple{X{Int}}, Tuple{Tuple{R, R, R}} where R)
+    end
+
+    # `T` isn't diagonal if its lower bound can be abstract: (1, 1, 1, "a") isa X
+    let X = Tuple{P, P, T, T} where {P, T>:P}, Y = Tuple{R, R, Q, Q} where {R, Q}
+        @test  issub(Tuple{Int, Int, Int, String}, X)
+        @test !issub(X, Y)
+        @test !issub(Tuple{X}, Tuple{Y})
+        @test !issub(Tuple{X}, Tuple{Tuple{R, R, Q, Q}} where {R, Q})
+        @test  issub(X, Tuple{R, R, Q, S} where {R, Q, S})
+        @test  issub(Tuple{P, P, T, T} where {P, P<:T<:Int}, Y)
+        @test  issub(Tuple{P, P, T, T} where {P, P<:T<:P}, Y)
+        @test !issub(Tuple{P, P, T, T} where {P>:Integer, P<:T<:P}, Y)
+        @test  issub(Tuple{P, P, T, T} where {P, T>:Int}, Y)
+    end
+
+    # a `Vararg` can have no or one element, and then `T` isn't always diagonal here
+    let X = Tuple{S, Vararg{T}} where {T, S<:T}
+        @test  issub(Tuple{Int, String}, X)
+        @test !issub(Tuple{Int, String, String}, X)
+        @test !issub(X, Tuple{R, Vararg{R}} where R)
+        @test !issub(X, Tuple{Vararg{R}} where R)
+        @test  issub(X, Tuple{R, Vararg{Q}} where {R, Q})
+        @test  issub(Tuple{R, Vararg{R}} where R, X)
+        @test  issub(X{Int}, Tuple{R, Vararg{R}} where R)
+    end
+    let X = Tuple{T, S, Vararg{T}} where {T, S<:T}
+        @test  issub(Tuple{Int, String}, X)
+        @test !issub(Tuple{Int, String, Int}, X)
+        @test !issub(X, Tuple{R, R, Vararg} where R)
+        @test  issub(X, Tuple{R, Any, Vararg{R}} where R)
+        @test  issub(Tuple{T, S, T, Vararg{T}} where {T, S<:T}, Tuple{R, R, Vararg{R}} where R)
+    end
+    let X = Tuple{S, S, Vararg{T}} where {T, S<:T}, Y = Tuple{R, R, Vararg{R}} where R
+        @test !issub(X, Y)
+        @test !issub(Tuple{X}, Tuple{Y})
+        @test !issub(Tuple{X}, Tuple{Tuple{R, R, Vararg{R}}} where R)
+        @test !issub(Tuple{X, Int}, Tuple{Tuple{R, R, Vararg{R}}, Int} where R)
+        @test !issub(Ref{X}, Ref{<:Y})
+    end
+    @test !issub(Tuple{Tuple{S, S} where S<:T, Vararg{T}} where T, Tuple{Tuple{R, Any}, Vararg{R}} where R)
+    @test  issub(Tuple{Tuple{S, S} where S<:T, T, T, Vararg{T}} where T, Tuple{Tuple{R, Any}, Vararg{R}} where R)
+    @test !issub(Tuple{S, P, Vararg{T}} where {T, S<:Tuple{T}, P<:Tuple{T}}, Tuple{Tuple{R}, Tuple{R}, Vararg} where R)
+    # two that have the same length together contain no or at least two elements
+    @test  issub(Tuple{S, S, NTuple{N, T}, NTuple{N, T}} where {N, T, S<:T}, Tuple{R, R, NTuple{N, R}, NTuple{N, R}} where {N, R})
+    @test !issub(Tuple{S, S, NTuple{N, T}, NTuple{M, T}} where {N, M, T, S<:T}, Tuple{R, R, NTuple{N, R}, NTuple{M, R}} where {N, M, R})
+    @test !issub(Tuple{S, S, NTuple{N, T}} where {N, T, S<:T}, Tuple{R, R, NTuple{N, R}} where {N, R})
+    @test  issub(Tuple{Tuple{T}, NTuple{N, Int}, NTuple{N, T}} where {N, T>:Int}, Tuple{Tuple{R}, NTuple{N, R}, NTuple{N, R}} where {N, R})
+    # nested ones: ("a", ((1, 1), ("a", "a"))) is in the first type, and needs four elements
+    let X = Tuple{T, Tuple{Vararg{Tuple{Vararg{S}} where S<:T}}, Vararg{T}} where T
+        @test  issub(Tuple{String, Tuple{Tuple{Int, Int}, Tuple{String, String}}}, X)
+        @test !issub(X, Tuple{Any, Tuple{Vararg{Tuple{Vararg{R}}}}, Vararg{R}} where R)
+    end
+    # this doesn't take exponential time
+    @test !issub(Tuple{S, S, ntuple(i -> Tuple{Val{i}, Vararg{T}}, 40)...} where {T, S<:T},
+                 Tuple{R, R, ntuple(i -> Tuple{Val{i}, Vararg{R}}, 40)...} where R)
+
     @test  issub(Tuple{T, T} where Int<:T<:Int, Tuple{T, T} where Int<:T<:Int)
     @test  issub(Tuple{T, T} where T>:Int, Tuple{T, T} where T>:Int)
     @test  issub(Tuple{Tuple{T, T} where T>:Int}, Tuple{Tuple{T, T} where T>:Int})
@@ -198,6 +277,40 @@ function test_diagonal()
     # non-types
     @test issub_strict(Tuple{3,3}, NTuple)
     @test !issub(Tuple{3,4}, NTuple)
+end
+
+struct ChainedFieldType
+    x::(Tuple{S, S, T} where {T, S<:T})
+end
+same_types(::NTuple{N, R}) where {N, R} = true
+same_types(::Tuple) = false
+call_same_types(b) = same_types(b.x)
+@testset "method for a field whose type has a non-diagonal variable" begin
+    @test call_same_types(ChainedFieldType((1, 1, 2)))
+    @test !call_same_types(ChainedFieldType((1, 1, 2.0)))
+end
+
+struct ChainedVarargFieldType
+    x::(Tuple{S, S, Vararg{T}} where {T, S<:T})
+end
+call_same_types(b::ChainedVarargFieldType) = same_types(b.x)
+struct LowerBoundFieldType
+    x::(Tuple{P, P, T, T} where {P, T>:P})
+end
+two_pairs(::(Tuple{R, R, Q, Q} where {R, Q})) = true
+two_pairs(::Tuple) = false
+call_two_pairs(b) = two_pairs(b.x)
+one_type_vararg(x::R, ys::R...) where {R} = true
+one_type_vararg(x::S, ys::T...) where {T, S<:T} = false
+@testset "method for a type with a variable that isn't always diagonal" begin
+    @test call_same_types(ChainedVarargFieldType((1, 1, 2)))
+    @test !call_same_types(ChainedVarargFieldType((1, 1, 2.0)))
+    @test call_two_pairs(LowerBoundFieldType((1, 1, "a", "a")))
+    @test !call_two_pairs(LowerBoundFieldType((1, 1, 1, "a")))
+    # the second method doesn't replace the first one
+    @test length(methods(one_type_vararg)) == 2
+    @test one_type_vararg(1, 2)
+    @test !one_type_vararg(1, 2.0)
 end
 
 # level 3: UnionAll
@@ -1348,6 +1461,41 @@ call_nondiagonal(x, y, z) = nondiagonal(x[]::Int, y::Vector{Tuple{Integer}}, z[]
 @test call_nondiagonal(Ref{Any}(1), Tuple{Integer}[], Ref{Any}(1)) == 1
 # but two occurrences in the same bound do
 @testintersect(Tuple{Vector{Tuple{Integer,Integer}}, Any}, Tuple{Vector{<:Tuple{T,T}}, Int} where T, Bottom)
+
+f_union_diagonal(::Vector{Tuple{T,T}}) where {T} = "two of one type"
+f_union_diagonal(::Vector) = "other"
+@testset "diagonal variable in unions that are matched with a variable" begin
+    # `V` occurs twice in the tuple on the left, so it is diagonal, and no `T` makes the two equal
+    for X in (Ref{Tuple{Union{Int,V},Union{Int,V}} where V},
+              Ref{Tuple{Union{Real,V},Union{Real,V}} where V},
+              Ref{Tuple{Union{Int,V},Union{Int,V}} where V<:Real},
+              Ref{Tuple{V,Union{Int,V}} where V},
+              Ref{Tuple{Union{Int,V},V} where V})
+        @test !issub(X, Ref{Tuple{T,T}} where T)
+        @test !issub(X, Ref{Tuple{Union{Int,T},Union{Int,T}}} where T)
+        @test !issub(X, Ref{Tuple{T,S}} where {T,S})
+    end
+    @test !issub(Ref{Tuple{Vararg{Union{Int,V}}} where V}, Ref{Tuple{Vararg{T}}} where T)
+    @test !issub(Ref{Tuple{Tuple{Union{Int,V}},Tuple{Union{Int,V}}} where V},
+                 Ref{Tuple{Tuple{T},Tuple{T}}} where T)
+
+    # a variable that occurs once, or that has an abstract lower bound, is not diagonal
+    @test issub(Ref{Tuple{Union{Int,V}} where V}, Ref{Tuple{T}} where T)
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,W}} where {V,W}}, Ref{Tuple{T,T}} where T)
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,V}} where V>:Real}, Ref{Tuple{T,T}} where T)
+    # a concrete `V` is enough
+    @test issub(Ref{Tuple{Union{Int,V},Union{Int,V}} where V<:Int8}, Ref{Tuple{T,T}} where T)
+    # `T = Any` doesn't solve this, since `V` is diagonal. `T = Int` does, but it isn't found
+    let X = Ref{Tuple{Union{Int,V},Union{Int,V}} where V}
+        @test !issub(Tuple{Ref{Any},X}, Tuple{Ref{T},Ref{Tuple{Union{T,S},Union{T,S}} where S}} where T)
+        @test !issub(Tuple{X,Ref{Any}}, Tuple{Ref{Tuple{Union{T,S},Union{T,S}} where S},Ref{T}} where T)
+        @test issub(Tuple{Ref{Int},X}, Tuple{Ref{T},Ref{Tuple{Union{T,S},Union{T,S}} where S}} where T)
+        @test_broken issub(X, Ref{Tuple{Union{T,S},Union{T,S}} where S} where T)
+    end
+
+    @test f_union_diagonal(Vector{Tuple{Union{Int,V},Union{Int,V}} where V}()) == "other"
+    @test f_union_diagonal(Vector{Tuple{Any,Any}}()) == "two of one type"
+end
 
 
 let S = ccall(:jl_new_unionall, Any, (Any, Any), TypeVar(:T), Any),
@@ -4292,6 +4440,56 @@ struct B64753{T,N,R} <: A64753{T,N} end
     end
 end
 
+# an outer existential var above a type with an inner forall var is above its `UnionAll`
+@testset "existential above a type with an inner forall var" begin
+    S = Vector{<:Union{Missing, T}} where T
+    for A in (Vector, Array, Ref, Dict{String}, Vector{<:Integer}, Vector{Tuple{V, V}} where V)
+        @test Vector{A} <: S
+        @test Vector{Union{Missing, A}} <: S
+        @test Tuple{Type{A}} <: (Tuple{Type{<:Union{Missing, T}}} where T)
+        @test Vector{Union{Missing, A}} <: (Vector{V} where {T, V<:Union{Missing, T}})
+        @test Ref{Ref{A}} <: (Ref{<:Union{Missing, Ref{<:Union{Missing, T}}}} where T)
+        @test Tuple{Vector{A}, Ref{A}} <: (Tuple{Vector{<:Union{Missing, T}}, Ref{T}} where T)
+        @test !(Tuple{Vector{A}, Ref{Vector{Int}}} <: (Tuple{Vector{<:Union{Missing, T}}, Ref{T}} where T))
+        @test !(Vector{A} <: (Vector{<:Union{Missing, T}} where T<:Vector{Int}))
+        @test !(Vector{A} <: (Vector{Union{Missing, T}} where T))
+        X = Vector{Union{Missing, A}}
+        @test typeintersect(X, S) == typeintersect(S, X) == X
+    end
+    @test Vector{Vector{<:Integer}} <: (Vector{<:Union{Missing, T}} where T<:Vector{<:Real})
+    @test !(Vector{Vector} <: (Vector{<:Union{Missing, T}} where T<:Vector{<:Real}))
+    @test Vector{Tuple{V, Vector{V}} where V} <: (Vector{<:Tuple{Any, T}} where T)
+    # but if the var has to be equal to or below the type, there is no solution
+    @test !(Vector{Array} <: (Vector{<:Union{Missing, Array{T}}} where T))
+    @test !(Ref{Ref{Vector{V}} where V} <: (Ref{<:Union{Missing, Ref{T}}} where T))
+    # and `Tuple{Vararg{Vector{V}}} where V` has only tuples with the same `V` in each element
+    @test Ref{Tuple{Vector{V}} where V} <: (Ref{Tuple{T}} where T)
+    @test !(Ref{Tuple{Vararg{Vector{V}}} where V} <: (Ref{Tuple{Vararg{T}}} where T))
+    @test !(Ref{Tuple{Vararg{Vector{V}}} where V} <: (Ref{>:Tuple{Vararg{T}}} where T>:Vector))
+
+    # the static parameter is the `UnionAll` itself
+    f(::AbstractVector{<:Union{Missing, T}}) where {T} = T
+    f(::Any) = nothing
+    @test f([[1], ["a"], missing]) === Vector
+    @test f(Union{Vector, Ref}[]) === Union{Vector, Ref}
+    g(::Vector{Union{Vector{Int}, T}}) where {T} = T
+    @test g(Array[]) === Array
+    @test g(Union{Ref, Vector}[]) === Union{Ref, Vector}
+
+    # issue #62464
+    h(::Type{Union{T, Nothing}}, ::T) where {T} = T
+    @test h(Union{Nothing, Vector}, nothing) === Union{Nothing, Vector}
+    @test h(Union{Nothing, Vector}, [1]) === Vector
+end
+
+# the upper bounds of existential vars can refer to each other
+let X = Vector{Union{V, W}} where {V, W}
+    @test Tuple{Ref{X}, Ref{X}} <: (Tuple{Ref{<:T}, Ref{>:Union{T, Vector{T}}}} where T)
+    @test Vector{X} <: (Vector{Union{T, Vector{T}}} where T)
+    @test Ref{Pair{Vector{Union{V, W}}, Int} where {V, W}} <: (Ref{>:Pair{Vector{T}, T}} where T)
+    @test !(Ref{Pair{Vector{Union{V, W}}, Int} where {V<:Real, W<:Real}} <: (Ref{>:Pair{Vector{T}, T}} where T>:String))
+end
+
 # `obviously_disjoint` looks through typevar bounds in covariant positions
 # and compares invariant typevars by their bounds
 @testset "obviously_disjoint with typevar bounds" begin
@@ -4501,3 +4699,108 @@ struct XInvalidUpper{A, B<:(Ref{<:Complex{A}})} end
 # A value that isn't a type can't be in a `Union`
 @test typeintersect(Tuple{Any, Any, Val{:q}}, Tuple{Union{T,Int}, Union{T,Type}, Val{T}} where T) == Tuple{Int, Type, Val{:q}}
 @test _type_intersect(Tuple{Val{:q}, Union{T,S}} where {T, S}, Tuple{Val{T}, T} where T) == Tuple{Val{:q}, :q}
+
+# issue #63478: which unions on the left are taken apart depends on the choice on the right
+let U = Union{Int8,Int16}, V = Union{Int32,Int64}
+    @test !(Tuple{U,U} <: Union{Tuple{U,Int8}, Tuple{Int16,U}})
+    @test Tuple{U,U} <: Union{Tuple{U,Int8}, Tuple{Int16,U}, Tuple{Int8,Int16}}
+    @test !(Tuple{Tuple{U},Tuple{V}} <: Union{Tuple{Tuple{Int16},Any}, Tuple{Any,Tuple{Int64}}})
+    @test Tuple{U,Union{Int8,Int32}} <: Union{Tuple{Integer,Int32}, Tuple{U,Int8}}
+    # a variable that is compared itself for one choice, and by its bound for another one
+    X = Tuple{S,T} where {T<:V, S<:T}
+    @test Tuple{Int32,Int64} <: X
+    for Y in Any[Tuple{Union{String,R},Union{Int32,R}} where R,
+                 Tuple{Union{Nothing,R},Union{Int32,R}} where R]
+        @test !(Tuple{Int32,Int64} <: Y)
+        @test !(X <: Y)
+        @test !(Tuple{V,V} <: Y)
+    end
+    @test X <: Union{Tuple{Int32,Any}, Tuple{Any,Int32}, Tuple{Int64,Int64}}
+    # elements that are the same as those before them
+    @test !(Tuple{U,U,U} <: Union{Tuple{Int8,Int8,Int8}, Tuple{Any,Int16,Any}, Tuple{Int16,Any,Any}})
+    @test Tuple{U,U,U} <: Union{Tuple{Int8,Int8,Int8}, Tuple{Any,Int16,Any}, Tuple{Int16,Any,Any}, Tuple{Any,Any,Int16}}
+    @test !((Tuple{S,S,S,Ref{S}} where S<:U) <: Union{Tuple{Int8,Int8,Int8,Any}, Tuple{Any,Int16,Vararg}, Tuple{Int16,Vararg}})
+    @test !(Tuple{U,U,Vararg{U}} <: Union{Tuple{Int8,Vararg{U}}, Tuple{Int16,Vararg{Int16}}, Tuple{Any,Int8,Vararg}})
+    @test Tuple{U,U,Vararg{U}} <: Union{Tuple{Int8,Vararg{U}}, Tuple{Int16,Int16,Vararg}, Tuple{Any,Int8,Vararg}}
+    # more choices than there is space for initially
+    @test Tuple{Union{ntuple(i -> Val{i}, 40)...}} <: Union{Tuple{Int}, Tuple{Val}}
+    @test !(Tuple{Union{ntuple(i -> Val{i}, 40)...}, U} <: Union{Tuple{Val,Int8}, Tuple{Val{40},Int16}})
+    # comparing with `Any` needs no choice (this would try 2^40 combinations otherwise)
+    X = Tuple{ntuple(i -> Union{Val{i},Ref{i}}, 40)...}
+    Y = Union{ntuple(i -> Tuple{ntuple(j -> i == j ? Val{i} : Any, 40)...}, 40)...}
+    @test !(X <: Y)
+    @test X <: Union{Y, Tuple{ntuple(i -> Ref{i}, 40)...}}
+end
+# ... and compiled code relies on the answers
+struct Tuple63478
+    t::(Tuple{S,T} where {T<:Union{Int32,Int64}, S<:T})
+end
+const Tuples63478 = Tuple{Union{String,R},Union{Int32,R}} where R
+isa63478(x) = x.t isa Tuples63478
+@test !isa63478(Tuple63478((Int32(1), Int64(2))))
+f63478(::Union{Int32,Int64}, ::Vararg{Union{Int32,Int64}}) = "general"
+f63478(::Union{Int32,Int64}, ::Vararg{Int32}) = 2
+f63478(::Int64, ::Union{Int32,Int64}) = 3
+f63478(::Union{Int32,String}, ::Union{Int32,String}) = 4
+call63478(x, y) = f63478(x[], y[])
+@test call63478(Ref{Any}(Int32(1)), Ref{Any}(Int64(2))) == "general"
+
+# three or more equal elements of a tuple that match in different ways
+struct EqElA end; struct EqElB end; struct EqElC end; struct EqElD end
+let A = EqElA, B = EqElB, C = EqElC, D = EqElD,
+    two(n) = NTuple{n,Union{R,S}} where {R,S},
+    three(n) = NTuple{n,Union{R,S,T}} where {R,S,T}
+    @test !(Tuple{A,B,C} <: two(3))
+    for n = 3:6
+        @test !(NTuple{n,Union{A,B,C}} <: two(n))
+        @test NTuple{n,Union{A,B}} <: two(n)
+        @test NTuple{n,Union{A,Missing,Nothing}} <: (NTuple{n,Union{R,Missing,Nothing}} where R)
+        @test NTuple{n,Union{A,B,Missing}} <: (NTuple{n,Union{R,S,Missing}} where {R,S})
+        @test !(NTuple{n,Union{A,B,Missing}} <: (NTuple{n,Union{R,Missing}} where R))
+        # an abstract type needs a variable for each element
+        @test !(NTuple{n,Integer} <: two(n))
+        # all elements `Vector{T}` have the same type
+        @test (NTuple{n,Vector{T}} where T) <: two(n)
+        @test (NTuple{n,Union{A,Vector{T}}} where T) <: two(n)
+        @test !((NTuple{n,Union{A,B,Vector{T}}} where T) <: two(n))
+        # ... but `T` can be abstract here
+        @test !((NTuple{n,Union{T,Vector{T}}} where T) <: two(n))
+        # only three elements can always use three variables
+        @test (NTuple{n,Union{A,B,C,D}} <: three(n)) == (n == 3)
+        @test (NTuple{n,Integer} <: three(n)) == (n == 3)
+    end
+    @test Tuple{Union{A,B,C},Union{A,B,C}} <: two(2)
+    @test Tuple{Integer,Integer} <: two(2)
+    @test !(Tuple{Vararg{Union{A,B,C}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S}))
+    @test !(Tuple{Union{A,B,C},Vararg{Union{A,B,C}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S}))
+    @test Tuple{Vararg{Union{A,B}}} <: (Tuple{Vararg{Union{R,S}}} where {R,S})
+    # a variable without the diagonal rule can have both types
+    @test Tuple{NTuple{4,Union{A,B,C}},Ref{Union{A,B}}} <: (Tuple{NTuple{4,Union{R,S}},Ref{R}} where {R,S})
+    # the choice is between tuples
+    U = Union{A,B}
+    Y = Union{Tuple{R,R,R} where R, Tuple{A,B,Any}, Tuple{B,Any,Any}}
+    @test !(Tuple{A,A,B} <: Y)
+    @test !(Tuple{U,U,U} <: Y)
+    @test Tuple{U,U,U} <: Union{Y,Tuple{Any,A,B}}
+    Y = Union{NTuple{4,R} where R, Tuple{A,A,B,Any}, Tuple{A,B,Any,Any}, Tuple{B,Any,Any,Any}}
+    @test !(Tuple{U,U,U,U} <: Y)
+    @test Tuple{U,U,U,U} <: Union{Y,Tuple{A,A,A,B}}
+    # this doesn't take exponential time
+    @test !(NTuple{40,Union{A,B,C}} <: two(40))
+    @test NTuple{40,Union{A,B}} <: two(40)
+end
+# ... and compiled code relies on the answers
+struct EqualElements
+    t::NTuple{3,Union{Int,Float64,Missing}}
+end
+const AtMostTwoTypes = Tuple{Union{R,S},Union{R,S},Union{R,S}} where {R,S}
+f_equal_elements(::AtMostTwoTypes) = "at most two types"
+f_equal_elements(::Tuple) = "three types"
+call_equal_elements(x) = f_equal_elements(x.t)
+isa_equal_elements(x) = x.t isa AtMostTwoTypes
+let x = EqualElements((1, 2.0, missing)), y = EqualElements((1, 2.0, 2.0))
+    @test call_equal_elements(x) == "three types"
+    @test call_equal_elements(y) == "at most two types"
+    @test !isa_equal_elements(x)
+    @test isa_equal_elements(y)
+end
