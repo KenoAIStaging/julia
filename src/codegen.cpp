@@ -10822,6 +10822,8 @@ static jl_llvm_functions_t
                 ctx.builder.SetInsertPoint(nextbb->second);
                 cursor = item;
                 current_label = item;
+                // `Expr(:loopinfo)` only applies to the jump at the end of its own BB
+                ctx.LoopID = NULL;
                 return;
             }
         }
