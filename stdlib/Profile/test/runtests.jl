@@ -392,8 +392,9 @@ end
     # `diff` is right even if a 32-bit clock wraps around
     gaps = sort!(Float64.(diff(clocks)))
     gaps .*= t / sum(gaps) # from clock cycles to (approximately) seconds
-    # a delay can last longer than requested, but not shorter
-    @test gaps[1] < gaps[end ÷ 2 + 1] - delay / 4
+    # A delay can last longer than requested, but not shorter. Where the timer only counts ticks of
+    # 10 ms, as on FreeBSD in a virtual machine, half of the gaps can be equally short.
+    @test gaps[1] < gaps[end - end ÷ 4] - delay / 4
     Profile.clear()
     Profile.init(n = n_, delay = delay_)
 end
