@@ -3924,6 +3924,11 @@ static void general_use_analysis(jl_codectx_t &ctx, jl_value_t *expr, callback &
     else if (jl_is_gotoifnot(expr)) {
         general_use_analysis(ctx, jl_gotoifnot_cond(expr), f);
     }
+    else if (jl_is_enternode(expr)) {
+        jl_value_t *scope = jl_enternode_scope(expr);
+        if (scope)
+            general_use_analysis(ctx, scope, f);
+    }
     else if (jl_is_pinode(expr)) {
         general_use_analysis(ctx, jl_fieldref_noalloc(expr, 0), f);
     }
