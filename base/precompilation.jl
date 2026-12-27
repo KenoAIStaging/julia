@@ -1703,6 +1703,8 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
 
     @lock BG begin
         completed_at = BG.completed_at
+        # The run to monitor. It is over when `BG.task` is no longer this task. `BG.completed_at`
+        # doesn't tell, since the next run can start, and reset it, before anyone here looks at it.
         task = BG.task
     end
 
@@ -1770,12 +1772,12 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
                 end
                 try
                     while true
-                        completed = @lock BG (BG.completed_at !== nothing)
+                        completed = @lock BG (BG.task !== task)
                         if completed || exit_requested[] || cancel_requested[] || interrupt_requested[]
                             break
                         end
                         Base.wait_readnb(stdin, 1)
-                        completed = @lock BG (BG.completed_at !== nothing)
+                        completed = @lock BG (BG.task !== task)
                         if completed || exit_requested[] || cancel_requested[] || interrupt_requested[]
                             break
                         end
@@ -1888,7 +1890,7 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
                 # and drain_work_channel! hasn't processed it).
                 # Also check completed_pkgids in case the package was added and
                 # removed before we started watching.
-                while get(BG.pending_pkgids, wait_for_pkg, 0) == 0 && wait_for_pkg ∉ BG.completed_pkgids && BG.completed_at === nothing
+                while get(BG.pending_pkgids, wait_for_pkg, 0) == 0 && wait_for_pkg ∉ BG.completed_pkgids && BG.task === task
                     wait(BG.pkg_done)
                 end
                 # Now wait for it to finish
@@ -1912,7 +1914,7 @@ function _monitor_background_precompile(io::IOContext{IO}, detachable::Bool, wai
         # Wait for task completion or user action
         @lock BG.task_done begin
             while !exit_requested[] && !cancel_requested[] && !interrupt_requested[]
-                BG.completed_at !== nothing && break
+                BG.task !== task && break
                 wait(BG.task_done)
             end
         end
@@ -2017,15 +2019,8 @@ function launch_background_precompile(pkgs::Union{Vector{String}, Vector{PkgId}}
                                        skip_dependents::Bool,
                                        force::Bool,
                                        force_stdlibs::Bool)
-    # Stop any existing background precompilation
-    @lock BG begin
-        if BG.task !== nothing && !istaskdone(BG.task)
-            BG.interrupt_requested = true
-            @lock BG.task_done notify(BG.task_done)
-        end
-    end
-
-    # Wait for previous task to complete
+    # Wait for the previous task to complete. It takes no more requests, but can still be
+    # precompiling for those that were merged into it, so don't interrupt it.
     old_task = @lock BG BG.task
     if old_task !== nothing
         wait(old_task)
@@ -3117,7 +3112,8 @@ end
 function drain_work_channel!(s::PrecompileSession, work_channel::Channel{PrecompileRequest})
     drainer = Threads.@spawn :samepool begin
         while true
-            isopen(work_channel) || break
+            # when the channel is closed, there can still be requests in it
+            (isopen(work_channel) || isready(work_channel)) || break
             should_stop(s) && break
             request = try; take!(work_channel); catch; break; end
             waiter_spawned = false
