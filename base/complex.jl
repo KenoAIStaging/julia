@@ -51,10 +51,23 @@ promote_rule(::Type{Complex{T}}, ::Type{S}) where {T<:Real,S<:Real} =
 promote_rule(::Type{Complex{T}}, ::Type{Complex{S}}) where {T<:Real,S<:Real} =
     Complex{promote_type(T,S)}
 
+_wide_step(::Type{Complex{T}}, st::Integer) where {T<:Real} = _wide_step(T, st)
+# not a `Float64` for a narrower `T`, which would widen the elements of a sum of two ranges
+_wide_step(::Type{Complex{T}}, st::Integer) where {T<:AbstractFloat} = convert(T, _wide_step(T, st))
+_wide_step(::Type{Complex{T}}, st::Complex{<:Integer}) where {T<:AbstractFloat} = convert(Complex{T}, st)
+
 widen(::Type{Complex{T}}) where {T} = Complex{widen(T)}
 
 float(::Type{Complex{T}}) where {T<:AbstractFloat} = Complex{T}
 float(::Type{Complex{T}}) where {T} = Complex{float(T)}
+
+# see range.jl
+_range_offset(::Type, i::L, j::L, step::Complex{<:AbstractFloat}) where {L<:Integer} =
+    _range_offset(i, j, step)
+_range_offset(::Type{Complex{T}}, i::L, j::L, step::Integer) where {T<:AbstractFloat, L<:Integer} =
+    _range_offset(T, i, j, step)
+_range_offset(::Type{Complex{T}}, i::L, j::L, step::Complex{<:Integer}) where {T<:AbstractFloat, L<:Integer} =
+    _range_offset(i, j, convert(Complex{promote_type(T, Float64)}, step))
 
 """
     real(z)
