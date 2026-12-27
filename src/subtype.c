@@ -6479,6 +6479,15 @@ static jl_value_t *intersect(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_par
                     jl_value_t *lb = xx->var->lb, *ub = xx->var->ub;
                     if (!jl_has_free_typevars(lb) && !jl_has_free_typevars(ub) && jl_types_equal(lb, ub))
                         return intersect_var((jl_tvar_t*)y, lb, e, !R, param);
+                    // If the inner variable occurs covariantly here, the enclosing tuples can only be
+                    // equal if `y` contains all of its values. Then both are equal to its declared
+                    // upper bound. (`xx->ub` can already depend on `y`.) This isn't so if it may be
+                    // diagonal, since then it only has concrete values.
+                    if (xx->depth0 == e->invdepth && !jl_has_free_typevars(ub) &&
+                        (!is_leaf_typevar(xx->var) || vb_body_occurs_inv(xx))) {
+                        xx->lb = xx->ub = ub;
+                        return intersect_var((jl_tvar_t*)y, ub, e, !R, param);
+                    }
                     return subtype_in_env(yy->ub, yy->lb, e) ? y : jl_bottom_type;
                 }
                 if (xub == xlb && jl_is_typevar(xub) && xub != x) {
