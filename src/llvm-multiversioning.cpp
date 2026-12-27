@@ -844,7 +844,9 @@ void CloneCtx::fix_gv_uses()
                 val = cast<GlobalVariable>(info.val);
             }
             assert(info.use->getOperandNo() == 0);
-            assert(!val->isConstant());
+            // The relocation is written when the image is loaded, so this can't stay in read-only
+            // memory, even if it holds a constant, like a function pointer that is copied from it.
+            val->setConstant(false);
             auto fid = get_func_id(orig_f);
             auto addr = ConstantExpr::getPtrToInt(val, T_size);
             if (info.offset)

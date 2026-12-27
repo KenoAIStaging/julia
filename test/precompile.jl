@@ -1995,6 +1995,31 @@ precompile_test_harness("Opaque Closure creation") do load_path
     end
 end
 
+# With several CPU targets, the functions of the closure are replaced when the image is loaded,
+# also in constants
+if Base.JLOptions().use_pkgimages == 1
+    precompile_test_harness("Opaque Closure creation with several CPU targets") do load_path
+        write(joinpath(load_path, "OCTargets.jl"),
+            """
+            module OCTargets
+            using Base.Experimental: @opaque
+            callee(x) = 2x
+            create() = @opaque (x::Int)->callee(x)
+            precompile(create, ())
+            end
+            """)
+        withenv("JULIA_CPU_TARGET" => "native;native,clone_all") do
+            Base.compilecache(Base.PkgId("OCTargets"))
+        end
+        M = @eval (using OCTargets; OCTargets)
+        invokelatest() do
+            oc = M.create()
+            @test oc(4) === 8
+            @test Any[oc][1](4) === 8 # the entry point for boxed arguments
+        end
+    end
+end
+
 # issue #39405
 precompile_test_harness("Renamed Imports") do load_path
     write(joinpath(load_path, "RenameImports.jl"),
