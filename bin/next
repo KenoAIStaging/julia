@@ -6,7 +6,7 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")/.."; pwd); W=${NEXT_TREE:-$D/../julia}; cd "$D"
 g() { git -C "$W" "$@"; }
 g config rerere.enabled true; g config rerere.autoupdate true
-rm -rf "$W/.git/rr-cache"; cp -r rr-cache "$W/.git/rr-cache"
+mkdir -p .cache; rm -rf "$W/.git/rr-cache"; cp -r rr-cache "$W/.git/rr-cache"
 [ -f Trees.tsv ] && cp Trees.tsv .cache/Trees.old || : > .cache/Trees.old
 if [ "${1:-}" != --offline ]; then g fetch -q upstream +refs/heads/master:refs/remotes/upstream/master; fi
 bin/trees "$@"
