@@ -1,5 +1,6 @@
 #!/bin/bash
-# next: rebuild the integration branch from nothing.   next [--offline]
+# next: rebuild the integration branch from nothing.   next [--offline | --frozen]
+#   --frozen: only merge again, with master and Trees.tsv as they are (while the conflicts of one round are being solved)
 #   1. fetch master of JuliaLang/julia   2. bin/trees: which branches, in which order (reads the overview issues 5, 7, 8, 42)
 #   3. fetch the branches   4. bin/merge: one merge commit each   5. show what is new, gone and in conflict
 set -euo pipefail
@@ -8,6 +9,7 @@ g() { git -C "$W" "$@"; }
 g config rerere.enabled true; g config rerere.autoupdate true
 mkdir -p .cache; rm -rf "$W/.git/rr-cache"; cp -r rr-cache "$W/.git/rr-cache"
 [ -f Trees.tsv ] && cp Trees.tsv .cache/Trees.old || : > .cache/Trees.old
+if [ "${1:-}" = --frozen ]; then bin/merge; bin/rr import "$W/.git/rr-cache"; echo "conflicts:"; grep -v '^#' Conflicts.tsv || { cut -f1,2 Trees.tsv > Good.tsv; echo none; }; exit; fi
 if [ "${1:-}" != --offline ]; then g fetch -q upstream +refs/heads/master:refs/remotes/upstream/master; fi
 bin/trees "$@"
 if [ "${1:-}" != --offline ]; then

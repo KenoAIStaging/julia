@@ -1,45 +1,44 @@
 # branch	commit	list	pull request	title
 fix/new-subtype-env-assertion-typevar-bounds	02e6c3b0a6fb34b08dbb41efccb999636bffbc80	#5	66139	subtype: Fix quick answers for types that share a `TypeVar`
 fix/isdefined-datatype-types	6189e07a990f93b55af0a6ab8088dde3a2f317b9	#5	66128	codegen: Don't treat fields of a type that are set later as constant
-fix/isect-tvar-union-bound	26034db6352511aa9cf3d2f8c167f21ac6525f7a	#5	65967	subtype: Fix spurious intersections of a bounded typevar with a union
+fix/isect-tvar-union-bound	26034db6352511aa9cf3d2f8c167f21ac6525f7a	#5		subtype: Fix spurious intersections of a bounded typevar with a union
 fix/isect-closed-parameter	5b9c07b8bcbcec3952c8e463c375eba9a6cd1c10	#5	66153	subtype: Return the parameter that has no variables from intersections
-fix/runtime-intrinsics-bool	678a0165bc41068484fa18db3b1677bda6a46af0	#5	66114	runtime intrinsics: Do the operations on a `Bool` modulo 2
-fix/cycle-noreturn-unreachable	4fafc4ee42c71699d382504db2b626675f84dd00	#5	66116	inference: Mark code after a call that turns out not to return
-fix/finalizer-insert-point	4c299b1016d93c9bb300ee52ecc8c0fcd34a5348	#5	66088	optimizer: Run an inlined finalizer once, after the last use
+fix/cycle-noreturn-unreachable	b71817f8bd6b16cde79ee04ccb7ad562df881f15	#5	66116	inference: Mark code after a call that turns out not to return
+fix/finalizer-insert-point	d4df4e633814432d139b1ced48c2dbd5fed53a35	#5	66088	optimizer: Run an inlined finalizer once, after the last use
 fix/require-start-hang	66ad15deec720524d199780482e6b3e58ec05aa6	#5	66089	loading: Don't hold the cache lock file while `precompilepkgs` runs
 fix/vararg-default-splat	0b397d689739b2be48d376e2d39608c9c7654c83	#5	66135	JuliaLowering: Allow a splatted default argument before a vararg
 fix/newvar-in-try	7e76816e333a382f5978cc86b4345d889a61b4ec	#5		slot2ssa: Don't lose the reset of a local variable in a `try`
-fix/goto-scope-boxes	19b2ec95c61f77a60b1c064a25c35bc965c536f8	#5	66137	JuliaLowering: Fix variables of a scope that `@goto` jumps into
-fix/hoisted-reference-load	1e38483f1fe4528b7bedd846d82f9fcee24aa546	#5	66120	codegen: Keep loads of references behind the type check
-fix/uninhabited-field-layout	f19833ee47a34cc71d8aa172b0cbb8dca91fdd27	#5	66100	types: Only share a layout if no field type can become `Union{}`
+fix/goto-scope-boxes	a0001789c29e1b6c652bfe30fb6d12778439b7c1	#5	66137	JuliaLowering: Fix variables of a scope that `@goto` jumps into
+fix/hoisted-reference-load	cdd9a0439ff2b02618a3fe0af925e96fe45f0050	#5	66120	codegen: Keep loads of references behind the type check
+fix/uninhabited-field-layout	d5d0a89fd10fcdbb352ff6020be5a73a247aba8f	#5	66100	types: Only share a layout if no field type can become `Union{}`
 fix/compact-phic	936a5f26dee39f999726e60b346ecfa5de456d6e	#5	66042	optimizer: Fix stale references to code that compaction removes
 fix/method-instance-dispatchtuple	fe24ea0a7c49b8e50bf399edf8d51dbb594eb4e9	#5	66055	gf: Reject abstract signatures in `Base.method_instance`
 fix/isect-bottom-in-bounds	05435aa5034a4207df8cdb7045dd02b7b7aec789	#5		subtype: Don't count bounds of other variables in the check for `Union{}`
 fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
 fix/isect-self-containing-bounds	b55bcec9f8214b33ccbf584af6ff4b7672f24774	#5		subtype: Don't rule out types that are their own parameter
-fix/enternode-scope-use	5fbd99d9f03cf953de492c26fefad220304d935f	#5		codegen: Count the scope of an `EnterNode` as a use
-fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5		codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
-fix/allocopt-memset-gap	aa9bcfddcca369c353db0313e8a2c7151fae8d33	#5		AllocOpt: Don't drop a memset that begins in an unused field
+fix/enternode-scope-use	94680bc20fdab557e0f85262fc4e3396951b8e78	#5		codegen: Count the scope of an `EnterNode` as a use
+fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5	66193	codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
+fix/allocopt-memset-gap	c7e2946a45514b1ad316588f46759f95d474e0bd	#5	66184	AllocOpt: Don't drop a memset that begins in an unused field
 fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
-fix/gc-loaded-docs	65c2362bc1d9e5fa39cf6d8c341455748c228c39	#5		devdocs: Document `julia.gc_loaded`
+fix/gc-loaded-docs	5b144b01668d1715a920111fbe610ed6f7dd2085	#5		devdocs: Document `julia.gc_loaded`
 fix/atomic-monotonic-reference	fdc45ca569a9a410832a7623193bf303a307b992	#5		codegen: Use at least `release` for each atomic store of a reference
 fix/subtype-vararg-union	64999f971c8e03b737a89d1349cdaf5cf7f4a1db	#5		subtype: Compare a union in a `Vararg` as a whole
-fix/isect-diagonal-type-args	186d3e58c66c23139de8b99af8c0194fb525b5e9	#5		subtype: Don't assume that a static parameter is within `Type{<:Real}`
+fix/isect-diagonal-type-args	a0a9f45aee8dee28a50085bc782fbff0cb0cd7c2	#5		subtype: Don't assume that a static parameter is within `Type{<:Real}`
 fix/atomic-memory-deepcopy	be71f86da0a5a807cbca2f430d23b08d6ee6478d	#5		
-fix/isect-invariant-equal	ec00ad59774e61c90d5ea67ff416a98257393241	#5		typeintersect: Match `where` types that are equal to one without it
+fix/isect-invariant-equal	40f5c77149c8aa9a8660177937ab4222e71dddc3	#5		typeintersect: Match `where` types that are equal to one without it
 fix/isect-bottom-var-lower-bound	9cdb44364f52d31e4cf7eb54598de313b4686c10	#5		subtype: Allow `Union{}` for a variable whose lower bound is a variable
-fix/ccall-abi-struct-vector	94c48bc9e1a9d49b3a12a0422a94f49f932d4107	#5		ccall: Pass a struct with one SIMD vector like C
-fix/ccall-single-int128-vector	37faa0eb5e0c25883c3d80337691bd60ceb382d8	#5		ccall: Pass a vector with a single `Int128` like C
-fix/atomic-memory-pointer	57eedc1a22adfdb40b5daf1ce138964495e3e937	#5		
+fix/ccall-abi-struct-vector	3e2f2d6dd60148833db43a3e2583eefaebb0deba	#5		ccall: Pass a struct with one SIMD vector like C
+fix/ccall-single-int128-vector	a564b4f792df740848330943bcf89500f509acbe	#5		ccall: Pass a vector with a single `Int128` like C
+fix/atomic-memory-pointer	8352517fedd2063de20fd8f05a2f5574a16c61f2	#5		P2: right, repaired in `8352517fed`, changed since
 fix/atomic-memory-ref-union	9c81e9d35ac6ecf3b9820d2664b5d7f98deb1aa7	#5		
 fix/atomic-memory-strides	8d24b608691ac53102c1bf6b453d88d69501b816	#5		
 fix/field-type-pending-supertype	6ead9db4bbe32dd06a4550ac2991016c4051f8ad	#5		typegroup: Skip dropped instantiations when a definition is completed
 fix/typecache-lookup-lazy-supertype	b60c87c891cce7cc13d19c5e4c8dbea2855b05e9	#5		subtype: Compare the type-names of union components first
-fix/unionall-captured-identity	e7ef508e046206539cf97f530edb2dd20cc5319e	#5		compiler: Don't mix up the variables of `UnionAll`s that are `===`
+fix/unionall-captured-identity	1a05cb9a4e9ef43309c3c1bf74690f4a72ed92cf	#5		compiler: Don't mix up the variables of `UnionAll`s that are `===`
 fix/value-sparam-bound	a0669391f91307326ab7e771f01376e62522fe12	#5		inference: Fix static parameters whose bound is another static parameter
-fix/intersect-typevar-error	e0832fee9363e4e25447ac3da52a6911d78ab7f9	#5		typeintersect: Handle invalid bounds of type variables
+fix/intersect-typevar-error	28f3860f9646c6c976c7f0d63242cd4036d58501	#5		typeintersect: Handle invalid bounds of type variables
 fix/subtype-equal-var-lunions	ff43f030d116f65dc240a55ef87692937db7d94a	#5		subtype: Check all members of a union after a variable's bounds
 fix/sparam-empty-bound	61153515fc37ec1dc0260cbf4373524cf4b43ac2	#5		subtype: Don't rely on a parameter in a bound that `Union{}` meets
 fix/isect-circular-inner-var-bounds	9df47839ceff1bd987b4ac15cbafd75bc7020d5e	#5		subtype: Break circles in the bounds of inner variables
@@ -47,7 +46,7 @@ fix/ccall-vecelement-struct	0374691a68c3ef7dd857400dfd84ff22d055328d	#5		ccall: 
 fix/const-union-vector	e6a1466c64b96258c3c69ee821fe480ae76bdd90	#5		codegen: Fix crash for a constant with a union of SIMD vectors
 fix/atomic-memory-alignment	27cd1e21a14cec14f7631ece6a42c166ff9634e2	#5		datatype: Fix assertion for `AtomicMemory` with SIMD vectors
 fix/union-field-alignment	507b753f2ac074b664be97ba9b05a151d45b2fe7	#5		codegen: Fix crashes when reading a union with a SIMD vector
-fix/cancellation-point-spill	ead8a0862bdfab76429d7d8dcbc3b87cf7d24b5c	#5		codegen: Fix values after a reset to a cancellation point
+fix/cancellation-point-spill	3b765f5514518ddf1d7ee2e4a70769caa0d7501e	#5		codegen: Fix values after a reset to a cancellation point
 fix/cancel-during-compilation	7d7919099e0590ad28196881b3b048d73e139ec9	#5		codegen: Don't let a reset abandon the compiler
 fix/opaque-closure-return-bound	486e2c45e2673c57b84e8e68f320e9825b0d2674	#5		opaque closure: Don't return values that aren't in the declared type
 fix/ccall-fieldless-unknown-param	e20ea3d44d955d1aa9bf93c8f704620c700596d1	#5		ccall: Fix results without fields if the type is computed at run time
@@ -59,15 +58,15 @@ fix/flisp-goto-label-box	7a300c4a0ae27e53682736798f2a38d5d0328dc1	#5		lowering: 
 fix/domtree-catch-pred	18d0e95c84a77b85a019b8c15dbe067bccd591c2	#5		Compiler/test: Add catch blocks to the random CFGs in the reachability test
 fix/flisp-labeled-loop-undef	f82f4d8e9b6d26cc9eb89f43c953ffabc8f4009f	#5		lowering: Fix use of undefined variables after `while` with a `@label`
 fix/interpreter-undefined-ssa	653c6d7716b03f14d5dc44ca8f0be460f1f8999f	#5		interpreter: Throw an error for an undefined SSA value at top level
-fix/empty-phi-midblock	fd651ad41dd5566daf89026a6fa3ddecb3ea76bd	#5		optimizer: Fix wrong code when a φ-node loses all its edges
+fix/empty-phi-midblock	fd651ad41dd5566daf89026a6fa3ddecb3ea76bd	#5	66197	optimizer: Fix wrong code when a φ-node loses all its edges
 fix/precompile-merged-request	4e71c2f52941cbbdaa3fccba2de22045066e91b1	#5		precompilation: Look up merged requests in their own environment
-fix/precompile-other-env	b02ba8111c3ce788d02408e1de2e160996daed2b	#5		precompilation: Keep requests from different environments apart
-fix/precompile-spurious-interrupt	aa1e890444c2597964a12c5ae40d5b7835f0eaf7	#5		precompilation: Don't hang if a run starts right after another
-fix/require-pending-hang	4f6cbe5c085c89e449ec6f08ded4eb4ccc204518	#5		loading: Release `require_lock` to wait for background precompilation
-fix/using-other-env	958dfba9f9c3d8d5dcd55faf636303444bd24f4c	#5		loading: Don't use the environment of another task's `using`
-fix/precompile-env-update	9fbd035ea12bf4e8c7710e857d503da421e3b17a	#5		precompilation: Keep both cache files if the environment changes during a run
-fix/using-two-versions	2d7892721770241b80c1545a75543acad24a3d49	#5		loading: Don't mix two versions of a dependency in overlapping tasks
-fix/struct-self-reference	10dbf9c489a0d309c84b101d25dd9ca3ec9c0d57	#5		datatype: Fix recursive fields like `Tuple{Vararg{Tree{T}}}`
+fix/precompile-other-env	0ecd7fcc14a6e07fdc768e78586d4c93193afdfc	#5		precompilation: Keep requests from different environments apart
+fix/precompile-spurious-interrupt	7d084015dab5b69d8b7e75e1ef88eec77c967ee0	#5		precompilation: Don't hang if a run starts right after another
+fix/require-pending-hang	5dcee4a6ff34d6eed1200e23548d7f0be78efd40	#5		loading: Release `require_lock` to wait for background precompilation
+fix/using-other-env	c7213b02c443ffd30f5c66fd83a19f7f4598e943	#5		loading: Don't use the environment of another task's `using`
+fix/precompile-env-update	b740d5e958ddb3f282d1f61b95994b84249e5fc3	#5		precompilation: Keep both cache files if the environment changes during a run
+fix/using-two-versions	bb6e2dfd5faeb9d5d5d8a98634aa48066a76bbdb	#5		loading: Don't mix two versions of a dependency in overlapping tasks
+fix/struct-self-reference	4dbdaeade8062348714c5877674d01a31a137142	#5		datatype: Fix recursive fields like `Tuple{Vararg{Tree{T}}}`
 fix/allocopt-nested-preserve	bf9b1525f5bfdc6fb389aca55117db4ff99b81ac	#5		AllocOpt: Keep objects alive to the end of an outer `GC.@preserve`
 fix/labeled-break-value	0122d90060351b51a5268ed8efc97f11b4b4f933	#5		lowering: Fix value of a labeled block after `break` without a value
 fix/latestworld-value	6239d8dcf97d1f9cd66a3fa57b392487cec326f0	#5		lowering: Return `nothing` for `latestworld-if-toplevel` used as a value
@@ -80,20 +79,19 @@ fix/require-toplevel-uuid	cde316d1f6ce3a066cd728cb5d5e652cdc31c502	#5		loading: 
 fix/compact-dead-use-count	e9ce8760cbd408f63bd705c14a1f0d9345c68671	#5		optimizer: Fix use counts when compaction removes dead code
 fix/loop-global-kwmethod	7a02562144d509c9db574bf12b7c43120a0272c6	#5		JuliaLowering: Fix new functions with keyword arguments in loops
 fix/pidfile-stale-race	8089dd99b6b07455f9f79242112ac3c7a3c1935f	#5		FileWatching: Let only one process remove a stale pidfile
-fix/finalizer-inline-conditions	1ff9285cf7f14ae284f84d89ed206a4f25101172	#5		optimizer: Only inline finalizers that are known to terminate
-fix/precompile-cancel-state	2eebf3a61d9c083a4f9f39c0329093cdfcbfbb13	#5		precompilation: Always clean up after a cancelled run
+fix/finalizer-inline-conditions	bfa3e3921e20da92502b7201140c725c82a68ca1	#5		optimizer: Only inline finalizers that are known to terminate
+fix/precompile-cancel-state	26bf792e802c10be12489e0c5e59e1fa83fd0bb8	#5		precompilation: Always clean up after a cancelled run
 fix/extension-cancel-lost	7ea93d0cffe49eca4acf6f66856ff1b0831e636d	#5		loading: Don't lose extensions if loading is cancelled
-fix/codegen-preserve-early-exit	5073f7c1855d64c75daf29a4fa131f8859b659b3	#5		codegen: Keep preserved values alive where a region is left early
-fix/gc-lowering-preserve-join	e44b61ca952ee2490759e2280abea4246a1f6062	#5		
+fix/codegen-preserve-early-exit	5649f8fd55a80727da573dc0588b96a410940d99	#5		codegen: Keep preserved values alive where a region is left early
+fix/gc-lowering-preserve-join	ef9656b266198e5a23bd6144a70287bb45918d42	#5		P1: right, repaired in `codegen-preserve-early-exit`, its base, changed since
 fix/compact-attached-order	44f97cd65115108069fdad125077ace7976d87b3	#5		optimizer: Fix φ-nodes that use a statement inserted after them
-fix/typegroup-redefinition	d66d66afac08657d7efe2a323d7e5f8f7f191367	#5		datatype: Fix redefining a `typegroup`
-fix/subtype-chained-lower-bound	9a871679548eb32d13801342de923948139b4c5c	#5		types: Keep a variable that occurs in another variable's lower bound
-fix/precompile-cancel-workers	bf03125e86d88a3a066882d336fda260317543ff	#5		loading: End the worker of a cancelled precompilation
-fix/ifelse-unselected-roots	eb76e27bdeae3a9b8ab7691955055d93249cdbab	#5		codegen: Don't load from the value `ifelse` doesn't select
-fix/memory-owner-load	0f5026555eb3543fdf7dd5cc17344c0157c6b210	#5		codegen: Keep the load of a `Memory`'s owner behind the check
-fix/sparam-empty-vararg-lift	add46ed21b8f1fc6d8e401084af2514fa8e27bf0	#5		optimizer: Fix `BoundsError` for the type parameter of an empty `Vararg`
+fix/typegroup-redefinition	b9b2c6aa2a6c4300a0938c44eff38501b29175a6	#5		datatype: Fix redefining a `typegroup`
+fix/subtype-chained-lower-bound	9c18b47350300d2f85f6a85a6c8e31b86a898188	#5		types: Keep a variable that occurs in another variable's lower bound
+fix/precompile-cancel-workers	e94159db51b69a184f99eb199db54b4d114c70cd	#5		loading: End the worker of a cancelled precompilation
+fix/memory-owner-load	0f5026555eb3543fdf7dd5cc17344c0157c6b210	#5		codegen: Keep loads of references behind the type check
+fix/sparam-empty-vararg-lift	add46ed21b8f1fc6d8e401084af2514fa8e27bf0	#5	66195	optimizer: Fix `BoundsError` for the type parameter of an empty `Vararg`
 fix/readnb-cancel-deadlock	07ac01f28b29122e1fb60765ad5bb3c8368b79da	#5		stream: Fix a deadlock when a read is cancelled while data arrives
-fix/phi-nest-ifelse-undef	fd8f06ad40280e3edfebfcc947cd4dacd5d2fc79	#5		optimizer: Fix crashes when `ifelse` selects an object
+fix/phi-nest-ifelse-undef	fd8f06ad40280e3edfebfcc947cd4dacd5d2fc79	#5		codegen: Keep loads of references behind the type check
 fix/union-order-type	be035da46215fd92bc412c7180b35c22ef4ec97d	#5		jltypes: Restore the order of `Type{T}` in unions
 fix/cancel-walk-lock-deadlock	51e2f10f417aa3113cdd7f8e815ea1256bb1894f	#5		cancellation: Fix a deadlock when tasks with nested `@sync` wait
 fix/copyuntil-iolock	237faf6c4f7610d513646d835682c0024f2be0da	#5		stream: Fix a deadlock when `copyuntil` writes to another stream
@@ -121,7 +119,7 @@ fix/global-order-conditional	352724a626e1e8b3b3da7dce4e4d4fc02e756650	#5		infere
 fix/precompile-exit-hang	8b38754f40ce31739b64d918a2b606de7db478d7	#5		precompilation: Don't hang when exiting during a precompilation
 fix/limit-type-size-bottom	59eb5ce1e99c17a7aeee0c19aa7c806e2b1b5f78	#5		inference: Fix internal error for `Tuple{T} where T<:Union{}`
 fix/isect-vararg-lengths	a4607628312d31c3cd9c11b2be42e47407525e8e	#5		subtype: Fix typo in the intersection of `Vararg` lengths
-fix/isdefinedglobal-vararg	8af4274cb3ec67cb8aa0bec71c0e4115c6dfc66c	#5		inference: Fix exception type of `isdefinedglobal` with a splat
+fix/isdefinedglobal-vararg	9b9120111a3ed798fc3b4c0e76321c62ae37d874	#5	66194	inference: Fix exception type of `isdefinedglobal` with a splat
 fix/subtype-union-state	91c4190ad612c325b10b8fe9f6c2177332450ab6	#5		subtype: Fix loop over unions when a type is compared with a variable
 fix/sparam-union-arm	7f7abac2675a8126e589164c484245ea0dbac248	#5		subtype: Don't report a static parameter without a value as defined
 fix/undef-union-comments	1bf004daf4c8dde1b3ca1e8ca785165609da057c	#5		codegen: Correct comments on undefined values in phi nodes
@@ -135,13 +133,11 @@ fix/irinterp-dead-return	d443cb5625c708f819f78b27fce4386b876602f2	#5		irinterp: 
 fix/irinterp-hang	506229af8be6da6f0cecdf0469a9169a25beed47	#5		irinterp: Fix compiler hang on cycles of `PhiNode`s
 fix/return-typevar-finally	221f27130f786d645ec538ca73ec752229a505f6	#5		lowering: Fix returning a type parameter through `finally`
 fix/show-inference-frame	f8121f3a37a739fbc52b260f1e9dd0b471a8c17c	#5		Compiler: Fix showing an `InferenceFrameInfo` of top-level code
-fix/ifelse-equal-unions	cfb8b64a73553d8e8102c7b737ead10493ce4eb0	#5		codegen: Don't box values of equal union types for `ifelse`
+fix/ifelse-equal-unions	cfb8b64a73553d8e8102c7b737ead10493ce4eb0	#5	66196	codegen: Don't box values of equal union types for `ifelse`
 fix/mknode-flisp-location	d325a52e040855faff20806ca548f3b81a10fe0a	#5		JuliaLowering: Keep the location of nodes made in the system image
 fix/show-default-node	fdc32aca47a850be4eaaa17ab612d45f2b6ff7dc	#5		JuliaLowering: Make code that uses `@mknode` printable
 fix/mknode-location-inference	3b506360ad08c578ac4cec2171aa9d37710989a8	#5		JuliaLowering: Hide node locations from inference
-fix/cfg-simplify-hang	7d40d2d0cce9910b8bcd5c1e85a3894a5a7c3bee	#5		optimizer: Don't hang in `cfg_simplify!` on an empty infinite loop
-fix/cfg-simplify-loops	6cf7d0c4c32515c44de15a76cb9681a78109fba7	#5		optimizer: Fix `cfg_simplify!` for loops with more than one entry
-fix/cfg-simplify-phi-edges	5e397ab0e7fd2c9a860e3b3b8aedb9277e651d5b	#5		optimizer: Fix φ-nodes after several empty blocks in `cfg_simplify!`
+fix/cfg-simplify-loops	df13f34f6aeedde72392664ce7385946f710f14f	#5		optimizer: Fix `cfg_simplify!` for loops with more than one entry
 fix/typeof-split-union	c3daa9f118e6f3f2d11da2d102e6a8ff8e1ee284	#5		codegen: Fix crash for the type of a union that has no box
 fix/compact-recursion	09bdc46827f809066fcd4631d4f2f5d2e3c9c231	#5		optimizer: Fix stack overflow when compaction skips many dead blocks
 fix/entry-phi-edge	2ab802b922596cd79cf1d87455b32d74841395a0	#5		optimizer: Keep the φ-node edge from the function entry
@@ -713,29 +709,28 @@ fix/compact-insert-order	b50ebb6c2065c963d92638d279b5e5eedf587973	#5		optimizer:
 fix/function-macro-return-type	e932acde8a5dde6abb41ce4df5b82e207666b121	#5		JuliaLowering: Allow `@__FUNCTION__` in a declared return type
 fix/function-macro-kwcall	c7e9f6f6f634d2aa546996ff64dba53f16385a0c	#5		lowering: Fix `@__FUNCTION__` in default values of keyword functions
 fix/interpret-optimized-try	f458b6452a21bbbb026e12f6de58c3276290e82f	#5		interpreter: Fix loops next to `try` in optimized code
-fix/goto-undef-ssa	9cf8f631b64c44440437323b53abc970b9509315	#5		JuliaLowering: Fix crashes when `@goto` jumps into a loop or call
+fix/goto-undef-ssa	88a5ad13d69614645d646d5164be6e74b4dfe256	#5		JuliaLowering: Fix crashes when `@goto` jumps into a loop or call
 fix/compact-inserted-block	f65d42ffb7c591caeeff71016777c46c9468abeb	#5		optimizer: Fix SROA using a field value from the wrong iteration
 fix/local-function-inner-capture	2eb3b4f937e42d7c08a244092c043f6cfeb7c4d6	#5		JuliaLowering: Fix `function f end` before methods in an inner scope
 fix/supertype-bounded-self-reference	4cd20762f95934999cdc8919e48a2c7de3cf6912	#5		jltypes: Fix stack overflow for a supertype with the type in a bound
-fix/typecache-after-stack-overflow	8009f7e45c3e96a043ecb580127e34bf31051afc	#5		jltypes: Fix a crash after a stack overflow while making a type
+fix/typecache-after-stack-overflow	0c67acfe33c6039b46ef2d49a9be77b09ab23c2b	#5		jltypes: Fix a crash after a stack overflow while making a type
 fix/undef-gc-root-corrections	565e70a586980f5933cde457e2e2275d31190c0b	#5		llvm-late-gc-lowering: Don't store undefined pointers into the GC frame
 fix/inlined-try-corrections	9b95819e5d2922d202adb047874bae05eb046625	#5		
 fix/stack-overflow-malloc-deadlock	e18f5938d28625f654fbb6bb371161322d1c0ba7	#5		signals: Allocate memory for the backtrace on the signal stack
 fix/isect-bound-occurrence	22ab609d26174fa95e6f489add9f0ceec21ae246	#5		subtype: Fix intersections with a variable in the bound of another one
-fix/apply-type-dropped-where	949cf9bf742c83733a5f4c6ad343fdcf33cc5d36	#5		show: Don't use a type alias with an unknown parameter
+fix/apply-type-nothrow	606785104622c144f85bca308fc8c9b0003551a8	#5		tfuncs: Check where the type variable occurs in `apply_type_nothrow`
+fix/apply-type-dropped-where	cc88e72f4203e4ddf800c1735859fac553670300	#5		show: Don't use a type alias with an unknown parameter
 fix/isect-union-occurrence	65b7dc820b440ca4b1d79a04376409dab85a08d9	#5		subtype: Fix intersections with a union in an invariant parameter
-fix/apply-type-nothrow	ee7b6dae7be183d26cb4deedcc46d1b525abddd7	#5		tfuncs: Check where the type variable occurs in `apply_type_nothrow`
 fix/subtype-meet-restore	fb1e31325f029569461a68feb03c7a623fd729b8	#5		subtype: Undo bound changes when the first of two checks fails
 fix/subtype-own-lower-bound	1f2eaf82fada58aee3ffe90f1f47309773474d16	#5		subtype: Don't use a variable as its own lower bound
 fix/toplevel-opaque-closure	0d7e7d85422fe9eb61f3573d37a50bcca7eb3e27	#5		JuliaLowering: Fix closures in an opaque closure at top level
 fix/flisp-break-value-closure	8113b72e0061f64a99bdf594d4df4405a795cbc3	#5		lowering: Look into the value of `break name value`
 fix/toplevel-infer-failure	af2046302c5a5843a81aaa037a42dd2d5aa6e6d2	#5		inference: Don't modify the source of a top-level expression
-fix/precompile-disabled-logmsg	77208d255fc80e5604c4f390f9f12ad45b1ebf4a	#5		precompilation: Load `__precompile__(false)` packages during another run
+fix/precompile-disabled-logmsg	6212b0b38872561f49c6eb302d209b3256696e83	#5		precompilation: Load `__precompile__(false)` packages during another run
 fix/require-cancel-leak	76cc56729d081758b23e88be2f3fd6c5cbe5dfb8	#5		loading: Wait for `require_lock` when cleaning up after a cancellation
 fix/phic-dominance	60779d0aa8c41de6998d52dfe61c49e69a398c2c	#5		slot2ssa: Fix crashes and wrong values with a `@with` that can't throw
 fix/local-method-scope	3fc57bdba63b3c6ddee9e74334cb143d5895b569	#5		JuliaLowering: Fix crash for local method capturing a later variable
-fix/unbox-captures	a179d2b429ad4d9f9b24e85bd0c5778d94ee5469	#5		JuliaLowering: Fix closures in loops, box fewer captured variables
-fix/self-goto-terminates	ccfb229757dc0cb798bc9b2cf158e0c8d712eb0d	#5		inference: Count a jump to itself as a loop
+fix/unbox-captures	1f0135f68fd24f0e7df18704692b965138dc615a	#5		JuliaLowering: Fix closures in loops, box fewer captured variables
 fix/nested-signature-method	8ef99fb406e0e55b4e5089f1c6e5b915d1a03861	#5		JuliaLowering: Fix local method in the signature of a local method
 fix/sroa-block-order	8b09cdecbb6b7e7b1ecc9c40206b3a065d42c5f0	#5		Compiler: Keep blocks in dominance order when CFG edges go away
 fix/issue-37868-lowering-self-referential-type	ec0186c2c3acf79b27ae6f9b504fe830f2b35f15	#7		lowering: Fix stack overflow if a declared type mentions its own variable
@@ -843,3 +838,15 @@ fix/new-subtype-combined	38f90cb3fde837b1de172096a7b07f96aac207ed	#7		combined: 
 fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25	#5		subtype: Fix empty intersections due to bounds with inner variables
 fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0	#5		subtype: Look for a variable in its bounds through a `where`, too
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66	#5		subtype: Try all choices after an empty `Vararg` intersection
+fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739	#5	66198	Printf: Fix missing digits of `%p` with the `0` flag
+fix/gc-disabled-safepoint	83adc57f942102c5c475693e150e241fab41fe39	#5	66192	gc: Stop for a running collection if the GC is disabled
+fix/gc-enable-conservative-full-sweep	fa64542831146a70db4e0b57f21cc7026913ca31	#5	66189	gc: Enable conservative scanning only after a full sweep
+fix/jit-publish-unregistered-ci	20ff0701cf2fdf2536512ada14b0582cd39419ab	#5		jit: Don't publish a CodeInstance that is unregistered already
+fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67	#5		codegen: Don't lose the value of a φ-node after a constant
+fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c	#5		objcache: Store an entry that needs more than 3/4 of the capacity
+fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4	#5		codegen: Don't replace a type by one with other `TypeVar`s
+fix/value-bounded-var-intersection	e73b1befab5c592ba8cf13f7fc2fc727f6ea0195	#5		subtype: Allow a value for a type parameter whose bound is another one
+fix/subtype-length-below-variable	152674ee9a49dd339dde29974695e0410e9a7c56	#5		subtype: Fix variable bounds of lengths and other values
+fix/subtype-value-lower-bound	49ca8919b6fce199046c9f6307c75e95f05abe53	#5		subtype: Fix variables in the lower bound of a value
+fix/isect-tuple-of-bottom	34d08e61073a317de5fcd9455e0fbfed0ae7bc3d	#5		subtype: Don't lose `Tuple{T} where T<:Union{}` in intersections
+fix/isect-nested-vararg-slow	4bbfaa0c5bf06fb6ee8f7796548a47b48cff74e4	#5		subtype: Don't give the length of an empty `Vararg` two values

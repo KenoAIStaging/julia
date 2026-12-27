@@ -6,7 +6,7 @@ fix/inlined-try	#5: use `inlined-try-corrections` instead: this one still gives 
 fix/intersect-empty-varargs	#5: The PR has an old version, do not merge it. The new one has no fixed limits and at most three intersections, however many `Vararg`s there are; it is in its last review. `isect-vararg-lengths` and `sub
 fix/isect-bottom-field-error	#5: New `StackOverflowError` in `<:` for a rare type, where master only gives a wrong `false`. The commit on `subtype-inner-var-bounds`, which is in review, stops it
 fix/isect-closed-elements	#5: **Waits for a new version of `isect-failed-second-order`.** **Right after `isect-failed-second-order`** (it contains its commits). When `typeintersect` gives up, it still intersects the tuple elements
-fix/isect-failed-second-order	#5: **Please don't merge yet (2026-12-26):** it gives up on some ordinary signatures where master has the exact result, so inference knows less there; a stricter condition is being looked for. **After `su
+fix/isect-failed-second-order	#5: **Please don't merge:** it gives up on some ordinary signatures where master has the exact result. Other forms of this repair were tried until 2026-12-27, and each one loses types that are right today
 fix/isect-free-typevar	#5: **Do not merge the pushed version:** it makes the compiler hang for some calls. The repaired version crashes two calls that work without it, so another fix has to go first. `isa` can be wrong, or `x::
 fix/isect-repeated-pass	#5: **Please wait:** correct, but a better fix was found right after it was pushed: one condition that repairs the same speed regression completely (2 ms instead of 30 ms) and wrong calls as well. If its 
 fix/isect-undone-innervars	#5: **Please open no PR yet:** the second commit makes a compiled `isa` return `false` that is right on master. Found on 2026-12-26 when all branches were tested together. It is right on top of another fi
@@ -52,7 +52,7 @@ fix/new-union-flattening-diagonal-variable	in new-subtype-combined
 fix/new-view-escaped-index-in-macro	#7: replaced by `new-view-escaped-index-in-macro-v2`: this version can abort Julia with the old lowering
 fix/new-view-private-macro-index	#7: replaced by `new-view-private-macro-index-v2`: this version still fails for a case with three modules on 1.14 and master, and would break it on 1.13
 fix/sroa-catch-pred	#5: `inlined-try-corrections` replaces it. The draft [#64961] contains the same check
-fix/subtype-bounded-by-variable	#5: One method call that is right on all versions chooses another method with it. Being corrected
+fix/subtype-bounded-by-variable	#5: **Please open no PR:** the third commit makes some calls that are right today throw a `MethodError`, and one of them can only be right with the new `<:`. A new version comes after that. Its first comm
 fix/subtype-outer-var-lower-bound	#5: A compiled call that is right on all versions throws a `MethodError` with it. Will be repaired as part of a series
 fix/toplevel-load-overlap	#5: **Do not merge:** fixed in Distributed.jl instead ([create PR], after `require-cancel-leak`). Packages missing on Distributed workers if two tasks load packages at the same time
 fix/typegroup-layout	#5: Not needed any more: [#66100] repairs the same layouts, and all tests of this branch pass with it. Can be closed
