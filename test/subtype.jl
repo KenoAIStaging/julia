@@ -1743,6 +1743,11 @@ g26453(x::T,y::T) where {S,T>:S} = T
 @test_throws UndefVarError(:T, :static_parameter) g26453(1,1)
 @test issub_strict((Tuple{T,T} where T), (Tuple{T,T} where {S,T>:S}))
 
+# a type parameter must not lose a variable from outside: its occurrence can keep that one from being diagonal
+@test Tuple{Ref{Tuple{Tuple{Any}}},Int,String} <: Tuple{Ref{Tuple{Tuple{Union{W,V}} where W}},V,V} where V
+@test Tuple{Ref{Tuple{Tuple{Real}}},Tuple{Int},Tuple{Bool}} <:
+    Tuple{Ref{Tuple{Union{Tuple{W},V}} where W<:Real},V,V} where V<:Tuple{Real}
+
 # issue #27632
 @test !(Tuple{Array{Int,0}, Int, Vararg{Int}} <: Tuple{AbstractArray{T,N}, Vararg{Int,N}} where {T, N})
 @test !(Tuple{Array{Int,0}, Int, Vararg{Int}} <: Tuple{AbstractArray{T,N}, Vararg{Any,N}} where {T, N})

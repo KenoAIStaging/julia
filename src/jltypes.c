@@ -3035,15 +3035,27 @@ static int may_substitute_ub(jl_value_t *v, jl_tvar_t *var) JL_NOTSAFEPOINT
     return !may_not_substitute_ub_walk(v, 0, NULL, &ctx);
 }
 
-static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_CANSAFEPOINT
+// stops at a free variable that doesn't occur in the type `t`
+static int not_in_type_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *t) JL_NOTSAFEPOINT
+{
+    if (jl_is_known_closed(v))
+        return -1;
+    return jl_is_typevar(v) && !typeenv_has(binders, (jl_tvar_t*)v) &&
+        !jl_has_typevar((jl_value_t*)t, (jl_tvar_t*)v);
+}
+
+JL_TYPE_WALKER(not_in_type_walk, not_in_type_visit)
+
+// Simplify a type parameter, or a part `t` of one inside of the `where`s in `env`
+static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack, jl_typeenv_t *env) JL_CANSAFEPOINT
 {
     if (jl_is_uniontype(t)) {
         jl_uniontype_t *u = (jl_uniontype_t*)t;
         jl_value_t *a = NULL;
         jl_value_t *b = NULL;
         JL_GC_PUSH2(&a, &b);
-        a = normalize_unionalls(u->a, stack);
-        b = normalize_unionalls(u->b, stack);
+        a = normalize_unionalls(u->a, stack, env);
+        b = normalize_unionalls(u->b, stack, env);
         if (a != u->a || b != u->b) {
             t = jl_new_struct(jl_uniontype_type, a, b);
         }
@@ -3051,7 +3063,7 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
     }
     else if (jl_is_typeeq(t)) {
         jl_typeeq_t *te = (jl_typeeq_t*)t;
-        jl_value_t *T = normalize_unionalls(te->T, stack);
+        jl_value_t *T = normalize_unionalls(te->T, stack, NULL);
         JL_GC_PUSH1(&T);
         if (T != te->T && jl_typeof(T) == jl_typeof(te->T))
             t = (jl_value_t*)jl_wrap_Type(T);
@@ -3064,7 +3076,8 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
     }
     else if (jl_is_unionall(t)) {
         jl_unionall_t *u = (jl_unionall_t*)t;
-        jl_value_t *body = normalize_unionalls(u->body, stack);
+        jl_typeenv_t inner = { u->var, NULL, env };
+        jl_value_t *body = normalize_unionalls(u->body, stack, &inner);
         JL_GC_PUSH2(&body, &t);
         if (body != u->body) {
             t = jl_new_unionall(u->var, body);
@@ -3074,13 +3087,17 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
         if (u->var->lb == u->var->ub || may_substitute_ub(body, u->var)) {
             body = (jl_value_t*)u;
             JL_TRY {
-                jl_typeenv_t env = { u->var, u->var->ub, NULL };
-                t = inst_type_w_(u->body, &env, stack, 1, 0);
+                jl_typeenv_t inst = { u->var, u->var->ub, NULL };
+                t = inst_type_w_(u->body, &inst, stack, 1, 0);
             }
             JL_CATCH {
                 // just skip normalization
                 // (may happen for bounds inconsistent with the wrapper's bounds)
             }
+            // `Tuple{Union{W,X}} where W` would lose its only `X`. If `X` is bound outside of the
+            // parameter, that occurrence can be the one that keeps `X` from being diagonal.
+            if (not_in_type_walk(body, 0, env, t))
+                t = body;
         }
         JL_GC_POP();
     }
@@ -3104,7 +3121,7 @@ static jl_value_t *jl_tupletype_fill(size_t n, jl_value_t *t, int check, int not
             jl_type_error_rt("Vararg", "type", (jl_value_t*)jl_type_type, t);
         }
         // jl_wrap_vararg sometimes simplifies the type, so we only do this 1 time, instead of for each n later
-        t = normalize_unionalls(t, stack);
+        t = normalize_unionalls(t, stack, NULL);
         p = t;
         jl_value_t *tw = extract_wrapper(t);
         if (tw && t != tw && !jl_has_free_typevars(t) && jl_types_equal(t, tw))
@@ -3377,7 +3394,7 @@ static jl_value_t *inst_datatype_inner(jl_datatype_t *dt, jl_svec_t *p, jl_value
         size_t i;
         for (i = 0; i < ntp; i++) {
             jl_value_t *pi = iparams[i];
-            jl_value_t *newp = normalize_unionalls(pi, stack);
+            jl_value_t *newp = normalize_unionalls(pi, stack, NULL);
             if (newp != pi) {
                 jl_gc_write(p, iparams[i], jl_value_t, newp);
                 changed = 1;
@@ -4183,7 +4200,7 @@ static jl_vararg_t *wrap_vararg_(jl_value_t *t, jl_value_t *n, int check, int no
                 valid = 0;
             }
             if (valid) {
-                t = normalize_unionalls(t, stack);
+                t = normalize_unionalls(t, stack, NULL);
                 jl_value_t *tw = extract_wrapper(t);
                 if (tw && t != tw && !jl_has_free_typevars(t) && jl_types_equal(t, tw))
                     t = tw;
