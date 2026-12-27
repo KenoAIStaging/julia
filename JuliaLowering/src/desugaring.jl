@@ -1806,6 +1806,11 @@ end
 
 function expand_ccall(ctx, ex)
     @jl_assert head(ex) == :call ex
+    for arg in children(ex)
+        if head(arg) == :...
+            throw(LoweringError(arg, "splatting into a ccall is not supported"))
+        end
+    end
     if numchildren(ex) < 4
         throw(LoweringError(ex, "too few arguments to ccall"))
     end
