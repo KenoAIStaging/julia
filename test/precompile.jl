@@ -4201,9 +4201,13 @@ end
             run = @async Base.Precompilation.precompilepkgs(; io=IOBuffer(), fancyprint=false)
             wait_until(() -> isfile($(repr(started))) && isfile($(repr(waited_started))))
             Base.set_active_project($(repr(other_project_path)))
-            # stands for the cache of another task that is loading; `require` must not put it back after the wait
-            Base.LOADING_CACHE[] = Base.LoadingCache()
-            t = @async Base.require(waited)
+            t = @async begin
+                # stands for the cache of a `using` in this task; `require` must put it back after the wait
+                cache = Base.LOADING_CACHE[] = Base.LoadingCache()
+                m = Base.require(waited)
+                @assert Base.LOADING_CACHE[] === cache
+                m
+            end
             # `require` has the lock until it waits for the run
             wait_until(() -> @lock Base.require_lock haskey(Base.package_locks, waited))
             touch($(repr(signal)))
@@ -4211,7 +4215,6 @@ end
             @assert !istaskdone(t)
             touch($(repr(waited_signal)))
             @assert Base.PkgId(fetch(t)) == waited
-            @assert Base.LOADING_CACHE[] === nothing
             @assert length(fetch(run)) == 3
             """
         cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
@@ -4886,13 +4889,6 @@ end
         end
         preference_path = cp(project_path, joinpath(depot, "preference"))
         write(joinpath(preference_path, "LocalPreferences.toml"), "[$(pkg.name)]\nkey = 1\n")
-        # `require` installs a cache of its environment for all tasks while it loads a package
-        install_cache() = @lock Base.require_lock begin
-            Base.LOADING_CACHE[] = nothing
-            Base.LOADING_CACHE[] = Base.LoadingCache()
-        end
-        isprecompiled(name) = Base.Precompilation.in_environment(
-            () -> Base.isprecompiled(Base.identify_package(name)), Base.LoadingCache(nothing))
         precompile(io=devnull) = Base.Precompilation.precompilepkgs(; io)
         with_precompile_env(depot, project_path) do
             t = @async precompile()
@@ -4902,22 +4898,56 @@ end
                 io = IOBuffer()
                 same_version = @async precompile(io)
                 wait_until(() -> position(io) > 0) # merged
-                install_cache()
                 Base.set_active_project(other_project_path)
                 other = @async precompile()
-                @test timedwait(() -> isprecompiled(pkg.name), 300) === :ok
-                install_cache()
+                @test timedwait(() -> Base.isprecompiled(pkg), 300) === :ok
                 touch(signal)
                 foreach(wait, (t, other, same_version))
                 @test occursin("6 dependencies successfully precompiled", Base.Precompilation.BG.result)
                 for path in (project_path, preference_path)
                     Base.set_active_project(path)
-                    @test isprecompiled("UserPkg")
+                    @test Base.isprecompiled(Base.identify_package("UserPkg"))
                 end
             finally
                 touch(signal)
-                @lock Base.require_lock Base.LOADING_CACHE[] = nothing
             end
+        end
+    end
+end
+
+# `using` looks up its packages in the environment that was active at its start, also if another task
+# activates another environment and loads a package from it
+@testset "loading packages from two environments at the same time" begin
+    mkdepottempdir() do depot
+        started = joinpath(depot, "started")
+        signal = joinpath(depot, "signal")
+        project_path = write_precompile_env(depot, [
+            ("BlockingPkg", "c2500000-0000-0000-0000-000000000001", String[]),
+            ("SecondPkg", "c2500000-0000-0000-0000-000000000002", String[]),
+            ("RequiredPkg", "c2500000-0000-0000-0000-000000000005", String[]),
+            ("DependentPkg", "c2500000-0000-0000-0000-000000000003", ["BlockingPkg", "RequiredPkg", "SecondPkg"])])
+        write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+        # its code runs in the task of the `using`, and so do the `using` in it
+        write(joinpath(depot, "dev", "DependentPkg", "src", "DependentPkg.jl"), """
+            __precompile__(false)
+            module DependentPkg
+            using BlockingPkg
+            Base.require(Base.PkgId(Base.UUID("c2500000-0000-0000-0000-000000000005"), "RequiredPkg"))
+            using SecondPkg
+            end
+            """)
+        other_project_path = write_precompile_env(joinpath(depot, "other"), [
+            ("OtherPkg", "c2500000-0000-0000-0000-000000000004", String[])])
+        with_precompile_env(depot, project_path) do
+            t = @async Base.require(Main, :DependentPkg)
+            try
+                wait_until(() -> isfile(started) || istaskdone(t))
+                Base.set_active_project(other_project_path)
+                @test nameof(Base.require(Main, :OtherPkg)) === :OtherPkg
+            finally
+                touch(signal)
+            end
+            @test nameof(fetch(t)) === :DependentPkg
         end
     end
 end
