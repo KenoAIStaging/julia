@@ -145,6 +145,10 @@ Standard library changes
   serialization, instead of copying them, since the copy could still use memory that the original
   has freed. Types that own memory outside of Julia, or have pointers that stay valid, can define
   a method of `Base.deepcopy_internal` to support `deepcopy` ([#52037]).
+* Reductions with both `dims` and `init`, such as `sum(A; dims=1, init=0)`, now take the element type
+  of the result from the reduced values, instead of converting them to the type of `init`. The example
+  used to throw an `InexactError` for most arrays of `Float64`. This also means that the sums of an
+  `Int32` array with `init=Int32(0)` are now of type `Int`, as they are without `dims`.
 
 #### Dates
 
