@@ -1344,7 +1344,7 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
         if (v->concrete != se->buf[j+7])
             return 0; // check if a variable became concrete
         if (v->existential) {
-            if (v->lb != roots[i] || v->ub != roots[i + 1])
+            if (!jl_egal(v->lb, roots[i]) || !jl_egal(v->ub, roots[i + 1]))
                 return 0; // check if bounds changed
             int8_t saved_cov = se->buf[j];     // saved occurs_cov
             int8_t saved_diag = se->buf[j+1];  // saved cov_diag
@@ -4382,6 +4382,8 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         limit_slow = kindx || kindy;
     jl_savedenv_t se;
     save_env(e, &se, 1);
+    jl_savedenv_t se1; // env before the current ∀Union member, unless that is `se`
+    se1.buf = NULL;
     int nvars = current_env_length(e);
     int8_t *cov_entry = (int8_t*)alloca(2 * nvars);
     int8_t *cov_max = cov_entry + nvars;
@@ -4399,9 +4401,25 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         while (1) {
             start_left_unions(e);
             if (count < 4) count++;
+            int16_t Rmore = e->Runions.more;
+            if (Rmore > oldRmore) {
+                set_occurs_cov(e, cov_max);
+                if (se1.buf == NULL)
+                    save_env(e, &se1, 1);
+                else
+                    re_save_env(e, &se1, 1);
+            }
             set_occurs_cov(e, cov_entry);
             sub = subtype(x, y, e, param);
             max_occurs_cov(e, cov_max);
+            if (sub && e->Runions.more > Rmore) {
+                // If env is unchanged, other ∃Union decisions can't be better for this ∀Union member.
+                // Ignore them, as otherwise it might cause combinatorial explosion without making any
+                // difference to the result.
+                set_occurs_cov(e, cov_max);
+                if (env_unchanged(e, Rmore > oldRmore ? &se1 : &se))
+                    e->Runions.more = Rmore;
+            }
             if (limit_slow && count == 4)
                 limited = 1;
             if (!sub || !next_union_state(e, 0))
@@ -4432,10 +4450,10 @@ static int local_forall_exists_subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t 
         set_occurs_cov(e, cov_max);
     if (!sub)
         assert(e->Runions.more == oldRmore);
-    else if (e->Runions.more > oldRmore && (limited || env_unchanged(e, &se)))
-        // Ignore the rest ∃Union decisions if env is unchanged/limited.
-        // As otherwise it might cause combinatorial explosion without making any difference to the result.
-        e->Runions.more = oldRmore;
+    else if (limited)
+        e->Runions.more = oldRmore; // ignore the rest ∃Union decisions
+    if (se1.buf != NULL)
+        free_env(&se1);
     free_env(&se);
     pop_lunionstate(&e->Lunions, &oldLunions);
     return sub;
