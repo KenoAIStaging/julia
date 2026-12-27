@@ -4805,3 +4805,22 @@ let x = EqualElements((1, 2.0, missing)), y = EqualElements((1, 2.0, 2.0))
     @test !isa_equal_elements(x)
     @test isa_equal_elements(y)
 end
+
+# a bound with an inner variable can hold for all of its values
+let A = Tuple{Vector{Union{Missing, V}}, Vector{Union{Missing, Ref}}} where V,
+    B = Tuple{Vector{T}, Vector{T}} where T
+    @test Tuple{Vector{Union{Missing, Ref}}, Vector{Union{Missing, Ref}}} <: typeintersect(A, B)
+end
+let A = Tuple{Vector, Ref{Pair{X, Vector{Union{Missing, Int, X}}} where X}},
+    B = Tuple{Vector{W}, Ref{T}} where {W, T<:(Pair{Z, Vector{Union{Z, W}}} where Z)}
+    @test Tuple{Vector{Union{Missing, Int}}, A.parameters[2]} <: _type_intersect(A, B)
+end
+let A = Tuple{T, Ref{Vector{<:Vector{<:T}}}} where T, B = Tuple{U, Ref{Vector{<:U}}} where U
+    @test Tuple{Vector, Ref{Vector{<:Vector}}} <: typeintersect(A, B)
+end
+# a result that is right without this stays exact
+let F = Pair{X, Vector{Union{Int, X}}} where X
+    @test typeintersect(Tuple{Any, Vector, Vector{F}},
+        Tuple{Int, Vector{W}, Vector{T}} where {W, T<:(Pair{Z, O} where {Z, O<:Vector{Union{Z, W}}})}) ==
+        Tuple{Int, Vector{Int}, Vector{F}}
+end
