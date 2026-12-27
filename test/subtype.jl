@@ -4106,6 +4106,9 @@ end
 @testintersect((Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{A}}), (Tuple{Ref{A}, Ref{B}} where {A, B<:Ref{Ref{A}}}),
                Tuple{Ref{Union{}}, Ref{Union{}}})
 
+# the comparison of `A` with `Vector{D}` must not end the loop over the members of the union
+@test !((Ref{Ref{A}} where {C, Vector{C}<:A<:Vector{C}}) <: (Ref{Union{Ref{Vector{D}}, String}} where D))
+
 # `obviously_unequal` looks inside `Type{X}`
 let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test unequal(Type{Int}, Type{Integer})
