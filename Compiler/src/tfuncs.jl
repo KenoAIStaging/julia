@@ -619,6 +619,9 @@ end
 # instance has the width of the body (this assumes the width does not depend on a
 # type parameter).
 primitive_bitsizeof(@nospecialize(T)) = Core.bitsizeof(unwrap_unionall(T))
+# The number of bits that the integer intrinsics use: a `Bool` is stored in 8 bits, but
+# they only use one, like `jl_intrinsic_nbits` in the runtime.
+intrinsic_bitsizeof(@nospecialize(T)) = T === Bool ? 1 : primitive_bitsizeof(T)
 add_tfunc(Core.sizeof, 1, 1, sizeof_tfunc, 1)
 add_tfunc(Core.bitsizeof, 1, 1, bitsizeof_tfunc, 1)
 @nospecs function nfields_tfunc(𝕃::AbstractLattice, x)
@@ -3685,14 +3688,14 @@ function intrinsic_exct(𝕃::AbstractLattice, f::IntrinsicFunction, argtypes::V
             !(ty <: CORE_FLOAT_TYPES && xty <: CORE_FLOAT_TYPES && Core.sizeof(ty) > Core.sizeof(xty))
             return ErrorException
         end
-        if (f === Intrinsics.sext_int || f === Intrinsics.zext_int) && !(primitive_bitsizeof(ty) > primitive_bitsizeof(xty))
+        if (f === Intrinsics.sext_int || f === Intrinsics.zext_int) && !(intrinsic_bitsizeof(ty) > intrinsic_bitsizeof(xty))
             return ErrorException
         end
         if f === Intrinsics.fptrunc &&
             !(ty <: CORE_FLOAT_TYPES && xty <: CORE_FLOAT_TYPES && Core.sizeof(ty) < Core.sizeof(xty))
             return ErrorException
         end
-        if f === Intrinsics.trunc_int && !(primitive_bitsizeof(ty) < primitive_bitsizeof(xty))
+        if f === Intrinsics.trunc_int && !(intrinsic_bitsizeof(ty) < intrinsic_bitsizeof(xty))
             return ErrorException
         end
         if (f === Intrinsics.fptoui || f === Intrinsics.fptosi) && !(xty <: CORE_FLOAT_TYPES)
