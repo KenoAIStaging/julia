@@ -1289,7 +1289,7 @@ static int typekeyvalue_eq(jl_datatype_t *tt, jl_value_t *key1, jl_value_t **key
     return 1;
 }
 
-static unsigned typekey_hash(jl_typename_t *tn, jl_value_t **key, size_t n, int nofail) JL_NOTSAFEPOINT;
+static unsigned typekey_hash(jl_typename_t *tn, jl_value_t **key, size_t n) JL_NOTSAFEPOINT;
 static unsigned typekeyvalue_hash(jl_typename_t *tn, jl_value_t *key1, jl_value_t **key, size_t n, int leaf) JL_NOTSAFEPOINT;
 static jl_value_t *extract_wrapper(jl_value_t *t JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT JL_GLOBALLY_ROOTED;
 
@@ -1394,7 +1394,7 @@ static ssize_t lookup_type_idx_linearvalue(jl_typename_t *tn, jl_value_t *key1, 
 static jl_value_t *lookup_type(jl_typename_t *tn JL_PROPAGATES_ROOT, jl_value_t **key, size_t n) JL_CANSAFEPOINT
 {
     JL_TIMING(TYPE_CACHE_LOOKUP, TYPE_CACHE_LOOKUP);
-    unsigned hv = typekey_hash(tn, key, n, 0);
+    unsigned hv = typekey_hash(tn, key, n);
     if (hv) {
         return (jl_value_t*)lookup_type_set(tn, key, n, hv);
     }
@@ -1540,7 +1540,7 @@ void jl_cache_type_(jl_datatype_t *type)
     assert(is_cacheable(type));
     jl_value_t **key = jl_svec_data(type->parameters);
     int n = jl_svec_len(type->parameters);
-    unsigned hv = typekey_hash(type->name, key, n, 0);
+    unsigned hv = typekey_hash(type->name, key, n);
     if (hv) {
         assert(hv == type->hash);
         // Type cache keys must be unique.
@@ -1563,7 +1563,7 @@ void jl_cache_new_type_(jl_datatype_t *type)
     assert(is_cacheable(type));
     jl_value_t **key = jl_svec_data(type->parameters);
     int n = jl_svec_len(type->parameters);
-    unsigned hv = typekey_hash(type->name, key, n, 0);
+    unsigned hv = typekey_hash(type->name, key, n);
     if (hv) {
         assert(hv == type->hash);
         cache_insert_type_set(type, hv);
@@ -1948,7 +1948,7 @@ static int region_frame_level(jl_deferred_typecache_t *r, jl_datatype_t *t) JL_N
 // with a stable hash (`typekey_hash`) does, and then it is `dt->hash`
 static int region_hashed(jl_datatype_t *dt) JL_NOTSAFEPOINT
 {
-    return typekey_hash(dt->name, jl_svec_data(dt->parameters), jl_svec_len(dt->parameters), 0) != 0;
+    return typekey_hash(dt->name, jl_svec_data(dt->parameters), jl_svec_len(dt->parameters)) != 0;
 }
 
 static void region_index_insert(jl_deferred_typecache_t *r, jl_datatype_t *dt) JL_NOTSAFEPOINT
@@ -2108,7 +2108,7 @@ static jl_value_t *lookup_deferred_type(jl_deferred_typecache_t *r, jl_typename_
 restart:
     if (r == NULL || region_clean(r) || r->lows.len == 0)
         return NULL;
-    unsigned hv = r->index == NULL ? 0 : typekey_hash(tn, key, n, 0);
+    unsigned hv = r->index == NULL ? 0 : typekey_hash(tn, key, n);
     if (hv != 0) {
         size_t gen = r->indexgen, mask = r->indexsz - 1;
         for (size_t i = hv & mask; r->index[i] != NULL; i = (i + 1) & mask) {
@@ -2629,94 +2629,306 @@ static jl_value_t *lookup_type_stack(jl_typestack_t *stack, jl_datatype_t *tt, s
     return NULL;
 }
 
-static unsigned typeeq_hash(jl_value_t *T, int nofail) JL_NOTSAFEPOINT;
-static unsigned typeegal_hash(jl_value_t *T) JL_NOTSAFEPOINT;
+// Types that are equal need the same hash, no matter how they are written. So use only what equal types have in common:
+// Take a type as a set of `DataType`s: the members of its unions, with the upper bound of each variable in its place. Then
+// the names in it that aren't below another one are the same for all equal types. So is the union of what one of these names
+// has as its first parameter, as its second one, and so on. For example, these are equal, and all of them have the name
+// `Ref` with the parameter `Any`:
+//     Ref{T} where T>:Int,  Ref{Union{Int,T}} where T,  Union{Ref{Union{Int,T}},Ref{Union{Int,String}}} where T
+// Types that aren't equal can also have the same hash, e.g. if they only differ in a lower bound.
 
-// stable numbering for types--starts with name->hash, then falls back to objectid
-// returns 0 if (and only if) the hash value isn't stable, unless nofail is set
-static unsigned type_hash(jl_value_t *kj, int nofail) JL_NOTSAFEPOINT
+static unsigned member_hash(jl_value_t *t, htable_t *known) JL_NOTSAFEPOINT;
+static unsigned types_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT;
+
+// `known` has the hash of each union that was looked at before: a type can have the same one in several parameters, at many
+// levels
+static unsigned type_hash(jl_value_t *t, htable_t *known) JL_NOTSAFEPOINT
 {
-    jl_value_t *uw = jl_is_unionall(kj) ? jl_unwrap_unionall(kj) : kj;
-    if (jl_is_datatype(uw)) {
-        jl_datatype_t *dt = (jl_datatype_t*)uw;
-        unsigned hash = dt->hash;
-        if (!hash) {
-            // A typename wrapper whose body has no stable hash (e.g. because its typevars'
-            // bounds contain a Union, such as `Broadcasted`) can still be hashed
-            // structurally, since everything `==` to the wrapper is normalized to the
-            // wrapper itself at construction.
-            if (!nofail && dt->name->wrapper != kj)
-                return 0;
-            // compute a hash now, only for the parent object we are putting in the cache
-            hash = typekey_hash(dt->name, jl_svec_data(dt->parameters), jl_svec_len(dt->parameters), 1);
-        }
-        return hash;
-    }
-    else if (jl_is_typevar(uw)) {
-        // ignore var and lb, since those might get normalized out in equality testing
-        return type_hash(((jl_tvar_t*)uw)->ub, nofail);
-    }
-    else if (jl_is_uniontype(uw)) {
-        if (!nofail)
-            return 0;
-        // compute a hash now, only for the parent object we are putting in the cache
-        unsigned hasha = type_hash(((jl_uniontype_t*)uw)->a, 1);
-        unsigned hashb = type_hash(((jl_uniontype_t*)uw)->b, 1);
-        // use an associative mixing function, with well-defined overflow
-        // since Union is associative
-        unsigned hash = hasha + hashb;
-        return hash ? hash : 1;
-    }
-    else if (jl_is_typeeq(uw)) {
-        if (jl_is_typeofbottom_param(uw))
-            return jl_typeofbottom_type->hash;
-        return typeeq_hash(jl_typeeq_T(uw), nofail);
-    }
-    else if (jl_is_typeegal(uw)) {
-        return typeegal_hash(jl_typeegal_T(uw));
-    }
-    else {
-        unsigned hash = jl_object_id(uw);
-        return hash ? hash : 1;
-    }
+    while (jl_is_typevar(t) || jl_is_unionall(t)) // a variable or its lower bound can be missing in an equal type
+        t = jl_is_typevar(t) ? ((jl_tvar_t*)t)->ub : ((jl_unionall_t*)t)->body;
+    return jl_is_uniontype(t) ? types_hash(&t, 1, known) : member_hash(t, known);
 }
 
-// return true if T is Any, or a TypeVar with the upper bound Any, traced recursively
-static int type_ub_is_any(jl_value_t *T) JL_NOTSAFEPOINT
+static unsigned typeeq_hash(unsigned hashp) JL_NOTSAFEPOINT; // `hashp` is the hash of the parameter
+static unsigned typeegal_hash(unsigned hashp) JL_NOTSAFEPOINT;
+static unsigned datatypes_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT;
+
+// Whether `t` contains only types: `Type{T}`, `DataType` and so on. Each of these can be below a union of others.
+static int is_type_of_types(jl_value_t *t) JL_NOTSAFEPOINT
 {
-    while (jl_is_typevar(T))
-        T = ((jl_tvar_t*)T)->ub;
-    return T == (jl_value_t*)jl_any_type;
+    return jl_is_some_Type(t) || jl_is_kind(t) || t == (jl_value_t*)jl_anytype_type;
 }
 
-// hash of `TypeEq{T}`, similar to a normal datatype, with two exceptions
-static unsigned typeeq_hash(jl_value_t *T, int nofail) JL_NOTSAFEPOINT
+// hash of something that isn't a `Union`, a `UnionAll` or a `TypeVar`
+static unsigned member_hash(jl_value_t *t, htable_t *known) JL_NOTSAFEPOINT
 {
-    // `TypeEq{Union{}}` is hashed as `typeof(Union{})` by the callers, not here
-    assert(T != jl_bottom_type);
-    // `TypeEq{T} where T == AnyType`. Ignore lower bounds, as `type_hash` does for other variables:
-    // one that can be `Union{}` makes no difference (`TypeEq{T} where {S, T>:S} == AnyType`), and
-    // types that aren't equal may have the same hash. `T` may be `Any` itself, since
-    // `TypeEq{T} where T>:Any == TypeEq{Any}`.
-    if (type_ub_is_any(T))
-        return type_hash((jl_value_t*)jl_anytype_type, nofail);
-    return typekey_hash(jl_type_typename, &T, 1, nofail);
-}
-
-// hash of `TypeEgal{T}`. Its keys compare by egality, so it never fails (returns 0) for a non-structural hash.
-static unsigned typeegal_hash(jl_value_t *T) JL_NOTSAFEPOINT
-{
-    unsigned hash = bitmix(jl_typeegal_type->name->hash, type_hash(T, 1));
+    if (jl_is_datatype(t)) {
+        unsigned hash = ((jl_datatype_t*)t)->hash;
+        return hash ? hash : datatypes_hash(&t, 1, known);
+    }
+    if (jl_is_typeofbottom_param(t))
+        return jl_typeofbottom_type->hash;
+    if (jl_is_typeeq(t))
+        return typeeq_hash(type_hash(jl_typeeq_T(t), known));
+    if (jl_is_typeegal(t))
+        return typeegal_hash(type_hash(jl_typeegal_T(t), known));
+    unsigned hash = jl_object_id(t);
     return hash ? hash : 1;
 }
 
-// the hash of `v` (may be 0 if its `==` class has no stable hash defined)
-JL_DLLEXPORT uintptr_t jl_type_hash(jl_value_t *v) JL_NOTSAFEPOINT
+// hash of the union of several types for which `is_type_of_types` holds
+static unsigned types_of_types_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT
 {
-    return type_hash(v, 0);
+    if (n == 1)
+        return member_hash(types[0], known);
+    int typeeq = 0, datatype = 0, unionall = 0;
+    unsigned kinds = 0;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        jl_value_t *t = types[i];
+        if (t == (jl_value_t*)jl_anytype_type)
+            return jl_anytype_type->hash;
+        typeeq |= jl_is_typeeq(t);
+        datatype |= t == (jl_value_t*)jl_datatype_type;
+        unionall |= t == (jl_value_t*)jl_unionall_type;
+        if (!jl_is_some_Type(t) && t != (jl_value_t*)jl_typeofbottom_type) // `Type{Union{}}`
+            kinds += ((jl_datatype_t*)t)->hash;
+    }
+    arraylist_t params;
+    arraylist_new(&params, 0);
+    for (i = 0; i < n; i++) {
+        if (kinds != 0 ? jl_is_typeeq(types[i]) : jl_is_some_Type(types[i])) // a `TypeEgal{T}` is below one of the kinds
+            arraylist_push(&params, jl_some_Type_T(types[i]));
+    }
+    unsigned hash = types_hash((jl_value_t**)params.items, params.len, known);
+    arraylist_free(&params);
+    // If there is a kind, leave out each `Type{T}`, since it can be below the kinds. E.g. `Type{Int}` is below
+    // `Union{DataType,UnionAll}`. So is `Type{Any}`, which has the same hash as `Type{T} where T`. So if there are both of these
+    // kinds, use the hash of `Type`, too.
+    if ((datatype && unionall) || (typeeq && hash == jl_any_type->hash))
+        return jl_anytype_type->hash;
+    if (kinds != 0)
+        return kinds;
+    if (hash == type_hash(jl_bottom_type, known))
+        return jl_typeofbottom_type->hash;
+    return typeeq ? typeeq_hash(hash) : typeegal_hash(hash);
 }
 
-static unsigned typekey_hash(jl_typename_t *tn, jl_value_t **key, size_t n, int nofail) JL_NOTSAFEPOINT
+// hash of the union of several `Tuple` types: the elements that all of them have, and the union of all others
+static unsigned tuples_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT
+{
+    size_t len = 0, rest = 0;
+    for (size_t i = 0; i < n; i++) {
+        size_t l = jl_nparams(types[i]);
+        int unbounded = 0;
+        if (l > 0 && jl_is_vararg(jl_tparam(types[i], l - 1))) {
+            jl_value_t *N = jl_unwrap_vararg_num(jl_tparam(types[i], l - 1));
+            unbounded = N == NULL || !jl_is_long(N);
+            l += unbounded ? -1 : jl_unbox_long(N) - 1;
+        }
+        rest |= unbounded || (i > 0 && l != len);
+        len = i == 0 || l < len ? l : len;
+    }
+    arraylist_t elements;
+    arraylist_new(&elements, 0);
+    unsigned hash = 3;
+    for (size_t j = 0; j < len + rest; j++) {
+        elements.len = 0;
+        for (size_t i = 0; i < n; i++) {
+            size_t np = jl_nparams(types[i]);
+            for (size_t k = j < np ? j : np - 1; k < np; k++) {
+                jl_value_t *p = jl_tparam(types[i], k);
+                if (jl_is_vararg(p))
+                    arraylist_push(&elements, jl_unwrap_vararg(p));
+                else if (k >= j)
+                    arraylist_push(&elements, p);
+                if (j < len)
+                    break;
+            }
+        }
+        if (j == len)
+            hash = bitmix(0x064eeaab, hash); // 0x064eeaab is just a randomly chosen constant
+        hash = bitmix(types_hash((jl_value_t**)elements.items, elements.len, known), hash);
+    }
+    arraylist_free(&elements);
+    hash = bitmix(~jl_tuple_typename->hash, hash);
+    return hash ? hash : 1;
+}
+
+// hash of the union of several `DataType`s with the same name
+static unsigned datatypes_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT
+{
+    if (jl_is_tuple_type(types[0]))
+        return tuples_hash(types, n, known);
+    arraylist_t params;
+    arraylist_new(&params, 0);
+    unsigned hash = 3;
+    for (size_t j = 0; j < jl_nparams(types[0]); j++) {
+        params.len = 0;
+        for (size_t i = 0; i < n; i++)
+            arraylist_push(&params, jl_tparam(types[i], j));
+        hash = bitmix(types_hash((jl_value_t**)params.items, params.len, known), hash);
+    }
+    arraylist_free(&params);
+    hash = bitmix(~((jl_datatype_t*)types[0])->name->hash, hash);
+    return hash ? hash : 1;
+}
+
+// Add the members of the union `t` that aren't in `seen` yet
+static void collect_members(arraylist_t *members, htable_t *seen, jl_value_t *t) JL_NOTSAFEPOINT
+{
+    while (1) {
+        if (jl_is_typevar(t)) {
+            t = ((jl_tvar_t*)t)->ub;
+        }
+        else if (jl_is_unionall(t)) {
+            t = ((jl_unionall_t*)t)->body;
+        }
+        else if (jl_is_uniontype(t)) {
+            collect_members(members, seen, ((jl_uniontype_t*)t)->a);
+            t = ((jl_uniontype_t*)t)->b;
+        }
+        else {
+            break;
+        }
+    }
+    if (t != jl_bottom_type && !ptrhash_has(seen, t)) {
+        ptrhash_put(seen, t, t);
+        arraylist_push(members, t);
+    }
+}
+
+// Whether `name` is below another one of `names`, by the declared supertypes
+static int is_below_name(jl_typename_t *name, htable_t *names) JL_NOTSAFEPOINT
+{
+    jl_datatype_t *super = jl_typename_super(name);
+    while (super != NULL && super != jl_any_type) {
+        if (ptrhash_has(names, super->name))
+            return 1;
+        super = jl_typename_super(super->name);
+    }
+    return 0;
+}
+
+// hash of the union of all members, where `names` is empty
+static unsigned members_hash(jl_value_t **members, size_t n, htable_t *names, htable_t *known) JL_NOTSAFEPOINT
+{
+    if (n == 0)
+        return member_hash(jl_bottom_type, known);
+    if (n == 1)
+        return member_hash(members[0], known);
+    size_t i, j;
+    for (i = 0; i < n; i++) {
+        if (members[i] == (jl_value_t*)jl_any_type)
+            return jl_any_type->hash;
+        if (jl_is_datatype(members[i]) && !is_type_of_types(members[i]))
+            ptrhash_put(names, ((jl_datatype_t*)members[i])->name, members[i]);
+    }
+    // one member for each name that isn't below another one
+    arraylist_t largest, same;
+    arraylist_new(&largest, 0);
+    arraylist_new(&same, 0);
+    unsigned hash = 0;
+    int32_t first = INT32_MAX; // the lowest `hash_order` of an abstract type
+    for (i = 0; i < n; i++) {
+        jl_value_t *t = members[i];
+        if (is_type_of_types(t)) {
+            arraylist_push(&same, t);
+        }
+        else if (!jl_is_datatype(t)) { // a value, e.g. a number
+            for (j = 0; j < i && !jl_egal(members[j], t); j++)
+                ;
+            if (j == i)
+                hash += member_hash(t, known);
+        }
+        else {
+            jl_typename_t *name = ((jl_datatype_t*)t)->name;
+            if (ptrhash_get(names, name) == t && !is_below_name(name, names)) {
+                arraylist_push(&largest, t);
+                if (name->abstract) {
+                    int32_t order = jl_typename_hash_order(name);
+                    if (order < first)
+                        first = order;
+                }
+            }
+        }
+    }
+    if (same.len > 0)
+        hash += types_of_types_hash((jl_value_t**)same.items, same.len, known);
+    for (i = 0; i < largest.len; i++) {
+        jl_datatype_t *t = (jl_datatype_t*)largest.items[i];
+        if (first != INT32_MAX && jl_typename_hash_order(t->name) > first)
+            continue; // could be below an abstract type here, when its supertype wasn't known yet
+        same.len = 0;
+        for (j = 0; j < n; j++) {
+            if (jl_is_datatype(members[j]) && ((jl_datatype_t*)members[j])->name == t->name)
+                arraylist_push(&same, members[j]);
+        }
+        hash += same.len == 1 ? member_hash((jl_value_t*)t, known) : datatypes_hash((jl_value_t**)same.items, same.len, known);
+    }
+    arraylist_free(&largest);
+    arraylist_free(&same);
+    return hash ? hash : 1;
+}
+
+// hash of the union of all `types`
+static unsigned types_hash(jl_value_t **types, size_t n, htable_t *known) JL_NOTSAFEPOINT
+{
+    if (n == 0)
+        return member_hash(jl_bottom_type, known);
+    jl_value_t *t = types[0];
+    int one = 1;
+    for (size_t i = 1; i < n && one; i++)
+        one = types[i] == t;
+    if (one && !jl_is_uniontype(t))
+        return type_hash(t, known);
+    htable_t table;
+    int outermost = known == NULL;
+    if (outermost)
+        known = htable_new(&table, 0);
+    void *found = one ? ptrhash_get(known, t) : HT_NOTFOUND;
+    unsigned hash = (unsigned)(uintptr_t)found;
+    if (found == HT_NOTFOUND) {
+        arraylist_t members;
+        htable_t seen;
+        arraylist_new(&members, 0);
+        htable_new(&seen, 0);
+        for (size_t i = 0; i < n; i++)
+            collect_members(&members, &seen, types[i]);
+        htable_reset(&seen, 0);
+        hash = members_hash((jl_value_t**)members.items, members.len, &seen, known);
+        htable_free(&seen);
+        arraylist_free(&members);
+        if (one)
+            ptrhash_put(known, t, (void*)(uintptr_t)hash);
+    }
+    if (outermost)
+        htable_free(&table);
+    return hash;
+}
+
+static unsigned typeeq_hash(unsigned hashp) JL_NOTSAFEPOINT
+{
+    if (hashp == jl_any_type->hash) // `Type{T} where T` is equal to `AnyType`
+        return jl_anytype_type->hash;
+    unsigned hash = bitmix(hashp, 3);
+    hash = bitmix(~jl_type_typename->hash, hash);
+    return hash ? hash : 1;
+}
+
+static unsigned typeegal_hash(unsigned hashp) JL_NOTSAFEPOINT
+{
+    unsigned hash = bitmix(jl_typeegal_type->name->hash, hashp);
+    return hash ? hash : 1;
+}
+
+JL_DLLEXPORT uintptr_t jl_type_hash(jl_value_t *v) JL_NOTSAFEPOINT
+{
+    return type_hash(v, NULL);
+}
+
+// the same as `datatypes_hash` for one type
+static unsigned typekey_hash(jl_typename_t *tn, jl_value_t **key, size_t n) JL_NOTSAFEPOINT
 {
     assert(tn != jl_type_typename || n == 0 || key[0] != jl_bottom_type); // `TypeEq{Union{}}` gets returned directly by `jl_wrap_Type`, so the hash isn't relevant to compute here
     size_t j;
@@ -2732,9 +2944,7 @@ static unsigned typekey_hash(jl_typename_t *tn, jl_value_t **key, size_t n, int 
                 hash = bitmix(0x064eeaab, hash); // 0x064eeaab is just a randomly chosen constant
             p = vm->T ? vm->T : (jl_value_t*)jl_any_type;
         }
-        unsigned hashp = type_hash(p, nofail);
-        if (!hashp)
-            return 0;
+        unsigned hashp = type_hash(p, NULL);
         while (repeats--)
             hash = bitmix(hashp, hash);
     }
@@ -2755,7 +2965,7 @@ static unsigned typekeyvalue_hash(jl_typename_t *tn, jl_value_t *key1, jl_value_
             if (kj == jl_bottom_type)
                 hj = jl_typeofbottom_type->hash;
             else
-                hj = typeegal_hash(kj);
+                hj = typeegal_hash(type_hash(kj, NULL));
         }
         else {
             hj = ((jl_datatype_t*)jl_typeof(kj))->hash;
@@ -2812,7 +3022,7 @@ void jl_precompute_memoized_dt(jl_datatype_t *dt, int cacheable)
         }
     }
     assert(dt->isconcretetype || dt->isdispatchtuple ? dt->maybe_subtype_of_cache : 1);
-    dt->hash = typekey_hash(dt->name, jl_svec_data(dt->parameters), l, cacheable);
+    dt->hash = typekey_hash(dt->name, jl_svec_data(dt->parameters), l);
 }
 
 static int check_datatype_parameters(jl_typename_t *tn, jl_value_t **params, size_t np, int nothrow,
@@ -4447,20 +4657,20 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_typename_type->name->wrapper = (jl_value_t*)jl_typename_type;
     jl_atomic_store_relaxed(&jl_typename_type->super, jl_any_type);
     jl_typename_type->parameters = jl_emptysvec;
-    jl_typename_type->name->n_uninitialized = 18 - 2;
-    jl_typename_type->name->names = jl_perm_symsvec(18, "name", "module", "singletonname",
+    jl_typename_type->name->n_uninitialized = 19 - 2;
+    jl_typename_type->name->names = jl_perm_symsvec(19, "name", "module", "singletonname",
                                                     "names", "atomicfields", "constfields",
                                                     "wrapper", "Typeofwrapper", "cache", "linearcache",
                                                     "partial", "hash", "max_args", "n_uninitialized",
                                                     "flags", // "abstract", "mutable", "mayinlinealloc", "hiddenfields",
                                                     "max_methods", "constprop_heuristic",
-                                                    "concrete_only");
-    const static uint32_t typename_constfields[1]  = { 0b000110100001001011 }; // TODO: put back atomicfields and constfields in this list
-    const static uint32_t typename_atomicfields[1] = { 0b000001001110000000 };
+                                                    "concrete_only", "hash_order");
+    const static uint32_t typename_constfields[1]  = { 0b0000110100001001011 }; // TODO: put back atomicfields and constfields in this list
+    const static uint32_t typename_atomicfields[1] = { 0b0000001001110000000 };
     jl_typename_type->name->constfields = typename_constfields;
     jl_typename_type->name->atomicfields = typename_atomicfields;
     jl_precompute_memoized_dt(jl_typename_type, 1);
-    jl_typename_type->types = jl_svec(18, jl_symbol_type, jl_any_type /*jl_module_type*/, jl_symbol_type,
+    jl_typename_type->types = jl_svec(19, jl_symbol_type, jl_any_type /*jl_module_type*/, jl_symbol_type,
                                       jl_simplevector_type,
                                       jl_any_type/*jl_voidpointer_type*/, jl_any_type/*jl_voidpointer_type*/,
                                       jl_type_type, jl_simplevector_type, jl_simplevector_type,
@@ -4471,7 +4681,8 @@ void jl_init_types(void) JL_GC_DISABLED
                                       jl_any_type /*jl_uint8_type*/,
                                       jl_any_type /*jl_uint8_type*/,
                                       jl_any_type /*jl_uint8_type*/,
-                                      jl_any_type /*jl_bool_type*/);
+                                      jl_any_type /*jl_bool_type*/,
+                                      jl_any_type /*jl_int32_type*/);
 
     jl_methcache_type->name = jl_new_typename_in(jl_symbol("MethodCache"), core, 0, 1);
     jl_methcache_type->name->wrapper = (jl_value_t*)jl_methcache_type;
@@ -5393,6 +5604,7 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_svecset(jl_typename_type->types, 15, jl_uint8_type);
     jl_svecset(jl_typename_type->types, 16, jl_uint8_type);
     jl_svecset(jl_typename_type->types, 17, jl_bool_type);
+    jl_svecset(jl_typename_type->types, 18, jl_int32_type);
     jl_svecset(jl_methcache_type->types, 1, jl_long_type); // voidpointer
     jl_svecset(jl_methcache_type->types, 2, jl_long_type); // uint32_t plus alignment
     jl_svecset(jl_methtable_type->types, 3, jl_module_type);

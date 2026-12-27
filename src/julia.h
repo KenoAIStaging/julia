@@ -688,6 +688,10 @@ typedef struct JL_GC_TRACKED_TYPE {
     uint8_t max_methods; // override for inference's max_methods setting (0 = no additional limit or relaxation)
     uint8_t constprop_heustic; // override for inference's constprop heuristic
     uint8_t concrete_only; // Bool: inference refuses to commit (records no backedge) at non-concrete call sites
+    // Set if a type hash needed the supertype of this type before that was known (see `jl_typename_hash_order`). A supertype is
+    // always complete before its subtype is. So in the hash of a union, this type is always left out next to an abstract type that
+    // was complete earlier, whether it's below that one or not. That way, the hash is the same before and after its supertype is known.
+    int32_t hash_order;
 } jl_typename_t;
 
 typedef struct JL_GC_TRACKED_TYPE {

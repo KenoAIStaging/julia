@@ -5836,6 +5836,30 @@ precompile_test_harness("pkgimage type lookup that instantiates a supertype") do
     end
 end
 
+precompile_test_harness("pkgimage type hashes that were needed before a supertype was known") do dir
+    # `TypeName.hash_order` numbers such types in each process. A new one needs a
+    # higher number than the ones from an image that it's hashed together with.
+    write(joinpath(dir, "EarlyHash.jl"),
+          """
+          module EarlyHash
+              abstract type A{T} end
+              struct P{S,T} end
+              f(S, T) = Vector{Union{P{S,Int},P{T,String}}}
+              for i in 1:100
+                  @eval abstract type \$(Symbol(:N, i)) <: A{f(\$(Symbol(:N, i)), A{Int})} end
+              end
+          end
+          """)
+    Base.compilecache(Base.PkgId("EarlyHash"))
+    @eval using EarlyHash
+    @eval abstract type EarlyHashNew <: EarlyHash.A{EarlyHash.f(EarlyHashNew, EarlyHash.N100)} end
+    invokelatest() do
+        (; A, N100, f) = EarlyHash
+        @test supertype(N100) === A{f(N100, A{Int})}
+        @test supertype(EarlyHashNew) === A{f(EarlyHashNew, N100)}
+    end
+end
+
 precompile_test_harness("pkgimage lazy supertype asked for by its own declaration") do dir
     # `S{Int}` loads with its supertype unset. Instantiating its declaration looks
     # up `W{Union{S{Int}, Nothing}}`, and comparing that with `W{Union{Z, Nothing}}`

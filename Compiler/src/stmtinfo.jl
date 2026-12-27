@@ -59,8 +59,8 @@ inference_proof(result::ConcreteResult) =
     result.proof === nothing ? result.edge::CodeInstance : result.proof
 inference_proof(result::SemiConcreteResult) = something(result.proof, result.edge)
 
-# Base.hash isn't available during bootstrap. Check signatures for equality on a hash hit:
-# all types without a stable hash, such as those containing a `Union`, hash to 0.
+# Base.hash isn't available during bootstrap. Check signatures for equality on a hash hit,
+# since different ones can have the same hash.
 edge_sig_hash(sig::Type) = ccall(:jl_type_hash, UInt, (Any,), sig)
 
 # Deduplicates pairs of a signature and its target, grouping the signatures by target. All

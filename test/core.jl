@@ -699,14 +699,13 @@ let m = only(methods(anytype_compilesig_61915))
     end
 end
 
-# signatures without a type hash are found again through both identical and merely equal types,
+# signatures with a `Union` are found again through both identical and merely equal types,
 # also after the specializations table has grown
-unhashed_specializations(x::Vector{T}, y::Vector{T}, z) where {T<:Union{Int,Float64}} = 1
-let m = only(methods(unhashed_specializations)), F = typeof(unhashed_specializations)
+union_specializations(x::Vector{T}, y::Vector{T}, z) where {T<:Union{Int,Float64}} = 1
+let m = only(methods(union_specializations)), F = typeof(union_specializations)
     sig(i) = Tuple{F, Vector{T}, Vector{T}, Val{i}} where T<:Union{Int,Float64}
     equalsig(i) = Tuple{F, Vector{S}, Vector{S}, Union{Val{i}, V}} where {V<:Val{i}, S<:Union{Int,Float64}}
     lookup(t) = ccall(:jl_specializations_lookup, Any, (Any, Any), m, t)
-    @test Base.unwrap_unionall(sig(1)).hash == 0
     @test sig(1) == equalsig(1) && sig(1) !== equalsig(1)
     mis = map(1:30) do i
         @test lookup(sig(i)) === nothing

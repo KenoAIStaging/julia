@@ -92,10 +92,53 @@ JL_DLLEXPORT jl_typename_t *jl_new_typename_in(jl_sym_t *name, jl_module_t *modu
     tn->atomicfields = NULL;
     tn->constfields = NULL;
     tn->max_methods = 0;
+    tn->hash_order = 0;
     jl_atomic_store_relaxed(&tn->max_args, 0);
     tn->constprop_heustic = 0;
     tn->concrete_only = 0;
     return tn;
+}
+
+// Numbers the type names whose supertype was needed for a type hash before it was known (see `jl_typename_t.hash_order`), in the
+// order in which they get their supertype. As long as they have none, this assumes the reverse of the order in which they were
+// made. The number is negative as long as it wasn't needed.
+//
+// The assumption only matters if a type and an abstract type are hashed as one union while neither of them has a supertype.
+// Usually, one is then defined within the supertype expression of the other one, and gets its supertype first. This isn't so if
+// the inner definition fails and the error is caught, if they are defined in different tasks, or if `Core._setsuper!` is called
+// directly. These cases aren't supported: the hash can change, and then the type cache can make the same type twice.
+static _Atomic(int32_t) supers_expected = 0;
+static _Atomic(int32_t) supers_set = 0;
+
+// 0 if it was never needed
+int32_t jl_typename_hash_order(jl_typename_t *tn) JL_NOTSAFEPOINT
+{
+    int32_t order = tn->hash_order;
+    if (jl_typename_super(tn) == NULL) {
+        if (order < 0)
+            tn->hash_order = order = -order;
+    }
+    else {
+        // If the type is from an image, this can be a number from another process. A type that gets its supertype later needs a
+        // higher one.
+        int32_t last = jl_atomic_load_relaxed(&supers_set);
+        while (last < order && !jl_atomic_cmpswap_relaxed(&supers_set, &last, order))
+            ;
+    }
+    return order < 0 ? 0 : order;
+}
+
+// for a type that's made without its supertype, before `jl_set_declared_super`
+static void expect_declared_super(jl_typename_t *tn) JL_NOTSAFEPOINT
+{
+    tn->hash_order = jl_atomic_fetch_add_relaxed(&supers_expected, 1) - (INT32_MAX - 1);
+}
+
+void jl_set_declared_super(jl_datatype_t *dt, jl_datatype_t *super) JL_NOTSAFEPOINT
+{
+    jl_gc_write_atomic(dt, dt->super, jl_datatype_t, super, relaxed);
+    jl_typename_t *tn = dt->name;
+    tn->hash_order = tn->hash_order > 0 ? jl_atomic_fetch_add_relaxed(&supers_set, 1) + 1 : 0;
 }
 
 // allocating DataTypes -----------------------------------------------------------
@@ -1015,6 +1058,8 @@ JL_DLLEXPORT jl_datatype_t *jl_new_datatype(
     }
     else {
         tn = jl_new_typename_in((jl_sym_t*)name, module, abstract, mutabl);
+        if (super == NULL)
+            expect_declared_super(tn);
     }
     jl_gc_write(t, t->name, jl_typename_t, tn);
     jl_gc_write(t->name, t->name->names, jl_svec_t, fnames);
@@ -2942,6 +2987,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
 
             // Create typename
             jl_typename_t *tn = jl_new_typename_in(name, module, abstract, mutabl);
+            expect_declared_super(tn);
             jl_gc_write(datatypes[i], datatypes[i]->name, jl_typename_t, tn);
             jl_gc_write(tn, tn->names, jl_svec_t, fieldnames);
             tn->n_uninitialized = (int32_t)(jl_svec_len(fieldnames) - min_initialized);
@@ -3035,7 +3081,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             jl_svec_t *info = (jl_svec_t*)jl_svecref(struct_infos, i);
             jl_value_t *super = jl_svecref(info, 5);
             if (super == jl_nothing || super == NULL || super == (jl_value_t*)jl_any_type)
-                jl_atomic_store_relaxed(&datatypes[i]->super, jl_any_type);
+                jl_set_declared_super(datatypes[i], jl_any_type);
         }
         for (size_t i = 0; i < n; i++) {
             jl_tvar_t *tv = (jl_tvar_t*)jl_svecref(typevars, i);
@@ -3052,7 +3098,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
                     datatypes[i]->name == ((jl_datatype_t*)resolved_super)->name)
                     jl_errorf("invalid subtyping in definition of %s: a type cannot subtype itself.", type_name);
                 jl_check_valid_supertype(resolved_super, type_name);
-                jl_gc_write_atomic(datatypes[i], datatypes[i]->super, jl_datatype_t, (jl_datatype_t*)resolved_super, relaxed);
+                jl_set_declared_super(datatypes[i], (jl_datatype_t*)resolved_super);
                 JL_GC_POP();
             }
         }

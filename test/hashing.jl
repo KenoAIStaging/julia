@@ -310,16 +310,41 @@ let t1 = Tuple{AbstractVector,AbstractVector{<:Integer},UnitRange{<:Integer}},
 end
 
 struct AUnionParam{T<:Union{Nothing,Float32,Float64}} end
-@test AUnionParam.body.hash == 0
-@test Base._jl_type_hash(Type{AUnionParam}) != 0
-@test Base._jl_type_hash(Type{AUnionParam{<:Union{Float32,Float64}}}) == 0
 @test Type{AUnionParam{<:Union{Nothing,Float32,Float64}}} === Type{AUnionParam}
-@test Base._jl_type_hash(Type{AUnionParam.body}) == 0
-@test Base._jl_type_hash(Type{Base.Broadcast.Broadcasted}) != 0
-# equal types with a lower bound
-@test hash(Tuple{Type{>:S}} where S) == hash(Tuple{Type})
-@test hash(Type{Type{>:Any}}) == hash(Type{Type{Any}})
-
+# equal types have the same hash, also with lower bounds, and with unions in different places
+for (A, Bs...) in (
+        (Tuple{Type}, Tuple{Type{>:S}} where S, Tuple{Type{Union{S,T}}} where {S,T}),
+        (Type{Type{Any}}, Type{Type{>:Any}}),
+        (Ref{>:Int}, Ref{Union{Int,T}} where T, Union{Ref{Union{Int,T}},Ref{Union{Int,String}}} where T),
+        (Ref{<:Real}, Ref{Union{S,T}} where {S<:Int,T<:Real}, Union{Ref{T},Base.RefValue{Int}} where T<:Real),
+        (UnionAll, Union{UnionAll,Type{Array{T}}} where T),
+        (Union{DataType,UnionAll}, Union{DataType,UnionAll,Type{Any}}),
+        (Tuple{Any}, Tuple{Union{Int,T}} where T, Union{Tuple{Int},Tuple{T}} where T),
+        (Tuple{T,Vararg{Union{S,T}}} where {S<:String,T}, Union{Tuple{T},Tuple{T,Vararg{Union{S,T}}}} where {S<:String,T}))
+    for B in Bs
+        @test A == B && hash(A) == hash(B)
+        @test Vector{A} === Vector{B}
+    end
+end
+# the hash of a type is the same before and after the supertype of a type in it is known
+abstract type AHash{T} end
+abstract type OtherHash{T} end
+struct BHash{S,T} end
+bhash(S, T) = Vector{Union{BHash{S,Int},BHash{T,String}}}
+struct CHash <: AHash{Tuple{bhash(CHash, AHash{Int}),bhash(CHash, OtherHash{Int})}} end
+abstract type DHash <: AHash{Tuple{bhash(DHash, AHash{Int}),bhash(DHash, OtherHash{Int})}} end
+abstract type EHash <: (global ehash = bhash(EHash, DHash); DHash) end
+abstract type FHash <: @eval(begin
+        struct GHash <: AHash{bhash(GHash, $FHash)} end
+        abstract type HHash <: AHash{bhash(HHash, $FHash)} end
+        HHash
+    end) end
+for T in (CHash, DHash)
+    @test supertype(T).parameters[1] === Tuple{bhash(T, AHash{Int}),bhash(T, OtherHash{Int})}
+end
+@test ehash === bhash(EHash, DHash)
+@test supertype(GHash).parameters[1] === bhash(GHash, FHash)
+@test supertype(HHash).parameters[1] === bhash(HHash, FHash)
 
 @testset "issue 50628" begin
     # test hashing of rationals that equal floats are equal to the float hash
