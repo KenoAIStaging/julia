@@ -1308,6 +1308,8 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
             t1 = x.typ;
             t2 = y.typ;
         }
+        if (jl_egal(t1, t2)) // equal unions can be different objects, but the code below compares addresses
+            t2 = t1;
     }
     if (t1 == jl_bottom_type)
         return y;
