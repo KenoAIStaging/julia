@@ -493,6 +493,13 @@ end
     end
 end
 
+@testset "first backtrace of a process" begin
+    # starts with the same frame as the later ones, and not with one for `backtrace` itself
+    script = "@noinline f() = stacktrace(backtrace())[1].func; first = f(); print(first => f())"
+    a, b = split(read(`$(Base.julia_cmd()) --startup-file=no -e $script`, String), " => ")
+    @test a == b
+end
+
 # Code that the JIT compiled without debug info is shown with the name of its symbol. This is
 # the case for all code with -g0, and always for the `jfptr` wrapper through which
 # `invokelatest` calls `f` (#47934).
