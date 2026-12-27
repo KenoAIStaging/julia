@@ -658,6 +658,12 @@ end
     @test last(range(Date(2020); step=Day(-1), length=0xff)) == Date(2020) - Day(254)
 end
 
+@testset "iterating over more than typemax(Int32) elements" begin
+    r = DateTime(2020):Millisecond(1):DateTime(2021)
+    _, (len, i) = iterate(r)
+    @test iterate(r, (len, i + typemax(Int32)))[1] == r[Int64(typemax(Int32)) + 2]
+end
+
 # Issue #48209
 @testset "steprange_last overflow" begin
     epoch = Date(Date(1) - Day(1))
