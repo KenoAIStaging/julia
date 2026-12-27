@@ -196,8 +196,6 @@ TypeName
   Typeofwrapper: abstract type Type{Array} <: Any
   cache: SimpleVector
     ...
-  linearcache: SimpleVector
-    ...
   hash: Int64 2594190783455944385
   backedges: #undef
   partial: #undef

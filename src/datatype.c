@@ -80,7 +80,6 @@ JL_DLLEXPORT jl_typename_t *jl_new_typename_in(jl_sym_t *name, jl_module_t *modu
     tn->singletonname = jl_demangle_typename(name);
     jl_atomic_store_relaxed(&tn->Typeofwrapper, NULL);
     jl_atomic_store_relaxed(&tn->cache, jl_emptysvec);
-    jl_atomic_store_relaxed(&tn->linearcache, jl_emptysvec);
     tn->names = NULL;
     tn->hash = bitmix(bitmix(module ? module->hash : 0, name->hash), 0xa1ada1da);
     tn->_unused = 0;
@@ -1077,7 +1076,7 @@ JL_DLLEXPORT jl_datatype_t *jl_new_datatype(
         if (!mutabl && !abstract && ftypes != NULL)
             tn->mayinlinealloc = 1;
     }
-    jl_precompute_memoized_dt(t, 0);
+    jl_precompute_memoized_dt(t);
 
     if (!abstract && t->types != NULL)
         jl_compute_field_offsets(t);
@@ -3070,7 +3069,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
         for (size_t i = 0; i < n; i++) {
             jl_datatype_t *dt = unwrap_to_datatype(results[i]);
             JL_GC_PUSH1(&dt);
-            jl_precompute_memoized_dt(dt, 0);
+            jl_precompute_memoized_dt(dt);
             JL_GC_POP();
         }
 
@@ -3225,7 +3224,7 @@ JL_DLLEXPORT jl_value_t *jl_resolve_typegroup(jl_module_t *module, jl_svec_t *ty
             }
             jl_finish_inner_types(dt);
 
-            jl_precompute_memoized_dt(dt, 0);
+            jl_precompute_memoized_dt(dt);
             jl_maybe_allocate_singleton_instance(dt);
             JL_GC_POP();
         }

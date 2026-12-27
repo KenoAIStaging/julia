@@ -1056,13 +1056,11 @@ using Test
         # direct Tuple parameter, so a shallow scan suffices.
         function stale_tuple_cache_refs(name::Symbol, keep = nothing)
             stale = 0
-            for cache in (Tuple.name.cache, Tuple.name.linearcache)
-                for e in cache
-                    e isa DataType || continue
-                    for p in e.parameters
-                        if p isa DataType && p.name.name === name && p !== keep
-                            stale += 1
-                        end
+            for e in Tuple.name.cache
+                e isa DataType || continue
+                for p in e.parameters
+                    if p isa DataType && p.name.name === name && p !== keep
+                        stale += 1
                     end
                 end
             end
@@ -1145,7 +1143,7 @@ using Test
         @test isbitstype(TG_OrderP) && sizeof(TG_OrderP) == 3 * sizeof(Int)
         @test isbitstype(TG_OrderS{Int8}) && isbitstype(TG_OrderU)
         @test sizeof(TG_OrderU) == 5 && fieldoffset(TG_OrderU, 2) == 3
-        # a key without a stable hash is found among many deferred types
+        # a type with a `Union` is found among many deferred types
         @eval typegroup
             struct TG_ManyDeferred
                 $([:($(Symbol(:f, k))::NTuple{$k, TG_ManyDeferred}) for k in 1:40]...)
@@ -1159,7 +1157,7 @@ using Test
         @test !isdefined(@__MODULE__, :TG_LazyFail)
         tn = TG_LazyA.body.name
         @test !any(t -> t isa DataType && any(p -> p isa DataType && p.name.name === :TG_LazyFail, t.parameters),
-                   [tn.cache..., tn.linearcache...])
+                   [tn.cache...])
     end
 
 end

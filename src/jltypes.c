@@ -1354,68 +1354,16 @@ static jl_datatype_t *lookup_type_setvalue(jl_typename_t *tn, jl_value_t *key1, 
     }
 }
 
-// look up a type in a cache by linear search.
-// if found, returns the index of the found item. if not found, returns
-// ~n, where n is the index where the type should be inserted.
-// A comparison may compute a lazy supertype, which can append to (or regrow) this
-// cache, so reload it every step: entries are only appended, and keep their index.
-static ssize_t lookup_type_idx_linear(jl_typename_t *tn, jl_value_t **key, size_t n) JL_CANSAFEPOINT
-{
-    if (n == 0)
-        return -1;
-    for (size_t i = 0; ; i++) {
-        jl_svec_t *cache = jl_atomic_load_relaxed(&tn->linearcache);
-        if (i >= jl_svec_len(cache))
-            return ~(ssize_t)i;
-        jl_datatype_t *tt = jl_atomic_load_relaxed(&((_Atomic(jl_datatype_t*)*)jl_svec_data(cache))[i]);
-        if ((jl_value_t*)tt == jl_nothing)
-            return ~(ssize_t)i;
-        if (typekey_eq(tt, key, n))
-            return i;
-    }
-}
-
-static ssize_t lookup_type_idx_linearvalue(jl_typename_t *tn, jl_value_t *key1, jl_value_t **key, size_t n) JL_CANSAFEPOINT
-{
-    if (n == 0)
-        return -1;
-    for (size_t i = 0; ; i++) {
-        jl_svec_t *cache = jl_atomic_load_relaxed(&tn->linearcache);
-        if (i >= jl_svec_len(cache))
-            return ~(ssize_t)i;
-        jl_datatype_t *tt = jl_atomic_load_relaxed(&((_Atomic(jl_datatype_t*)*)jl_svec_data(cache))[i]);
-        if ((jl_value_t*)tt == jl_nothing)
-            return ~(ssize_t)i;
-        if (typekeyvalue_eq(tt, key1, key, n, 1))
-            return i;
-    }
-}
-
 static jl_value_t *lookup_type(jl_typename_t *tn JL_PROPAGATES_ROOT, jl_value_t **key, size_t n) JL_CANSAFEPOINT
 {
     JL_TIMING(TYPE_CACHE_LOOKUP, TYPE_CACHE_LOOKUP);
-    unsigned hv = typekey_hash(tn, key, n);
-    if (hv) {
-        return (jl_value_t*)lookup_type_set(tn, key, n, hv);
-    }
-    else {
-        ssize_t idx = lookup_type_idx_linear(tn, key, n);
-        return (idx < 0) ? NULL : jl_svecref(jl_atomic_load_relaxed(&tn->linearcache), idx);
-    }
+    return (jl_value_t*)lookup_type_set(tn, key, n, typekey_hash(tn, key, n));
 }
 
 static jl_value_t *lookup_typevalue(jl_typename_t *tn, jl_value_t *key1, jl_value_t **key, size_t n, int leaf) JL_CANSAFEPOINT
 {
     JL_TIMING(TYPE_CACHE_LOOKUP, TYPE_CACHE_LOOKUP);
-    unsigned hv = typekeyvalue_hash(tn, key1, key, n, leaf);
-    if (hv) {
-        return (jl_value_t*)lookup_type_setvalue(tn, key1, key, n, hv, leaf);
-    }
-    else {
-        assert(leaf);
-        ssize_t idx = lookup_type_idx_linearvalue(tn, key1, key, n);
-        return (idx < 0) ? NULL : jl_svecref(jl_atomic_load_relaxed(&tn->linearcache), idx);
-    }
+    return (jl_value_t*)lookup_type_setvalue(tn, key1, key, n, typekeyvalue_hash(tn, key1, key, n, leaf), leaf);
 }
 
 // returns 1 + the probe distance, or 0 if full
@@ -1509,21 +1457,6 @@ jl_svec_t *cache_rehash_set(jl_svec_t *a, size_t newsz)
     }
 }
 
-static void cache_insert_type_linear(jl_datatype_t *type, ssize_t insert_at) JL_CANSAFEPOINT
-{
-    jl_svec_t *cache = jl_atomic_load_relaxed(&type->name->linearcache);
-    assert(jl_is_svec(cache));
-    size_t n = jl_svec_len(cache);
-    if (n == 0 || jl_svecref(cache, n - 1) != jl_nothing) {
-        jl_svec_t *nc = jl_svec_fill(n < 4 ? 4 : n * 2, jl_nothing);
-        memcpy(jl_svec_data(nc), jl_svec_data(cache), sizeof(void*) * n);
-        jl_gc_write_atomic(type->name, type->name->linearcache, jl_svec_t, nc, release);
-        cache = nc;
-    }
-    assert(jl_svecref(cache, insert_at) == jl_nothing);
-    jl_svecset(cache, insert_at, (jl_value_t*)type); // todo: make this an atomic-store
-}
-
 #ifndef NDEBUG
 static int is_cacheable(jl_datatype_t *type)
 {
@@ -1536,22 +1469,9 @@ static int is_cacheable(jl_datatype_t *type)
 
 void jl_cache_type_(jl_datatype_t *type)
 {
-    JL_TIMING(TYPE_CACHE_INSERT, TYPE_CACHE_INSERT);
-    assert(is_cacheable(type));
-    jl_value_t **key = jl_svec_data(type->parameters);
-    int n = jl_svec_len(type->parameters);
-    unsigned hv = typekey_hash(type->name, key, n);
-    if (hv) {
-        assert(hv == type->hash);
-        // Type cache keys must be unique.
-        assert(jl_lookup_cache_type_(type) == NULL);
-        cache_insert_type_set(type, hv);
-    }
-    else {
-        ssize_t idx = lookup_type_idx_linear(type->name, key, n);
-        assert(idx < 0);
-        cache_insert_type_linear(type, ~idx);
-    }
+    // Type cache keys must be unique.
+    assert(jl_lookup_cache_type_(type) == NULL);
+    jl_cache_new_type_(type);
 }
 
 // Insert a type whose key no cached type has, without comparing it to the
@@ -1561,21 +1481,8 @@ void jl_cache_new_type_(jl_datatype_t *type)
 {
     JL_TIMING(TYPE_CACHE_INSERT, TYPE_CACHE_INSERT);
     assert(is_cacheable(type));
-    jl_value_t **key = jl_svec_data(type->parameters);
-    int n = jl_svec_len(type->parameters);
-    unsigned hv = typekey_hash(type->name, key, n);
-    if (hv) {
-        assert(hv == type->hash);
-        cache_insert_type_set(type, hv);
-    }
-    else {
-        jl_svec_t *cache = jl_atomic_load_relaxed(&type->name->linearcache);
-        size_t i, l = jl_svec_len(cache);
-        for (i = 0; i < l; i++)
-            if (jl_svecref(cache, i) == jl_nothing)
-                break;
-        cache_insert_type_linear(type, i);
-    }
+    assert(type->hash == typekey_hash(type->name, jl_svec_data(type->parameters), jl_svec_len(type->parameters)));
+    cache_insert_type_set(type, type->hash);
 }
 
 jl_datatype_t *jl_lookup_cache_type_(jl_datatype_t *type)
@@ -1944,17 +1851,8 @@ static int region_frame_level(jl_deferred_typecache_t *r, jl_datatype_t *t) JL_N
 // the slot of an entry of the index since committed or dropped
 #define REGION_INDEX_GONE ((void*)(uintptr_t)1)
 
-// Whether lookups of the key of `dt` go by hash: as in the cache, only a key
-// with a stable hash (`typekey_hash`) does, and then it is `dt->hash`
-static int region_hashed(jl_datatype_t *dt) JL_NOTSAFEPOINT
-{
-    return typekey_hash(dt->name, jl_svec_data(dt->parameters), jl_svec_len(dt->parameters)) != 0;
-}
-
 static void region_index_insert(jl_deferred_typecache_t *r, jl_datatype_t *dt) JL_NOTSAFEPOINT
 {
-    if (!region_hashed(dt))
-        return;
     size_t mask = r->indexsz - 1, i = dt->hash & mask;
     while (r->index[i] != NULL && r->index[i] != REGION_INDEX_GONE)
         i = (i + 1) & mask;
@@ -2108,8 +2006,8 @@ static jl_value_t *lookup_deferred_type(jl_deferred_typecache_t *r, jl_typename_
 restart:
     if (r == NULL || region_clean(r) || r->lows.len == 0)
         return NULL;
-    unsigned hv = r->index == NULL ? 0 : typekey_hash(tn, key, n);
-    if (hv != 0) {
+    if (r->index != NULL) {
+        unsigned hv = typekey_hash(tn, key, n);
         size_t gen = r->indexgen, mask = r->indexsz - 1;
         for (size_t i = hv & mask; r->index[i] != NULL; i = (i + 1) & mask) {
             jl_datatype_t *e = (jl_datatype_t*)r->index[i];
@@ -2126,8 +2024,7 @@ restart:
     size_t gen = r->indexgen;
     for (size_t j = 0; j < r->lows.len; j++) {
         jl_datatype_t *e = (jl_datatype_t*)jl_array_ptr_ref(r->list, j);
-        if (e != NULL && jl_is_datatype(e) && e->name == tn && jl_svec_len(e->parameters) == n &&
-                (r->index == NULL || !region_hashed(e)) && typekey_eq(e, key, n))
+        if (e != NULL && jl_is_datatype(e) && e->name == tn && jl_svec_len(e->parameters) == n && typekey_eq(e, key, n))
             return (jl_value_t*)e;
         if (r->indexgen != gen) // it built the index, which the rest must be looked up in
             goto restart;
@@ -2976,7 +2873,7 @@ static unsigned typekeyvalue_hash(jl_typename_t *tn, jl_value_t *key1, jl_value_
     return hash ? hash : 1;
 }
 
-void jl_precompute_memoized_dt(jl_datatype_t *dt, int cacheable)
+void jl_precompute_memoized_dt(jl_datatype_t *dt)
 {
     int istuple = (dt->name == jl_tuple_typename);
     dt->hasfreetypevars = 0;
@@ -3621,7 +3518,7 @@ static jl_value_t *inst_datatype_inner(jl_datatype_t *dt, jl_svec_t *p, jl_value
         JL_GC_POP();
         return NULL;
     }
-    jl_precompute_memoized_dt(ndt, cacheable);
+    jl_precompute_memoized_dt(ndt);
     // associate these parameters with the new type on
     // the stack, in case one of its field types references it.
     top.tt = (jl_datatype_t*)ndt;
@@ -4651,30 +4548,30 @@ void jl_init_types(void) JL_GC_DISABLED
     const static uint32_t datatype_atomicfields[1] = { 0x0000002a }; // (1<<1)|(1<<3)|(1<<5)
     jl_datatype_type->name->constfields = datatype_constfields;
     jl_datatype_type->name->atomicfields = datatype_atomicfields;
-    jl_precompute_memoized_dt(jl_datatype_type, 1);
+    jl_precompute_memoized_dt(jl_datatype_type);
 
     jl_typename_type->name = jl_new_typename_in(jl_symbol("TypeName"), core, 0, 1);
     jl_typename_type->name->wrapper = (jl_value_t*)jl_typename_type;
     jl_atomic_store_relaxed(&jl_typename_type->super, jl_any_type);
     jl_typename_type->parameters = jl_emptysvec;
-    jl_typename_type->name->n_uninitialized = 19 - 2;
-    jl_typename_type->name->names = jl_perm_symsvec(19, "name", "module", "singletonname",
+    jl_typename_type->name->n_uninitialized = 18 - 2;
+    jl_typename_type->name->names = jl_perm_symsvec(18, "name", "module", "singletonname",
                                                     "names", "atomicfields", "constfields",
-                                                    "wrapper", "Typeofwrapper", "cache", "linearcache",
+                                                    "wrapper", "Typeofwrapper", "cache",
                                                     "partial", "hash", "max_args", "n_uninitialized",
                                                     "flags", // "abstract", "mutable", "mayinlinealloc", "hiddenfields",
                                                     "max_methods", "constprop_heuristic",
                                                     "concrete_only", "hash_order");
-    const static uint32_t typename_constfields[1]  = { 0b0000110100001001011 }; // TODO: put back atomicfields and constfields in this list
-    const static uint32_t typename_atomicfields[1] = { 0b0000001001110000000 };
+    const static uint32_t typename_constfields[1]  = { 0b000011010001001011 }; // TODO: put back atomicfields and constfields in this list
+    const static uint32_t typename_atomicfields[1] = { 0b000000100110000000 };
     jl_typename_type->name->constfields = typename_constfields;
     jl_typename_type->name->atomicfields = typename_atomicfields;
-    jl_precompute_memoized_dt(jl_typename_type, 1);
-    jl_typename_type->types = jl_svec(19, jl_symbol_type, jl_any_type /*jl_module_type*/, jl_symbol_type,
+    jl_precompute_memoized_dt(jl_typename_type);
+    jl_typename_type->types = jl_svec(18, jl_symbol_type, jl_any_type /*jl_module_type*/, jl_symbol_type,
                                       jl_simplevector_type,
                                       jl_any_type/*jl_voidpointer_type*/, jl_any_type/*jl_voidpointer_type*/,
                                       jl_type_type, jl_simplevector_type, jl_simplevector_type,
-                                      jl_simplevector_type, jl_any_type,
+                                      jl_any_type,
                                       jl_any_type /*jl_long_type*/,
                                       jl_any_type /*jl_int32_type*/,
                                       jl_any_type /*jl_int32_type*/,
@@ -4692,7 +4589,7 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_methcache_type->name->names = jl_perm_symsvec(3, "cache", "", "");
     const static uint32_t methcache_atomicfields[1] = { 0b111 };
     jl_methcache_type->name->atomicfields = methcache_atomicfields;
-    jl_precompute_memoized_dt(jl_methcache_type, 1);
+    jl_precompute_memoized_dt(jl_methcache_type);
     jl_methcache_type->types = jl_svec(3, jl_any_type, jl_any_type/*voidpointer*/, jl_any_type/*int32*/);
 
     jl_methtable_type->name = jl_new_typename_in(jl_symbol("MethodTable"), core, 0, 1);
@@ -4705,7 +4602,7 @@ void jl_init_types(void) JL_GC_DISABLED
     const static uint32_t methtable_atomicfields[1] = { 0b100001 };
     jl_methtable_type->name->constfields = methtable_constfields;
     jl_methtable_type->name->atomicfields = methtable_atomicfields;
-    jl_precompute_memoized_dt(jl_methtable_type, 1);
+    jl_precompute_memoized_dt(jl_methtable_type);
     jl_methtable_type->types = jl_svec(6, jl_any_type, jl_methcache_type, jl_symbol_type, jl_any_type /*jl_module_type*/, jl_any_type, jl_any_type);
 
     jl_symbol_type->name = jl_new_typename_in(jl_symbol("Symbol"), core, 0, 1);
@@ -4715,7 +4612,7 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_symbol_type->name->n_uninitialized = 0;
     jl_symbol_type->name->names = jl_emptysvec;
     jl_symbol_type->types = jl_emptysvec;
-    jl_precompute_memoized_dt(jl_symbol_type, 1);
+    jl_precompute_memoized_dt(jl_symbol_type);
 
     jl_simplevector_type->name = jl_new_typename_in(jl_symbol("SimpleVector"), core, 0, 1);
     jl_simplevector_type->name->wrapper = (jl_value_t*)jl_simplevector_type;
@@ -4724,7 +4621,7 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_simplevector_type->name->n_uninitialized = 0;
     jl_simplevector_type->name->names = jl_emptysvec;
     jl_simplevector_type->types = jl_emptysvec;
-    jl_precompute_memoized_dt(jl_simplevector_type, 1);
+    jl_precompute_memoized_dt(jl_simplevector_type);
 
     // now they can be used to create the remaining base kinds and types
     jl_nothing_type = jl_new_datatype(jl_symbol("Nothing"), core, jl_any_type, jl_emptysvec,
@@ -5597,14 +5494,14 @@ void jl_init_types(void) JL_GC_DISABLED
     jl_svecset(jl_typename_type->types, 5, jl_voidpointer_type);
     jl_svecset(jl_typename_type->types, 6, jl_type_type);
     jl_svecset(jl_typename_type->types, 7, jl_type_type);
-    jl_svecset(jl_typename_type->types, 11, jl_long_type);
+    jl_svecset(jl_typename_type->types, 10, jl_long_type);
+    jl_svecset(jl_typename_type->types, 11, jl_int32_type);
     jl_svecset(jl_typename_type->types, 12, jl_int32_type);
-    jl_svecset(jl_typename_type->types, 13, jl_int32_type);
+    jl_svecset(jl_typename_type->types, 13, jl_uint8_type);
     jl_svecset(jl_typename_type->types, 14, jl_uint8_type);
     jl_svecset(jl_typename_type->types, 15, jl_uint8_type);
-    jl_svecset(jl_typename_type->types, 16, jl_uint8_type);
-    jl_svecset(jl_typename_type->types, 17, jl_bool_type);
-    jl_svecset(jl_typename_type->types, 18, jl_int32_type);
+    jl_svecset(jl_typename_type->types, 16, jl_bool_type);
+    jl_svecset(jl_typename_type->types, 17, jl_int32_type);
     jl_svecset(jl_methcache_type->types, 1, jl_long_type); // voidpointer
     jl_svecset(jl_methcache_type->types, 2, jl_long_type); // uint32_t plus alignment
     jl_svecset(jl_methtable_type->types, 3, jl_module_type);

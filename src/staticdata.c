@@ -996,7 +996,6 @@ static void jl_insert_into_serialization_queue(jl_serializer_state *s, jl_value_
     if (jl_is_typename(v)) {
         jl_typename_t *tn = (jl_typename_t*)v;
         defer_field_change((jl_value_t*)tn, (jl_value_t**)&tn->cache);
-        defer_field_change((jl_value_t*)tn, (jl_value_t**)&tn->linearcache);
         if (s->incremental) {
             assert(!jl_object_in_image((jl_value_t*)tn->module));
             assert(!jl_object_in_image((jl_value_t*)tn->wrapper));
@@ -2651,23 +2650,6 @@ static void jl_prune_type_cache_hash(jl_serializer_state *s, jl_typename_t *tn) 
     record_deferred_field_change(s, (jl_value_t**)&tn->cache, (jl_value_t*)cache_rehash_set(kept, sz));
 }
 
-static void jl_prune_type_cache_linear(jl_serializer_state *s, jl_typename_t *tn) JL_CANSAFEPOINT JL_GC_DISABLED
-{
-    jl_svec_t *cache = jl_atomic_load_relaxed(&tn->linearcache);
-    size_t l = jl_svec_len(cache), ins = 0, i;
-    jl_svec_t *kept = jl_alloc_svec(l);
-    for (i = 0; i < l; i++) {
-        jl_value_t *ti = jl_svecref(cache, i);
-        if (ti == jl_nothing)
-            break;
-        if (ptrhash_get(&serialization_order, ti) != HT_NOTFOUND)
-            jl_svecset(kept, ins++, ti);
-    }
-    while (ins < l)
-        jl_svecset(kept, ins++, jl_nothing);
-    record_deferred_field_change(s, (jl_value_t**)&tn->linearcache, (jl_value_t*)kept);
-}
-
 // Write the memory of an internal array, which nothing else references, only up to its
 // length instead of with all its spare capacity.
 static void trim_array_memory(jl_array_t *a) JL_GC_DISABLED
@@ -2752,7 +2734,6 @@ static void jl_prune_binding_backedges(jl_array_t *backedges) JL_CANSAFEPOINT JL
 static void jl_prune_idset(jl_serializer_state *s, jl_value_t **pkeys, jl_value_t **pkeyset, uint_t (*key_hash)(size_t, jl_value_t*)) JL_CANSAFEPOINT JL_GC_DISABLED
 {
     jl_svec_t *keys = (jl_svec_t*)*pkeys;
-    jl_genericmemory_t *keyset = (jl_genericmemory_t*)*pkeyset;
     size_t l = jl_svec_len(keys), i;
     arraylist_t keys_list;
     arraylist_new(&keys_list, 0);
@@ -2769,9 +2750,7 @@ static void jl_prune_idset(jl_serializer_state *s, jl_value_t **pkeys, jl_value_
     for (i = 0; i < keys_list.len; i++) {
         jl_binding_t *ref = (jl_binding_t*)keys_list.items[i];
         jl_svecset(keys2, i, ref);
-        // a set without an index (none of its keys has a hash) stays without one
-        if (keyset != (jl_genericmemory_t*)jl_an_empty_memory_any)
-            jl_smallintset_insert(&keyset2, NULL, key_hash, i, (jl_value_t*)keys2);
+        jl_smallintset_insert(&keyset2, NULL, key_hash, i, (jl_value_t*)keys2);
     }
     arraylist_free(&keys_list);
     // the pruned keys are not serialized
@@ -3423,7 +3402,6 @@ static void jl_save_system_image_to_stream(ios_t *f, jl_ji_header_t *h, jl_array
             else if (jl_is_typename(v)) {
                 jl_typename_t *tn = (jl_typename_t*)v;
                 jl_prune_type_cache_hash(&s, tn);
-                jl_prune_type_cache_linear(&s, tn);
             }
             else if (jl_is_method_instance(v)) {
                 jl_method_instance_t *mi = (jl_method_instance_t*)v;

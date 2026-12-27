@@ -50,7 +50,7 @@ for (T, c) in (
         (Core.MethodCache, [:cache, :var""]),
         (Core.TypeMapEntry, [:next, :min_world, :max_world]),
         (Core.TypeMapLevel, [:arg1, :targ, :name1, :tname, :list, :any]),
-        (Core.TypeName, [:cache, :linearcache, :Typeofwrapper, :max_args]),
+        (Core.TypeName, [:cache, :Typeofwrapper, :max_args]),
         (DataType, [:super, :types, :layout]),
         (Core.Memory, []),
         (Core.GenericMemoryRef, []),
@@ -9971,7 +9971,7 @@ let K = OrphanInProgress.K
     @test_throws TypeError K{String}
     tn = Array.body.body.name
     @test !any(t -> t isa DataType && any(p -> p isa DataType && p.name === K.body.name, t.parameters),
-               [tn.cache..., tn.linearcache...])
+               [tn.cache...])
     @test supertype(K{Int}).parameters[1] === Vector{K{Int}}
 end
 

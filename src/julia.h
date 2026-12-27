@@ -444,7 +444,7 @@ typedef struct JL_GC_TRACKED_TYPE _jl_method_t {
     jl_value_t *sig;
 
     // table of all jl_method_instance_t specializations we have
-    _Atomic(jl_value_t*) specializations; // allocated as [hashable, ..., NULL, linear, ....], or a single item
+    _Atomic(jl_value_t*) specializations; // svec with `nothing` at the end, or a single item
     _Atomic(jl_genericmemory_t*) speckeyset; // index lookup by hash into specializations
 
     jl_value_t *slot_syms; // compacted list of slot names (String)
@@ -670,8 +670,7 @@ typedef struct JL_GC_TRACKED_TYPE {
     // or a UnionAll accepting parameters to make an instantiation.
     jl_value_t *wrapper;
     _Atomic(jl_value_t*) Typeofwrapper;  // cache for Type{wrapper}
-    _Atomic(jl_svec_t*) cache;        // sorted array
-    _Atomic(jl_svec_t*) linearcache;  // unsorted array
+    _Atomic(jl_svec_t*) cache;        // hash table
     jl_array_t *partial;     // incomplete instantiations of this type
     intptr_t hash;
     _Atomic(int32_t) max_args;  // max # of non-vararg arguments in a signature with this type as the function
