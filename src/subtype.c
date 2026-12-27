@@ -5600,8 +5600,13 @@ static int lb_allows_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_UNROOTED,
 static jl_value_t *set_var_to_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_UNROOTED, jl_stenv_t *e, int R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     int offset = R ? -e->Loffset : e->Loffset;
-    if (offset == 0 && param != PARAM_NONE && !lb_allows_const(bb, v, e))
-        return jl_bottom_type;
+    if (offset == 0 && param != PARAM_NONE) {
+        JL_GC_PUSH1(&v);
+        int allowed = lb_allows_const(bb, v, e);
+        JL_GC_POP();
+        if (!allowed)
+            return jl_bottom_type;
+    }
     if (offset == 0 && (param == PARAM_NONE || (e->optional_element &&
             (jl_has_free_typevars(bb->var->ub) || jl_has_free_typevars(bb->ub) || jl_has_free_typevars(bb->lb))))) {
         // Only check that `v` fits, but don't set the variable. With PARAM_NONE, `v` is only the bound

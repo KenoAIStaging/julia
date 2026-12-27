@@ -1346,7 +1346,6 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
                         IRBuilder<> builder(call);
                         auto val_arg = cast<ConstantInt>(call->getArgOperand(1));
                         auto size_arg = cast<ConstantInt>(call->getArgOperand(2));
-                        uint8_t val = val_arg->getLimitedValue();
                         uint32_t size = size_arg->getLimitedValue();
                         for (unsigned idx = find_slot(offset); idx < nslots; idx++) {
                             auto &slot = slots[idx];
@@ -1356,7 +1355,7 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
                             if (slot.offset >= offset + size)
                                 break;
                             if (slot.isref) {
-                                assert(val == 0);
+                                assert(val_arg->isZero());
                                 StoreInst *store = builder.CreateAlignedStore(Constant::getNullValue(pass.T_prjlvalue), slot.slot, Align(sizeof(void*)));
                                 store->setOrdering(AtomicOrdering::NotAtomic);
                                 continue;
