@@ -2383,9 +2383,6 @@ end
     end
 end
 
-# disarm the watchdog, so that it does not kill whatever this process runs next (keep this last)
-close(threads_watchdog_timer)
-
 # Allocations on one thread must not be missing from the total while another one enables and
 # disables the GC (#64042)
 @noinline alloc100() = Memory{UInt8}(undef, 100)
@@ -2424,3 +2421,47 @@ end
 if threadpoolsize(:default) > 1
     @test gc_count_misses(1) == 0
 end
+
+# A thread that calls the GC while it is disabled stops for a collection that started before.
+# Returns `nothing` if the collection didn't start before.
+function gc_disabled_during_collection(delay)
+    # a `ccall` by name can have a safepoint, since it looks the function up
+    gc_collect, gc_enable, gc_is_enabled, gc_num =
+        cglobal.((:jl_gc_collect, :jl_gc_enable, :jl_gc_is_globally_enabled, :jl_gc_num))
+    ready, waited, disabled, done, stuck = Atomic{Int}(0), (Atomic{Bool}(false) for _ in 1:4)...
+    @threads :static for i in 1:3
+        atomic_add!(ready, 1)
+        while ready[] < 3
+            GC.safepoint()
+        end
+        i == 1 || atomic_add!(ready, 1) # no safepoint after this
+        t = time_ns()
+        if i == 1 # starts a collection, which waits for the other two threads
+            while ready[] < 5; end
+            ccall(gc_collect, Cvoid, (Cint,), 2)
+        elseif i == 2 # disables the GC, which waits for the end of a collection that has started
+            while time_ns() - t < delay; end
+            before = ccall(gc_num, Base.GC_Num, ()).total_time_to_safepoint
+            ccall(gc_enable, Cint, (Cint,), 0)
+            waited[] = ccall(gc_num, Base.GC_Num, ()).total_time_to_safepoint != before
+            ccall(gc_enable, Cint, (Cint,), 1)
+            done[] = true
+        else # only stops if it calls the GC while that is disabled
+            while !done[] && time_ns() - t < (disabled[] ? 10_000_000_000 : 1_000_000_000)
+                if ccall(gc_is_enabled, Cint, ()) == 0
+                    disabled[] = true
+                    ccall(gc_collect, Cvoid, (Cint,), 2)
+                end
+            end
+            stuck[] = disabled[] && !done[]
+        end
+    end
+    return stuck[] ? false : waited[] && disabled[] ? true : nothing
+end
+if threadpoolsize(:default) >= 3 && Base.USING_STOCK_GC
+    tries = (gc_disabled_during_collection(ms * 1_000_000) for ms in 1:100)
+    @test first(Iterators.filter(!isnothing, tries))
+end
+
+# disarm the watchdog, so that it does not kill whatever this process runs next (keep this last)
+close(threads_watchdog_timer)
