@@ -1297,7 +1297,8 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
     jl_value_t *t1 = x.typ;
     jl_value_t *t2 = y.typ;
     const jl_cgval_t oldx = x, oldy = y;
-   if (t1 != t2) {
+    // equal unions can be different objects, so don't compare the types by address
+    if (!jl_egal(t1, t2)) {
         // if they aren't the same type, use the expr type
         // to instantiate a union-split optimization
         x = update_julia_type(ctx, x, rt_hint, true);
@@ -1310,7 +1311,7 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
             return y;
         if (t2 == jl_bottom_type || (jl_is_concrete_type(t2) && !jl_subtype(t2, rt_hint)))
             return x;
-        if (t1 != t2 && jl_is_uniontype(rt_hint) && is_uniontype_anyunboxed(rt_hint)) {
+        if (!jl_egal(t1, t2) && jl_is_uniontype(rt_hint) && is_uniontype_anyunboxed(rt_hint)) {
             x = convert_julia_type_to_union(ctx, x, rt_hint, false);
             y = convert_julia_type_to_union(ctx, y, rt_hint, false);
             t1 = x.typ;
@@ -1321,7 +1322,7 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
         return y;
     if (t2 == jl_bottom_type)
         return x;
-    if (t1 != t2) {
+    if (!jl_egal(t1, t2)) {
         x = mark_julia_type(ctx, boxed(ctx, x), true, rt_hint);
         y = mark_julia_type(ctx, boxed(ctx, y), true, rt_hint);
         t1 = x.typ;
@@ -1333,7 +1334,7 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
     }
 
     Value *ifelse_result;
-    bool isboxed = t1 != t2 || !deserves_stack(t1);
+    bool isboxed = !jl_egal(t1, t2) || !deserves_stack(t1);
     Type *llt1 = isboxed ? ctx.types().T_prjlvalue : julia_type_to_llvm(ctx, t1);
     if (!isboxed) {
         if (type_is_ghost(llt1))
@@ -1456,7 +1457,7 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
                 boxed(ctx, x));
         setName(ctx.emission_context, ifelse_result, "ifelse_result");
     }
-    jl_value_t *jt = (t1 == t2 ? t1 : rt_hint);
+    jl_value_t *jt = (jl_egal(t1, t2) ? t1 : rt_hint);
     return mark_julia_type(ctx, ifelse_result, isboxed, jt);
 }
 
