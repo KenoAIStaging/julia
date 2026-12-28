@@ -1,0 +1,154 @@
+diff --git a/src/subtype.c b/src/subtype.c
+index 170517848e..0fccea351b 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -222,6 +222,9 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
+     // Nesting depth of Vararg element intersections, where disjoint types admit empty tuples.
+     // Each intersect_all starts a new scope.
+     int vararg_elements;
++    // While intersecting the members of a union in an invariant parameter with the other type
++    // there: the union and the other type (rooted by the caller)
++    jl_value_t *invariant_union, *invariant_other;
+ } jl_stenv_t;
+ 
+ // state manipulation utilities
+@@ -3664,6 +3667,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
+     e->intersecting = NULL;
+     e->Loffset = 0;
+     e->vararg_elements = 0;
++    e->invariant_union = e->invariant_other = NULL;
+     e->Lunions.depth = 0;      e->Runions.depth = 0;
+     e->Lunions.more = 0;       e->Runions.more = 0;
+     e->Lunions.used = 0;       e->Runions.used = 0;
+@@ -4451,7 +4455,10 @@ static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e,
+     jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
+     int savedepth = e->invdepth;
+     e->invdepth = depth;
++    jl_value_t *saved_other = e->invariant_other;
++    e->invariant_other = NULL;
+     jl_value_t *res = intersect_all(x, y, e);
++    e->invariant_other = saved_other;
+     e->invdepth = savedepth;
+     pop_unionstate(&e->Runions, &oldRunions);
+     if (bbprev) e->vars->prev = bbprev;
+@@ -4473,8 +4480,13 @@ static jl_value_t *intersect_union(jl_value_t *x, jl_uniontype_t *u, jl_stenv_t
+             e->vars = NULL;
+         }
+         jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
++        jl_value_t *saved_union = e->invariant_union, *saved_other = e->invariant_other;
++        e->invariant_union = (jl_value_t*)u;
++        e->invariant_other = x;
+         a = R ? intersect_all(x, u->a, e) : intersect_all(u->a, x, e);
+         b = R ? intersect_all(x, u->b, e) : intersect_all(u->b, x, e);
++        e->invariant_union = saved_union;
++        e->invariant_other = saved_other;
+         pop_unionstate(&e->Runions, &oldRunions);
+         if (vars) e->vars = vars;
+         jl_value_t *i = simple_join(a,b);
+@@ -4722,6 +4734,41 @@ static int check_unsat_bound(jl_value_t *t, jl_tvar_t *v, jl_stenv_t *e) JL_NOTS
+ 
+ static int intersect_var_ccheck_in_env(jl_value_t *xlb, jl_value_t *xub, jl_value_t *ylb, jl_value_t *yub, jl_stenv_t *e, int flip) JL_CANSAFEPOINT;
+ 
++// Whether a member of the union `u` other than the variable `var` contains the type `t`. With `maybe`, also
++// if one could contain `t` or a part of it, since it has type variables or is a tuple type like `t`.
++static int other_member_contains(jl_value_t *u, jl_tvar_t *var, jl_value_t *t, int maybe) JL_CANSAFEPOINT
++{
++    if (jl_is_uniontype(u))
++        return other_member_contains(((jl_uniontype_t*)u)->a, var, t, maybe) ||
++               other_member_contains(((jl_uniontype_t*)u)->b, var, t, maybe);
++    if (u == (jl_value_t*)var)
++        return 0;
++    if (jl_has_free_typevars(u))
++        return maybe;
++    return jl_subtype(t, u) ||
++           (maybe && jl_is_tuple_type(jl_unwrap_unionall(u)) && jl_is_tuple_type(jl_unwrap_unionall(t)));
++}
++
++// Whether `t` is below a member of `x` that nothing in the union `u` can contain but the variable `var`
++static int only_var_contains(jl_value_t *t, jl_value_t *x, jl_value_t *u, jl_tvar_t *var) JL_CANSAFEPOINT
++{
++    if (jl_is_uniontype(x))
++        return only_var_contains(t, ((jl_uniontype_t*)x)->a, u, var) ||
++               only_var_contains(t, ((jl_uniontype_t*)x)->b, u, var);
++    return !jl_has_free_typevars(x) && jl_subtype(t, x) && !other_member_contains(u, var, x, 1);
++}
++
++// Whether the union `u` can only be equal to `x` for one value of `u`, if its member `var` is below `t`:
++// `var` has to contain each member of `t`, unless another member of `u` contains it anyway.
++static int union_member_determined(jl_value_t *t, jl_value_t *x, jl_value_t *u, jl_tvar_t *var) JL_CANSAFEPOINT
++{
++    if (jl_is_uniontype(t))
++        return union_member_determined(((jl_uniontype_t*)t)->a, x, u, var) &&
++               union_member_determined(((jl_uniontype_t*)t)->b, x, u, var);
++    return !jl_has_free_typevars(t) &&
++           (other_member_contains(u, var, t, 0) || only_var_contains(t, x, u, var));
++}
++
+ static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
+ {
+     int innervar = 0;
+@@ -4812,6 +4859,23 @@ static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int
+         set_bound(&bb->ub, ub, b, e);
+         return (jl_value_t*)b;
+     }
++    if (param == PARAM_NONE && a == e->invariant_other && jl_has_free_typevars(a) && bb->lb != bb->ub &&
++        (!jl_has_free_typevars(ub) || obviously_egal(ub, bb->ub))) {
++        // A union with the member `b`, like `Union{Missing,b}`, has to be equal to `a`, for example
++        // `Union{Missing,T}`. `ub` is the part of the upper bound of `b` that is in `a`. So `b` is below `ub`,
++        // but only equal to it if `a` contains `ub` for each `T`.
++        JL_GC_PUSH1(&ub);
++        int determined = union_member_determined(ub, a, e->invariant_union, b);
++        if (!determined && !jl_has_free_typevars(ub)) {
++            // prefer a variable as the upper bound, if `ub` doesn't say more
++            jl_varbinding_t *bub = jl_is_typevar(bb->ub) ? lookup(e, (jl_tvar_t*)bb->ub) : NULL;
++            if (bub == NULL || !obviously_egal(bub->ub, ub))
++                set_bound(&bb->ub, ub, b, e);
++        }
++        JL_GC_POP();
++        if (!determined)
++            return (jl_value_t*)b;
++    }
+     bb->constraint_used = 1;
+     if (bb->constraintkind == 1) {
+         if (!jl_is_some_Type(ub) && !jl_is_uniontype(ub) && !jl_is_unionall(ub)) {
+diff --git a/test/subtype.jl b/test/subtype.jl
+index 83ddc73851..4b2e915aff 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -3780,6 +3780,36 @@ let A = Tuple{Real, Vector{S}} where S<:(Union{Nothing,U} where U<:Tuple{Real,Re
+     @test B{Int} <: typeintersect(B, A)
+ end
+ 
++# In an invariant parameter, `Union{Missing,V}` with `V<:Real` can be equal to `Union{Missing,W}` for many
++# types `V`, and not only for `V = Real`
++@testintersect(
++    Tuple{Any, Vector{Union{Missing,V}} where V<:Real},
++    Tuple{Vector{A}, Vector{Union{Missing,W}} where W<:A} where A,
++    Tuple{Vector{A}, Vector{Union{Missing,V}} where V<:Real} where A
++)
++@testintersect(
++    Tuple{Any, Vector{Union{Missing,Nothing,V}} where V<:Real},
++    Tuple{Vector{A}, Vector{Union{Missing,W}} where W<:A} where A,
++    Tuple{Vector{A}, Vector{Union{Missing,Nothing,V}} where V<:Real} where A
++)
++@testintersect(
++    Tuple{Any, Vector{Union{Missing,V}}, Vector{B}} where {B,V<:AbstractVector{B}},
++    Tuple{Vector{A}, Vector{Union{Missing,W}} where W<:A, Any} where A,
++    Tuple{Vector{A}, Vector{Union{Missing,V}}, Vector{B}} where {A,B,V<:AbstractVector{B}}
++)
++@testintersect(
++    Vector{Union{Missing,V}} where V<:Real,
++    Vector{Union{Missing,W}} where W<:Union{Integer,String},
++    Vector{Union{Missing,V}} where V<:Integer
++)
++# here, the other members determine the variable
++@test typeintersect(Vector{Union{Int,A}} where A<:Union{Int,Missing},
++                    Vector{Union{Missing,B}} where B) == Vector{Union{Int,Missing}}
++# inference uses the intersection of the argument types with the signature for the type of `y`
++union_member_bound(x::Vector{A}, y::(Vector{Union{Missing,V}} where V<:A)) where {A} = eltype(y)
++@eval call_union_member_bound(r) = union_member_bound(r[1], r[2]::$(Vector{Union{Missing,V}} where V<:Real))
++@test call_union_member_bound(Any[Real[1], Union{Missing,Int}[1]]) === Union{Missing,Int}
++
+ @testintersect(Tuple{T, Vararg{Tuple{T, Int}}} where T,
+                Tuple{Any, Vararg{Tuple{String, Float64}}},
+                Tuple{Any})

@@ -1,0 +1,10 @@
+#!/bin/bash
+# subcmp.sh MASTER NEXT [OPTIONS]: is there a case in which plain master is right within a second, and NEXT is wrong, slower than a second, or crashes?
+# Compares `<:`, typeintersect and method lookup. MASTER and NEXT are built trees (paths); MASTER should be the commit that NEXT is based on, and both need the same build options.
+# Takes ten minutes with 48 processes; options: --minutes M, --jobs J, --seed S (default: a new one each time), --only known,saved,new,isect. What each part does: the text at the top of subcmp-files/subcmp.py.
+# The report is in $TMPDIR/subcmp-out/NAME/report.txt. A line LOST, STOPPED, DIED, SLOW or STACK OVERFLOW is something to look at; the exit status is 1 if there is one.
+# If it is repaired, add the case to subcmp-files/known.jl and to test/subtype.jl. If it stays, add it to subcmp/known-losses.tsv with the branch behind it: listed cases, and new ones of the most frequent kind, are only counted.
+# Usual for `isect` at the end of December 2026: 2 to 5 new pairs in a run, in one direction or for odd types, and 2 to 15 of the most frequent kind. Many more, or one that stops or crashes, mean that something has changed.
+set -u; w() { (cd "$1" && pwd); }
+M=$(w "${1:?MASTER}"); N=$(w "${2:?NEXT}"); shift 2; O=${TMPDIR:-/tmp}/subcmp-out/$(basename "$N"); rm -rf "$O"; mkdir -p "$O"
+exec python3 -I -B "$(dirname "$(readlink -f "$0")")/subcmp-files/subcmp.py" "$M" "$N" "$O" "$@"

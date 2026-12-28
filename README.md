@@ -31,4 +31,6 @@ After a rebuild, before the push:
 3. `bin/cijobs TREE`: `test/clangsa`, `test/embedding`, `test/gcext` and `test/llvmpasses`, which `make test` does not run.
 4. Precompile some large packages and compare with a nightly build of the same master.
 
+5. `bin/subcmp MASTER NEXT`: compares `<:`, `typeintersect` and method lookup with a build of plain master, on known and on random types. It lists each case where master is right and `next` is not.
+
 Then push `next` with `--force-with-lease`, and a copy as `next-YYYYMMDD`.
