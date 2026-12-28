@@ -2375,6 +2375,13 @@ STATIC_INLINE int bitcast_addrspaces_valid(jl_value_t *to, jl_value_t *from) JL_
     return from_as == 0 || (from_as == 10 && (to_as == 11 || to_as == 12));
 }
 
+// `bitcast` needs types of the same width. Only a `Bool`, which has one bit, can also be cast
+// from and to types of 8 bits, since it is stored in a byte.
+STATIC_INLINE int jl_bitcast_size_matches(jl_datatype_t *from, jl_datatype_t *to) JL_NOTSAFEPOINT
+{
+    uint32_t nfrom = jl_datatype_nbits(from), nto = jl_datatype_nbits(to);
+    return nfrom == nto || (from == jl_bool_type && nto == 8) || (to == jl_bool_type && nfrom == 8);
+}
 JL_DLLEXPORT jl_value_t *jl_bitcast(jl_value_t *ty, jl_value_t *v) JL_CANSAFEPOINT;
 JL_DLLEXPORT jl_value_t *jl_pointerref(jl_value_t *p, jl_value_t *i, jl_value_t *align) JL_CANSAFEPOINT;
 JL_DLLEXPORT jl_value_t *jl_pointerset(jl_value_t *p, jl_value_t *x, jl_value_t *align, jl_value_t *i);
