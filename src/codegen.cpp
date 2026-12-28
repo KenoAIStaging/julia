@@ -2142,10 +2142,12 @@ struct JL_GC_TRACKED_TYPE jl_cgval_t {
     // - what is loaded from such an argument or result if it is passed by value, because the function doesn't
     //   store to this memory
     // - new objects and constants
+    // - φ-nodes and new structs that aren't objects, if it is set for all of the values that they are made of (see
+    //   `references_known`): LLVM can only replace them, or the references in them, by these values
     // It is not set for a reference that is loaded from another object, even if the type of that object is known:
     // LLVM can replace the load by a value that was stored there (test `stored_value` in Compiler/test/codegen.jl).
-    // Nor is it set for a type that comes from a check (`typeassert`, `PiNode`; `no_layout`), or for φ-nodes, which
-    // can have such a value (`phi_node`). If in doubt, leave it unset, which only makes the code slower.
+    // Nor is it set for a type that comes from a check (`typeassert`, `PiNode`; `no_layout`), or for φ-nodes with
+    // such a value (`phi_node`). If in doubt, leave it unset, which only makes the code slower.
     bool known_typ = false;
     // `V` points into an object: loads of references need `objref_slot`, unless `known_typ` is set
     bool interior = false;
@@ -7102,6 +7104,71 @@ static void emit_vi_assignment_unboxed(jl_codectx_t &ctx, jl_varinfo_t &vi, Valu
     }
 }
 
+static bool phinode_references_known(jl_codectx_t &ctx, jl_value_t *phi, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen) JL_CANSAFEPOINT;
+
+// Whether a value that is made of the `value` in the IR, which has this `type`, can have `known_typ`: like
+// `references_known`, but also for a statement that codegen hasn't seen yet, because it emits a φ-node before the values
+// that come from other blocks. `seen` are the statements (times two, plus `isboxed`) that it has looked at.
+static bool ir_references_known(jl_codectx_t &ctx, jl_value_t *value, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen) JL_CANSAFEPOINT
+{
+    if (!value) // undefined
+        return false;
+    if (jl_is_quotenode(value))
+        return jl_typeof(jl_quotenode_value(value)) == type;
+    if (jl_is_argument(value)) {
+        const jl_varinfo_t &vi = ctx.slots[jl_slot_number(value) - 1];
+        return vi.isArgument && !vi.boxroot && !vi.pTIndex && vi.value.typ == type && references_known(vi.value, isboxed);
+    }
+    if (!jl_is_ssavalue(value))
+        return false;
+    size_t id = ((jl_ssavalue_t*)value)->id - 1;
+    if (id >= ctx.ssavalue_assigned.size()) // allowed in dead code
+        return false;
+    if (ctx.ssavalue_assigned[id] && ctx.SAvalues[id].typ == type && references_known(ctx.SAvalues[id], isboxed))
+        return true;
+    jl_value_t *types = ctx.source->ssavaluetypes;
+    if (!jl_is_array(types) || jl_array_ptr_ref(types, id) != type)
+        return false;
+    if (is_contained(seen, 2 * id + isboxed)) // a loop: only the values that enter it matter
+        return true;
+    if (seen.size() == 16) // don't spend too much time on this
+        return false;
+    seen.push_back(2 * id + isboxed);
+    jl_value_t *stmt = jl_array_ptr_ref(ctx.code, id);
+    if (jl_is_phinode(stmt))
+        return phinode_references_known(ctx, stmt, type, isboxed, seen);
+    if (!jl_is_expr(stmt))
+        return false;
+    jl_expr_t *ex = (jl_expr_t*)stmt;
+    if (ex->head == jl_invoke_sym) // inference knows the type of the result without a check
+        return true;
+    if (ex->head != jl_new_sym || !jl_is_concrete_type(type))
+        return false;
+    if (isboxed)
+        return true;
+    jl_datatype_t *dt = (jl_datatype_t*)type;
+    size_t nf = jl_datatype_nfields(dt);
+    if (jl_expr_nargs(ex) != nf + 1) // a reference that isn't set is NULL
+        return false;
+    for (size_t i = 0; i < nf; i++) {
+        jl_value_t *ft = jl_field_type_concrete(dt, i);
+        bool isptr = jl_field_isptr(dt, i);
+        if ((isptr || jl_type_hasptr(ft)) && !ir_references_known(ctx, jl_exprarg(ex, i + 1), ft, isptr, seen))
+            return false;
+    }
+    return true;
+}
+
+static bool phinode_references_known(jl_codectx_t &ctx, jl_value_t *phi, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen)
+{
+    jl_array_t *values = (jl_array_t*)jl_fieldref_noalloc(phi, 1);
+    for (size_t i = 0; i < jl_array_nrows(values); i++) {
+        if (!ir_references_known(ctx, jl_array_ptr_ref(values, i), type, isboxed, seen))
+            return false;
+    }
+    return true;
+}
+
 static void emit_phinode_assign(jl_codectx_t &ctx, ssize_t idx, jl_value_t *r) JL_CANSAFEPOINT
 {
     jl_value_t *ssavalue_types = (jl_value_t*)ctx.source->ssavaluetypes;
@@ -7224,6 +7291,10 @@ static void emit_phinode_assign(jl_codectx_t &ctx, ssize_t idx, jl_value_t *r) J
         value_phi = PHINode::Create(vtype, jl_array_nrows(edges), "value_phi");
         value_phi->insertInto(BB, InsertPt);
         slot = mark_julia_type(ctx, value_phi, isboxed, phiType);
+    }
+    if (isboxed || !roots.empty()) {
+        SmallVector<size_t,16> seen{2 * (size_t)idx + isboxed};
+        slot.known_typ = phinode_references_known(ctx, r, phiType, isboxed, seen);
     }
     ctx.PhiNodes.push_back(std::make_tuple(slot, BB, dest, value_phi, roots, r));
     ctx.SAvalues[idx] = slot;

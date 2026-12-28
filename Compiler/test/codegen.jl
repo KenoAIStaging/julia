@@ -371,6 +371,71 @@ end
 @test egal_svecs()
 @test Core.svec(:a, :b) === Core.svec(:a, :b)
 
+# Broadcasting uses a φ-node for an array that is copied if it can be an alias of the destination. If all values of
+# a φ-node have a type that is known without a check, loads from it don't need `julia.objref_slot`. With that, LLVM
+# would not see that both arrays are the same in `a .+= 1`, and the loop would not be vectorized.
+add_one!(a) = (a .+= 1; nothing)
+add_one_reinterpret!(a) = (r = reinterpret(Int32, a); r .+= Int32(1); nothing)
+fill_either!(c, a, b) = (v = c ? (a, 1) : (b, 2); for i in eachindex(v[1]); v[1][i] = v[2]; end)
+function swap_loop!(a, b, k)
+    for i in 1:k
+        a[i] = b[i]
+        a, b = b, a
+    end
+end
+for (f, T) in ((add_one!, Tuple{Vector{Float64}}), (add_one!, Tuple{Matrix{Int}}), (add_one_reinterpret!, Tuple{Vector{UInt8}}),
+               (fill_either!, Tuple{Bool,Vector{Int},Vector{Int}}), (swap_loop!, Tuple{Vector{Int},Vector{Int},Int}))
+    @test !occursin("julia.objref_slot", get_llvm(f, T, true, false, false))
+end
+# The same for a reference in a new struct
+either_element!(a, b, c) = (t = (a, b); v = t[c ? 1 : 2]; for i in eachindex(v); v[i] += 1; end)
+@test !occursin("julia.objref_slot", get_llvm(either_element!, Tuple{Vector{Int},Vector{Int},Bool}, true, false, false))
+# But they need it if the type of one value comes from a check, also if the value comes from an earlier iteration of a
+# loop, or is in a struct
+function last_checked(r, x)
+    for i in 1:3
+        y = r[]
+        y isa typeof(x) && (x = y)
+    end
+    return x.x
+end
+@test occursin("julia.objref_slot", get_llvm(last_checked, Tuple{Base.RefValue{Any},Base.RefValue{String}}, true, false, false))
+checked_element(r, x, c) = (y = r[]; t = (y isa typeof(x) ? y : x, x); t[c ? 1 : 2].x)
+@test occursin("julia.objref_slot", get_llvm(checked_element, Tuple{Base.RefValue{Any},Base.RefValue{String},Bool}, true, false, false))
+# Otherwise, LLVM can load a reference before the check, where the object has a number.
+# In a subprocess, because the GC would crash.
+let str = """
+    mutable struct Num; n::Int; end
+    mutable struct Obj; o::Num; end
+    function load(f::F, r, x, z, b) where F
+        r[] = x # LLVM knows the size of this object
+        y = f(r, z)
+        GC.gc()
+        return b ? y : 1
+    end
+    r, z = Ref{Any}(), Obj(Num(1))
+    phi_pinode(r, z) = (y = r[]; w = y isa Obj ? y : z; w.o)
+    @assert load(phi_pinode, r, Num(4096), z, true) === z.o
+    phi_struct(r, z) = (y = r[]; t = y isa Obj ? (y, 1) : (z, 2); t[1].o)
+    @assert load(phi_struct, r, Num(4096), z, true) === z.o
+    phi_nested(r, z) = (y = r[]; t = y isa Obj ? ((y, 1), 1) : ((z, 2), 2); t[2] > 2 && (t = ((z, 3), 3)); t[1][1].o)
+    @assert load(phi_nested, r, Num(4096), z, true) === z.o
+    new_struct(r, z) = (y = r[]; t = (y isa Obj ? y : z, z); t[z.o.n > 1 ? 1 : 2].o)
+    @assert load(new_struct, r, Num(4096), z, true) === z.o
+    new_nested(r, z) = (y = r[]; y isa Obj || (y = z); t = ((y, 1), (z, 2)); t[z.o.n > 1 ? 1 : 2][1].o)
+    @assert load(new_nested, r, Num(4096), z, true) === z.o
+    """
+    @test success(`$(Base.julia_cmd()) -O2 --startup-file=no -e $str`)
+end
+
+# A φ-node can have a value from a block that is never reached, and that value need not exist
+let ci = copy(code_typed(identity, (Vector{Int},))[1][1]), T = Vector{Int}
+    ci.code = Any[Core.GotoNode(3), Core.GotoNode(3), Core.PhiNode(Int32[1, 2], Any[Core.Argument(2), Core.SSAValue(10)]), Core.ReturnNode(Core.SSAValue(3))]
+    ci.ssavaluetypes, ci.ssaflags, ci.slottypes = Any[Any, Any, T, Any], zeros(UInt32, 4), Any[Tuple{}, T]
+    ci.debuginfo, ci.parent = Core.DebugInfo(:none), nothing
+    @test Core.OpaqueClosure(ci; rettype=T, sig=Tuple{T}, nargs=1)([1]) == [1]
+end
+
 # issue #22582
 function issue22582!(a::AbstractArray, b)
     len = length(a)

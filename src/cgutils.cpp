@@ -160,6 +160,14 @@ static bool needs_objref_slot(const jl_cgval_t &x)
     return false;
 }
 
+// Whether a value that is made of `x` can have `known_typ`: either `x` itself is the reference (`isboxed`), or its
+// references become part of the value. In the latter case, `x` must not be an object, since the types of references
+// that are loaded from an object are not known.
+static bool references_known(const jl_cgval_t &x, bool isboxed)
+{
+    return x.constant || (x.known_typ && (isboxed || !x.isboxed));
+}
+
 // The address for a load of the one reference at `offset` in `x`, and for nothing else (see
 // `objref_slot_p11_func`)
 static Value *objref_slot(jl_codectx_t &ctx, const jl_cgval_t &x, size_t offset) JL_CANSAFEPOINT
@@ -4895,6 +4903,7 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
                 setName(ctx.emission_context, strct, arg_typename);
             }
 
+            bool known_typ = nargs >= nf; // a reference that isn't set is NULL
             for (unsigned i = 0; i < na; i++) {
                 jl_value_t *jtype = jl_svecref(sty->types, i); // n.b. ty argument must be concrete
                 jl_cgval_t fval_info = argv[i];
@@ -4904,6 +4913,8 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
                 fval_info = update_julia_type(ctx, fval_info, jtype);
                 if (fval_info.typ == jl_bottom_type)
                     return jl_cgval_t();
+                if (jl_field_isptr(sty, i) || jl_type_hasptr(jtype))
+                    known_typ &= references_known(fval_info, jl_field_isptr(sty, i));
                 if (type_is_ghost(lt))
                     continue;
                 Type *fty = julia_type_to_llvm(ctx, jtype);
@@ -5075,10 +5086,14 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
             }
             if (type_is_ghost(lt))
                 return mark_julia_const(ctx, sty->instance);
-            else if (init_as_value)
-                return mark_julia_type(ctx, strct, false, ty);
+            else if (init_as_value) {
+                jl_cgval_t ret = mark_julia_type(ctx, strct, false, ty);
+                ret.known_typ = known_typ;
+                return ret;
+            }
             else {
                 jl_cgval_t ret = mark_julia_slot(strct, ty, NULL, strct_ai, jl_gc_roots_t(std::move(inline_roots)));
+                ret.known_typ = known_typ;
                 if (is_promotable && promotion_point) {
                     ret.promotion_point = promotion_point;
                     ret.promotion_ssa = promotion_ssa;
