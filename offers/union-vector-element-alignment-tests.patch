@@ -1,0 +1,109 @@
+From 52c4d1046ef03030621baffae19b762035186afd Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 08:51:10 +0000
+Subject: [PATCH] codegen: Fix alignment of loads of a union with a SIMD vector
+
+On a CPU with AVX, this program crashes on 1.14.0-rc1 instead of printing `true`:
+
+```julia
+const V = NTuple{8,VecElement{Float64}}
+load(a, i) = a[i]
+v = ntuple(i -> VecElement(Float64(i)), 8)
+println(all(n -> load(fill!(Vector{Union{Nothing,V}}(undef, n), v), 1) === v, 1:20))
+```
+
+```
+signal 11 (128): Segmentation fault
+```
+
+The alignment of `V` is 64, but the GC aligns objects, and the data of a small
+array inside of one, only to 16 bytes. So codegen must not claim more than that,
+and `julia_alignment` has this limit. But the load of an element of a `Union` had
+the alignment of the type:
+
+```llvm
+  call void @llvm.memcpy.p0.p13.i64(ptr align 64 %immutable_union, ptr addrspace(13) align 64 %10, i64 64, i1 false)
+```
+
+LLVM can then use instructions that need an aligned address. Whether they crash
+depends on where the array happens to be.
+
+JuliaLang/julia#60353 lost the limit for elements of arrays when it moved the load
+to `typed_load`, which took the alignment from the type. At first, LLVM still copied
+such a value in pieces of 16 bytes, but no longer since JuliaLang/julia#60699.
+
+In 1.13 and before, fields of mutable objects lack the limit, too, and so do the
+functions that swap, replace or modify a field or an element. For example,
+`swapfield!(m, :x, v)` can crash on 1.12 and 1.13 if `x` is a `Union{Nothing,V}`.
+
+Apply the limit in `typed_load`, which does all of these loads now. Stores already
+have it, and so do accesses to values that aren't in a `Union`. The copy on the
+stack gets the same alignment, because the code that uses it doesn't expect more.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ Compiler/test/codegen.jl | 34 ++++++++++++++++++++++++++++++++++
+ src/cgutils.cpp          |  2 ++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/Compiler/test/codegen.jl b/Compiler/test/codegen.jl
+index 1a00a6b20f..80425289e1 100644
+--- a/Compiler/test/codegen.jl
++++ b/Compiler/test/codegen.jl
+@@ -1219,6 +1219,40 @@ struct Vec56937 x::NTuple{8, VecElement{Int}} end
+ x56937 = Ref(Vec56937(ntuple(_->VecElement(1),8)))
+ @test x56937[].x[1] == VecElement{Int}(1) # shouldn't crash
+ 
++# Objects and the data of arrays are aligned to 16 bytes, which can be less than the alignment of a
++# vector, so no access may claim more. This also applies to a vector in a `Union`.
++mutable struct UnionVecField{T}
++    a::Int
++    x::Union{Nothing,T}
++end
++@noinline get_union_vec(r) = r[]
++@noinline get_union_vec(m::UnionVecField) = m.x
++@noinline swap_union_vec!(r, v) = Core.memoryrefswap!(r, v, :not_atomic, true)
++@noinline swap_union_vec!(m::UnionVecField, v) = swapfield!(m, :x, v)
++@noinline replace_union_vec!(r, v, w) = Core.memoryrefreplace!(r, v, w, :not_atomic, :not_atomic, true)
++@noinline replace_union_vec!(m::UnionVecField, v, w) = replacefield!(m, :x, v, w)
++@noinline modify_union_vec!(r, v) = Core.memoryrefmodify!(r, (old, new) -> new, v, :not_atomic, true)
++@noinline modify_union_vec!(m::UnionVecField, v) = modifyfield!(m, :x, (old, new) -> new, v)
++@testset "Union with a vector of $(8N) bytes" for N in (4, 8)
++    T = NTuple{N,VecElement{Float64}}
++    U = Union{Nothing,T}
++    for R in (MemoryRef{U}, UnionVecField{T}), (f, t) in ((get_union_vec, Tuple{R}),
++            (swap_union_vec!, Tuple{R,U}), (replace_union_vec!, Tuple{R,U,U}), (modify_union_vec!, Tuple{R,U}))
++        accesses = filter(!contains(" = alloca "), split(get_llvm(f, t, true, false, false), '\n'))
++        @test maximum(parse(Int, m[1]) for l in accesses for m in eachmatch(r"\balign (\d+)", l)) <= 16
++    end
++    v, w = ntuple(i -> VecElement(Float64(i)), N), ntuple(i -> VecElement(Float64(-i)), N)
++    # if the sizes differ, some are only aligned to 16 bytes
++    refs = Any[x for n in 1:20 for x in (memoryref(fill!(Memory{U}(undef, n), v)), Ref(n), UnionVecField{T}(n, v))]
++    for r in filter(!Base.Fix2(isa, Ref{Int}), refs)
++        @test get_union_vec(r) === v
++        @test swap_union_vec!(r, w) === v
++        @test replace_union_vec!(r, w, v) == (old=w, success=true)
++        @test modify_union_vec!(r, w) == (v => w)
++        @test get_union_vec(r) === w
++    end
++end
++
+ # issue #56996
+ let
+    ()->() # trigger various heuristics
+diff --git a/src/cgutils.cpp b/src/cgutils.cpp
+index 1f905cccb6..e29fa11a86 100644
+--- a/src/cgutils.cpp
++++ b/src/cgutils.cpp
+@@ -2556,6 +2556,8 @@ static jl_cgval_t typed_load(jl_codectx_t &ctx, Value *ptr, Value *idx_0based, j
+         assert(jl_is_uniontype(jltype));
+         size_t fsz = 0, al = 0;
+         int union_max = jl_islayout_inline(jltype, &fsz, &al);
++        // `ptr` may point into an object, whose alignment is limited (see `julia_alignment`)
++        al = std::min(al, (size_t)JL_HEAP_ALIGNMENT);
+         Value *tindex = emit_load_tindex(ctx, ptindex, union_max, ai_ptindex ? ai_ptindex : ai);
+         Value *data = ptr;
+         jl_aliasinfo_t data_ai = ai;
+-- 
+2.56.0
+
