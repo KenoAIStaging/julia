@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""landed: put the branches of Trees.tsv whose pull request is merged into exclude.tsv, with the number of the pull request.
+Only if the merged version is the branch as it is now. Else it says what is different: then look at what the branch has beyond master."""
+import os,json,subprocess,concurrent.futures as cf
+D=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'
+T=[l.rstrip('\n').split('\t') for l in open(D+'Trees.tsv') if l[0]!='#']; have={l.split('\t')[0] for l in open(D+'exclude.tsv')}
+def pr(t):
+    r=subprocess.run(['gh','api',f'repos/JuliaLang/julia/pulls/{t[3]}','--jq','[.merged_at,.head.sha,.head.ref,.state]|@json'],capture_output=True,text=True)
+    return t,(json.loads(r.stdout) if r.returncode==0 else None)
+out=[]
+with cf.ThreadPoolExecutor(6) as ex:
+    for t,p in ex.map(pr,[t for t in T if t[3]]):
+        b=t[0].removeprefix('fix/')
+        if p is None: print(b,'PR',t[3],'could not be read')
+        elif p[0] and p[2]==t[0] and p[1]==t[1]: out.append((b,f'master has it (JuliaLang/julia {t[3]})')); print(b,'landed in',t[3])
+        elif p[0]: print(b,'PR',t[3],'is merged, but from',p[2],p[1][:10],'and the branch is at',t[1][:10])
+        elif p[3]=='closed': print(b,'PR',t[3],'was closed without a merge')
+with open(D+'exclude.tsv','a') as f:
+    for b,w in out:
+        if b not in have and 'fix/'+b not in have: f.write(f'{b}\t{w}\n')

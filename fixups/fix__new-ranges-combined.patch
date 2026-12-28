@@ -1,8 +1,28 @@
+diff --git a/base/abstractset.jl b/base/abstractset.jl
+index add485f62c..0757c3972d 100644
+--- a/base/abstractset.jl
++++ b/base/abstractset.jl
+@@ -21,10 +21,12 @@ _in_set(x, r::AbstractRange) = x !== missing && (x in r)::Bool
+ function _in_set(x::Real, r::AbstractRange{<:Real})
+     x in r || return false
+     iszero(x) || return true
+-    # `in` ignores the sign of a zero, so compare with the zero in `r`
++    # `in` ignores the sign of a zero, so compare with the zeros in `r`
+     eltype(r) <: Integer && return isequal(x, zero(eltype(r)))
+-    i = iszero(step(r)) ? 0 : round(Integer, (x - first(r)) / step(r))
+-    return isequal(x, r[begin + i])
++    f, st = _first_and_step(r)
++    n = iszero(st) ? 1 : _nearest_index((x - f) / st + 1, length(r))
++    # like `in`, look at the neighbours: they can round to zero, too, but to one of the other sign
++    return any(i -> isequal(x, r[begin - 1 + i]), max(n - 1, 1):min(n + 1, length(r)))
+ end
+ _in_set(itr) = Fix2(_in_set, itr)
+ 
 diff --git a/base/irrationals.jl b/base/irrationals.jl
-index 2aa0e7ca7a..d402cf50b7 100644
+index b4b989a6fa..d3f26fbc65 100644
 --- a/base/irrationals.jl
 +++ b/base/irrationals.jl
-@@ -388,7 +388,7 @@ function _twiceprecision_range(r::Union{_BitUnitRange,_BitStepRange})
+@@ -392,7 +392,7 @@ function _twiceprecision_range(r::Union{_BitUnitRange,_BitStepRange})
  end
  _twiceprecision_range(r::StepRangeLen{Float64,TwicePrecision{Float64},TwicePrecision{Float64}}) = r
  
@@ -11,7 +31,7 @@ index 2aa0e7ca7a..d402cf50b7 100644
      @eval begin
          Broadcast.broadcasted(style::Broadcast.DefaultArrayStyle{1}, ::typeof($op), r::$R, x::AbstractIrrational) =
              broadcasted(style, $op, _twiceprecision_range(r), x)
-@@ -396,20 +396,13 @@ for R in (_BitUnitRange, _BitStepRange), op in (:+, :-)
+@@ -400,20 +400,13 @@ for R in (_BitUnitRange, _BitStepRange), op in (:+, :-)
              broadcasted(style, $op, x, _twiceprecision_range(r))
      end
  end
@@ -38,10 +58,10 @@ index 2aa0e7ca7a..d402cf50b7 100644
  
  # align along = for nice Array printing
 diff --git a/test/ranges.jl b/test/ranges.jl
-index 37f2ec9db5..5c6d81b9ed 100644
+index 72f619f831..4a4a6d0d1c 100644
 --- a/test/ranges.jl
 +++ b/test/ranges.jl
-@@ -3261,10 +3261,12 @@ end
+@@ -3300,10 +3300,12 @@ end
              for f in (n -> range(x; step=st, length=n), n -> range(; stop=x, step=st, length=n))
                  r, u = f(5), f(L(5))
                  @test length(u) == 5
@@ -58,3 +78,26 @@ index 37f2ec9db5..5c6d81b9ed 100644
                  @test isempty(f(L(0)))
              end
          end
+diff --git a/test/sets.jl b/test/sets.jl
+index 689732641f..8677609b9f 100644
+--- a/test/sets.jl
++++ b/test/sets.jl
+@@ -1185,3 +1185,18 @@ end
+     @test sizehint!(set, 1; shrink = true) === set
+     @test sizehint!(set, 1; shrink = false) === set
+ end
++
++@testset "zeros in ranges of narrow floats as elements of a set" begin
++    # the index of the zero is wrong if the step is rounded to the type of the elements
++    for r in (range(Float16(-3), Float16(7), 10001), range(Float16(-3), Float16(7), 1000001),
++              StepRangeLen{Float16}(0.5, -2.0040883402140367e-5, 26817), LinRange{Float16}(-1, 1, 100001))
++        z = only(unique(filter(iszero, r)))
++        @test z in r && -z in r
++        @test issubset([z], r) && !issubset([-z], r)
++        @test !isdisjoint([z], r) && isdisjoint([-z], r)
++        @test isequal(intersect([z, -z], r), [z])
++    end
++    # there can be zeros of both signs
++    r = StepRangeLen{Float16}(-1e-10, 1e-10, 3)
++    @test issubset([0.0, -0.0], r)
++end

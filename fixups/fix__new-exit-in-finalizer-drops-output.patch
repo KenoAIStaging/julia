@@ -1,0 +1,12 @@
+diff --git a/test/atexit.jl b/test/atexit.jl
+index fc361d9628..5b168e64f5 100644
+--- a/test/atexit.jl
++++ b/test/atexit.jl
+@@ -180,6 +180,7 @@ using Test
+             @noinline garbage() = (named("a"); named("b"; f = () -> exit(7)); named("c"); nothing)
+             garbage()
+             GC.gc()
++            sleep(60) # another thread may run the finalizers, so don't end before it exits
+             """ => (7, "cba"),
+             # a finalizer that runs other finalizers
+             """

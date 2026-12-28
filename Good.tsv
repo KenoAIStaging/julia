@@ -17,8 +17,6 @@ fix/isect-bottom-in-bounds	05435aa5034a4207df8cdb7045dd02b7b7aec789
 fix/subtype-cycle-through-intersection	7ae915faa62d35b055adad27def1e75366ec5bb9
 fix/isect-self-containing-bounds	b7f910969ad2ec356bf6ddb28f815d7e243c47df
 fix/enternode-scope-use	94680bc20fdab557e0f85262fc4e3396951b8e78
-fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e
-fix/allocopt-memset-gap	c7e2946a45514b1ad316588f46759f95d474e0bd
 fix/isect-reopened-where	54ba56b64f249867dfe4b9295785740fb6cc9597
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79
@@ -88,7 +86,6 @@ fix/typegroup-redefinition	b9b2c6aa2a6c4300a0938c44eff38501b29175a6
 fix/subtype-chained-lower-bound	9c18b47350300d2f85f6a85a6c8e31b86a898188
 fix/precompile-cancel-workers	e94159db51b69a184f99eb199db54b4d114c70cd
 fix/memory-owner-load	0f5026555eb3543fdf7dd5cc17344c0157c6b210
-fix/sparam-empty-vararg-lift	add46ed21b8f1fc6d8e401084af2514fa8e27bf0
 fix/readnb-cancel-deadlock	07ac01f28b29122e1fb60765ad5bb3c8368b79da
 fix/phi-nest-ifelse-undef	fd8f06ad40280e3edfebfcc947cd4dacd5d2fc79
 fix/union-order-type	be035da46215fd92bc412c7180b35c22ef4ec97d
@@ -117,7 +114,6 @@ fix/global-order-conditional	352724a626e1e8b3b3da7dce4e4d4fc02e756650
 fix/precompile-exit-hang	8b38754f40ce31739b64d918a2b606de7db478d7
 fix/limit-type-size-bottom	59eb5ce1e99c17a7aeee0c19aa7c806e2b1b5f78
 fix/isect-vararg-lengths	a4607628312d31c3cd9c11b2be42e47407525e8e
-fix/isdefinedglobal-vararg	9b9120111a3ed798fc3b4c0e76321c62ae37d874
 fix/sparam-union-arm	7f7abac2675a8126e589164c484245ea0dbac248
 fix/undef-union-comments	1bf004daf4c8dde1b3ca1e8ca785165609da057c
 fix/generated-closure-error	3c6465271d4aee3e2e863c0072b43c26ae73a253
@@ -130,7 +126,7 @@ fix/irinterp-dead-return	d443cb5625c708f819f78b27fce4386b876602f2
 fix/irinterp-hang	506229af8be6da6f0cecdf0469a9169a25beed47
 fix/return-typevar-finally	221f27130f786d645ec538ca73ec752229a505f6
 fix/show-inference-frame	f8121f3a37a739fbc52b260f1e9dd0b471a8c17c
-fix/ifelse-equal-unions	cfb8b64a73553d8e8102c7b737ead10493ce4eb0
+fix/ifelse-equal-unions	bd5ad5aaa136d7859f48cb883a2d9820fd061498
 fix/mknode-flisp-location	d325a52e040855faff20806ca548f3b81a10fe0a
 fix/show-default-node	fdc32aca47a850be4eaaa17ab612d45f2b6ff7dc
 fix/mknode-location-inference	3b506360ad08c578ac4cec2171aa9d37710989a8
@@ -828,14 +824,13 @@ fix/issue-26320-fallback-repl-semicolon	9b3bdd8d700b7770383bca44623f2f8a0fdc6b1c
 fix/issue-29938-misnamed-entry-file	c345a0c5e475a1810b5903db73b9d074bee3750b
 fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c02323208
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f
-fix/new-ranges-combined	0c78d239abe9e95b5cec41073fe84b9cebb9b804
+fix/new-ranges-combined	1ca2fe2505ed4d45565be2a21c7c35f391054c92
 fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697
 fix/isect-bound-for-all-values	2d333c8ed6ad2285fa50690e2905a74e0d251d3c
 fix/isect-reachable-where	00d0cba729b0d6cf98bb6fda4402799b547c3af2
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66
 fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739
-fix/gc-disabled-safepoint	7b74d1d31b26d8f6e7a9bf5b65326efc36f4e7a4
-fix/gc-enable-conservative-full-sweep	9143a1adac828d39027f1aa288bc83708c2b8720
+fix/gc-enable-conservative-full-sweep	a1c1cd4e8e18fbca08133ffb3b1246e670cae5b2
 fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67
 fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c
 fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4
@@ -844,7 +839,6 @@ fix/subtype-length-below-variable	152674ee9a49dd339dde29974695e0410e9a7c56
 fix/subtype-value-lower-bound	49ca8919b6fce199046c9f6307c75e95f05abe53
 fix/isect-tuple-of-bottom	34d08e61073a317de5fcd9455e0fbfed0ae7bc3d
 fix/isect-nested-vararg-slow	4bbfaa0c5bf06fb6ee8f7796548a47b48cff74e4
-fix/bitcast-bool	56d338807fcbb49657d8e503da1d5e7c753cec06
 fix/printf-bigfloat-following	746e7e2d7c49b4e6d5c4e7a6c3ac239364e4d53a
 fix/isect-known-variable-bound	4d7b6e2e10ba75fb57a024677fb49cbd33d15bd3
 fix/new-backtrace-first-call-own-frame	027025de176b7c8fcbd5d6955ca6729af7beab03
@@ -908,3 +902,5 @@ fix/svec-ref-exception-type	c03e9fca871b95dc57e6e280bde140c16e737cb3
 fix/typename-throws	2be088e7ec7b237be6fb083587bf2f1904b30589
 fix/undef-sparam-scope	97a950e3b92d0c3dc3750e8a421b15f3223ae420
 fix/windows-uv-shutdown-race	e1048013cadab7e9ef70a32ab565176dc33e042c
+fix/isect-union-member-bound	46f419087115ce2f43f1938b69468b93a6366493
+fix/new-multiversioning-vector-abi-package-image	080803f70f8d6b1f69b224326bc9194a327b0a65

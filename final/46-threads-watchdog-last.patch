@@ -1,0 +1,36 @@
+From 2c2b93c6fde79ef2285c0a4680d16a55812498ca Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 09:48:54 +0000
+Subject: [PATCH] tests: Close the watchdog of the thread tests last
+
+Merging several branches left other tests behind it.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ test/threads_exec.jl | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/test/threads_exec.jl b/test/threads_exec.jl
+index fb18060ac9..7cc1eb8d0e 100644
+--- a/test/threads_exec.jl
++++ b/test/threads_exec.jl
+@@ -2426,9 +2426,6 @@ if threadpoolsize(:default) >= 3 && Base.USING_STOCK_GC
+     @test first(Iterators.filter(!isnothing, tries))
+ end
+ 
+-# disarm the watchdog, so that it does not kill whatever this process runs next (keep this last)
+-close(threads_watchdog_timer)
+-
+ # Allocations on one thread must not be missing from the total while another one enables and
+ # disables the GC (#64042)
+ @noinline alloc100() = Memory{UInt8}(undef, 100)
+@@ -2556,3 +2553,6 @@ threadpoolsize(:default) > 1 && @testset "defining a method while a generator ru
+     @eval m target(::Symbol) = 3
+     @test invokelatest(nmethods) == invokelatest(caller) == 3
+ end
++
++# disarm the watchdog, so that it does not kill whatever this process runs next (keep this last)
++close(threads_watchdog_timer)
+-- 
+2.56.0
+

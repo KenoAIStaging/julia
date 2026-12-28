@@ -8,3 +8,8 @@ subtype-union-state	master has the fix (JuliaLang/julia 66147 saves the position
 subtype-equal-var-lunions	master has the fix (JuliaLang/julia 66147, at the same place)
 simplify-union-outer-variable	contains type-hash-of-unions, which waits for a decision in #5; its own small commit breaks calls without it
 new-subtype-combined	calls that work on master fail with it: commits 1, 2, 3, 4 and 7 each lose right answers of `<:`, and it makes some queries much slower. What each commit corrects and loses: /workspace/triage/fixes/new-subtype-combined-losses.md
+bitcast-bool	master has it (JuliaLang/julia 66202)
+ifelse-returned-argument	master has it (JuliaLang/julia 66193)
+sparam-empty-vararg-lift	master has it (JuliaLang/julia 66195)
+isdefinedglobal-vararg	master has it (JuliaLang/julia 66194)
+gc-disabled-safepoint	master has it (JuliaLang/julia 66192)
