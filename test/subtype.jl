@@ -4152,6 +4152,18 @@ end
 let Y = Tuple{NTuple{N,Int},Ref{<:Val{N}}} where N
     @test Ref{Y} <: (Ref{Union{Y,Tuple{Tuple{Vararg{Int}},Ref{<:S}}}} where S)
 end
+
+# The intersection of these two types is too small, but has a part with a free variable. Without that part, this would be `false`.
+@eval isa_own_type(x::Vector{<:(Pair{X,Union{X,Missing}} where X)}) = x isa $(Vector{Pair{X,Union{X,Missing}} where X})
+@eval call_isa_own_type(r) = isa_own_type(r[]::$(Vector{Pair{X,Union{X,Y}} where X} where Y))
+@test call_isa_own_type(Ref{Any}((Pair{X,Union{X,Missing}} where X)[]))
+
+# This takes much longer if checks that fail leave their inner variables behind.
+let W(V) = Ref{Union{Ref{Union{Z,Y}} where Z,V}} where Y,
+    A = Tuple{Vector{Union{T,U}},Ref{T},Vector{Union{Missing,U}}} where {T,U<:Ref{T}},
+    B = Tuple{Vector{Union{S,V}},Ref{S},Vector{Union{Missing,V}}} where {V<:(Ref{<:Ref}),S<:Union{Ref{V},W(V)}}
+    @test typeintersect(B, A) !== Union{}
+end
 # The elements of a Vararg that can be empty don't define a static parameter
 const VarargOfFirst = Tuple{T,Vararg{T}} where T
 const RefNTuple = Ref{NTuple{N,T}} where {N,T}

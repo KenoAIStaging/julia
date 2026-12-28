@@ -217,6 +217,7 @@ static void set_ivar_slot(jl_ivarbinding_t *b, void *slot, jl_value_t *val) JL_N
     if (b->owner)
         jl_gc_wb(b->owner, slot, val);
     *(jl_value_t**)slot = val;
+    JL_GC_PROMISE_ROOTED(val); // `slot` is in `owner`, in a GC frame, or in a variable of the env
 }
 
 // an unfinished check of `x <: y`, or intersection of the var `x` with `y`
@@ -286,6 +287,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     jl_value_t *inputs[2];    // the top-level inputs (rooted by the caller)
     jl_typeenv_t *intersecting; // (var, type) pairs whose bound intersection is in progress
     int gave_up;              // has a check led back to itself? Then the intersection returns `y`
+    int8_t in_check;          // is there an unfinished check with `<:` in this intersection?
     jl_ccheck_t *cchecks;     // unfinished checks, innermost first
     // Used to represent the length difference between 2 vararg.
     // intersect(X, Y) ==> X = Y + Loffset
@@ -318,11 +320,12 @@ static void push_innervar(jl_varbinding_t *b, jl_value_t *v, jl_stenv_t *e) JL_C
     if (binding_has_innervar(b, (jl_tvar_t*)v))
         return;
     // `restore_env` resets the pointer to this array, but not its elements. So add `v` to a copy,
-    // else it would stay in the environment after a check that is undone. Checks within an
-    // intersection still leave it there, since some intersections lose a type without it.
+    // else it would stay in the environment after a check that is undone. `subtype_in_env` puts the
+    // result of a check into the old array. Outside of checks, an intersection still leaves `v`
+    // there, since some lose a type without it.
     if (b->innervars == NULL)
         b->innervars = jl_alloc_array_1d(jl_array_any_type, 0);
-    else if (!e->intersection)
+    else if (!e->intersection || e->in_check)
         b->innervars = jl_array_copy(b->innervars);
     jl_array_ptr_1d_push(b->innervars, v);
 }
@@ -4800,6 +4803,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->inputs[0] = e->inputs[1] = NULL;
     e->intersecting = NULL;
     e->gave_up = 0;
+    e->in_check = 0;
     e->cchecks = NULL;
     e->Loffset = 0;
     e->vararg_elements = 0;
@@ -5329,7 +5333,26 @@ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e2.Loffset = e->Loffset;
     e2.cchecks = e->cchecks;
     e2.gave_up = e->gave_up;
+    e2.in_check = 1;
+    // `finish_unionall` makes new arrays `innervars` in this check. If it isn't within another one,
+    // the old arrays get the result: the intersection can have saved an env with them, and some
+    // results are smaller if that one stays as it was.
+    int i = 0, nvars = current_env_length(e);
+    jl_value_t **innervars;
+    JL_GC_PUSHARGS(innervars, nvars);
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev)
+        innervars[i++] = (jl_value_t*)v->innervars;
     int sub = subtype_unless_unfinished(x, y, &e2, PARAM_NONE, 0);
+    i = 0;
+    for (jl_varbinding_t *v = e->vars; v != NULL; v = v->prev) {
+        jl_array_t *old = (jl_array_t*)innervars[i++];
+        if (old != NULL && old != v->innervars && !e->in_check) {
+            jl_array_del_end(old, jl_array_nrows(old));
+            jl_array_ptr_1d_append(old, v->innervars);
+            v->innervars = old;
+        }
+    }
+    JL_GC_POP();
     e->gave_up = e2.gave_up;
     free_stenv(&e2);
     return sub;
@@ -6585,7 +6608,7 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
             icount++;
         }
         if (root != vb) icount--;
-        if (root->innervars != NULL) {
+        if (root->innervars != NULL && !e->in_check) {
             jl_array_t *rinnervars = root->innervars;
             JL_GC_PROMISE_ROOTED(rinnervars);
             size_t len = jl_array_nrows(rinnervars);
@@ -6594,7 +6617,9 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
             if (icount < len)
                 jl_array_del_end(rinnervars, len - icount);
         }
-        else if (icount > 0) {
+        else if (root->innervars != NULL || icount > 0) {
+            // In a check, a saved env can have the old array, and its bounds can need the old
+            // elements
             root->innervars = jl_alloc_array_1d(jl_array_any_type, icount);
         }
         btemp = allvars;
