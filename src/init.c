@@ -373,7 +373,12 @@ void jl_exit_cleanup(int exitcode) JL_NO_SAFEPOINT_ANALYSIS
     }
     if (loop != NULL) {
         // TODO: consider uv_loop_close(loop) here, before shutdown?
+#ifndef _OS_WINDOWS_
+        // On Windows, this frees global state (such as TLS keys) that other threads may
+        // still be using, or that a starting thread is about to use. The OS reclaims all
+        // of it when the process exits.
         uv_library_shutdown();
+#endif
         // no JL_UV_UNLOCK(), since it is now torn down
     }
     jl_atomic_store_relaxed(&jl_exit_cleanup_done, 1);
