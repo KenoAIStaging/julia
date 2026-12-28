@@ -1,0 +1,14 @@
+diff --git a/src/ircode.c b/src/ircode.c
+index bf976c98bb..97f812f5ab 100644
+--- a/src/ircode.c
++++ b/src/ircode.c
+@@ -142,7 +142,8 @@ static void literal_val_id(rle_reference *rr, jl_ircode_state *s, jl_value_t *v)
+     }
+     else {
+         for (i = 0; i < l; i++) {
+-            if (jl_interchangeable(jl_array_ptr_ref(rs, i), v))
++            // `jl_egal` is part of `jl_interchangeable`, but inline, and nearly always false
++            if (jl_egal(jl_array_ptr_ref(rs, i), v) && jl_interchangeable(jl_array_ptr_ref(rs, i), v))
+                 return tagged_root(rr, s, i);
+         }
+     }

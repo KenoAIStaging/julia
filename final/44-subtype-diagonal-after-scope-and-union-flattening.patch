@@ -1,0 +1,460 @@
+From beedec06feb7a92455abfd1d4db97b042185493d Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:41:57 +0000
+Subject: [PATCH 1/2] subtype: Apply the diagonal rule after a variable's scope
+ has ended
+
+Since 1.11, `h` calls the wrong method here:
+
+```julia
+g(::NTuple{N,R}) where {N,R} = "one type"
+g(::Tuple) = "different types"
+
+struct Box; x::(Tuple{S,S,T} where {T,S<:T}); end
+h(b) = g(b.x)
+h(Box((1, 1, 2.0)))  # "one type", should be "different types"
+```
+
+Inference leaves out the second method, because this is `true`:
+
+```julia
+Tuple{Tuple{S,S,T} where {T,S<:T}} <: (Tuple{Tuple{R,R,R}} where R)
+```
+
+`R` occurs more than once, so it has to be concrete (the diagonal rule).
+Here, `T` becomes its lower bound, and `T` can be `Any`. When the scope of
+`R` ends, `subtype` marks `T` as a variable that has to be concrete, which
+is checked when the scope of `T` ends. But here that scope ends first, since
+the `where` of `R` is outside of the outer tuple, so nothing was checked.
+
+So when the scope of `T` ends, remember for `R` whether its lower bound can
+be abstract, by the same rule. Then these types give the same answer with
+and without the outer tuple.
+
+The mistake is much older. In this example, it was hidden up to 1.10, where
+the lower bound of `R` was `Union{S,T}`, which isn't concrete either. Since
+JuliaLang/julia#53034, that union is simplified to `T`. The following, where
+`T` isn't diagonal because of the `Vector`, was wrongly `true` in 1.0 too:
+
+```julia
+Tuple{Tuple{T,T,Vector{T}} where T} <: (Tuple{Tuple{R,R,Any}} where R)
+```
+
+An upper bound like `Vector{T}` counts as concrete here, because it is for each
+`T`. Without the outer tuple, it doesn't, so
+`Tuple{V,V,Ref{V}} where {T,V<:Vector{T}}` still isn't a subtype of
+`Tuple{S,S,Ref} where S`, although `V` can only be `Vector{T}` or `Union{}`.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/subtype.c   | 30 ++++++++++++++++++++++++++----
+ test/subtype.jl | 39 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 65 insertions(+), 4 deletions(-)
+
+diff --git a/src/subtype.c b/src/subtype.c
+index 30f70caa5b..d64b228560 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -105,6 +105,9 @@ typedef struct jl_varbinding_t {
+                         // rather than summed across consistency checks.
+     int8_t triangular;  // `jl_stenv_t.triangular` when this variable was introduced
+     int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete
++    int8_t lb_not_concrete; // 1 if `lb` is a left-side variable whose scope has ended (so it is
++                        // too late to set `concrete` for it), and which can stand for an
++                        // abstract type
+     int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
+                         // max_offset < 0 if this variable occurs outside VarargNum.
+     // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
+@@ -449,8 +452,8 @@ static int current_env_length(jl_stenv_t *e)
+ 
+ // Per-var saved env layout:
+ // [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned, concrete,
+-//  inv_certainty].
+-#define JL_SAVEDENV_BYTES_PER_VAR 11
++//  inv_certainty, lb_not_concrete].
++#define JL_SAVEDENV_BYTES_PER_VAR 12
+ 
+ // Combined covariance count used for diagonal-rule decisions: the max of the
+ // counter for the current consistency-check scope and the largest count
+@@ -464,7 +467,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
+ typedef struct {
+     int8_t *buf;
+     int rdepth;
+-    int8_t _space[88]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
++    int8_t _space[96]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+     jl_gcframe_t gcframe;
+     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
+ } jl_savedenv_t;
+@@ -525,6 +528,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
+         se->buf[j++] = v->pinned;
+         se->buf[j++] = v->concrete;
+         se->buf[j++] = v->inv_certainty;
++        se->buf[j++] = v->lb_not_concrete;
+         v = v->prev;
+     }
+     assert(i == nroots); (void)nroots;
+@@ -632,6 +636,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
+         v->pinned = se->buf[j++];
+         v->concrete = se->buf[j++];
+         v->inv_certainty = se->buf[j++];
++        v->lb_not_concrete = se->buf[j++];
+         v = v->prev;
+     }
+     assert(i == nroots); (void)nroots;
+@@ -2404,6 +2409,13 @@ static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **
+     return res;
+ }
+ 
++// Whether `t` is a single concrete type for given values of its variables, like `Int` or `Vector{T}`.
++static int is_single_type(jl_value_t *t) JL_NOTSAFEPOINT
++{
++    return is_leaf_bound(t) ||
++        (jl_is_datatype(t) && !((jl_datatype_t*)t)->name->abstract && !jl_is_tuple_type(t));
++}
++
+ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
+ {
+     u = unalias_unionall(u, e);
+@@ -2472,6 +2484,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
+                 ans = 0;
+             else if (vlb)
+                 vlb->concrete = 1;
++            else if (vb.lb_not_concrete)
++                ans = 0;
+         }
+         else if (!is_leaf_bound(concrete_lb)) {
+             ans = 0;
+@@ -2547,8 +2561,14 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
+             }
+             if (ub_has_var)
+                 btemp->ub = substitute_bound(btemp->ub, old_tvar, &new_tvar, outermost);
+-            if (lb_has_var)
++            if (lb_has_var) {
+                 btemp->lb = substitute_bound(btemp->lb, old_tvar, &new_tvar, outermost);
++                // If `btemp` turns out to be diagonal, its lower bound has to be concrete.
++                // `lookup` won't find this variable then, so apply the rule for
++                // `vb.concrete` (see above) now, and remember the result.
++                btemp->lb_not_concrete = !R && btemp->lb == new_tvar &&
++                    !(diagonal && is_leaf_typevar(u->var)) && !is_single_type(vb.ub);
++            }
+         }
+ 
+         if (new_tvar && btemp->innervars != NULL) {
+@@ -7589,6 +7609,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
+             me->buf[m+8] = 0;
+         if (!v->concrete)
+             me->buf[m+9] = 0;
++        if (!v->lb_not_concrete)
++            me->buf[m+11] = 0;
+         m = m + JL_SAVEDENV_BYTES_PER_VAR;
+         n = n + 3;
+         v = v->prev;
+diff --git a/test/subtype.jl b/test/subtype.jl
+index d914dd5b3f..bf5a81dab2 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -150,6 +150,34 @@ function test_diagonal()
+     @test !issub(Tuple{T, T, Ref{T}} where T>:Integer, Tuple{S, S, Ref{Q} where Q} where S)
+     @test !issub(Tuple{T, T, Ref{T}} where T>:Any, Tuple{S, S, Ref{Q} where Q} where S)
+ 
++    # the same if the scope of the variable on the left ends first
++    @test !issub(Tuple{Tuple{T, T, Ref{T}} where T}, Tuple{Tuple{S, S, Ref}} where S)
++    @test  issub(Tuple{Tuple{T, T, Ref{T}} where T<:Int}, Tuple{Tuple{S, S, Ref}} where S)
++    @test !issub(Tuple{Tuple{T, T, Ref{T}} where T>:Int}, Tuple{Tuple{S, S, Ref}} where S)
++    @test !issub(Tuple{Tuple{T, T} where T>:Integer}, Tuple{Tuple{S, S}} where S)
++    @test !issub(Tuple{Tuple{T, Ref{T}} where T>:Integer, Integer}, Tuple{Tuple{S, Ref}, S} where S)
++    @test !issub(Tuple{Tuple{Ref{T}, Vararg{T}} where T}, Tuple{Tuple{Ref, Vararg{S}}} where S)
++    @test  issub(Tuple{Tuple{T, T, T} where T}, Tuple{Tuple{S, S, S}} where S)
++    @test  issub(Tuple{Tuple{T, Ref{T}} where T}, Tuple{Tuple{S, Ref}} where S)
++    # `V` is `Vector{T}` or `Union{}`, but `Tuple{T}` can be abstract
++    @test  issub(Tuple{Tuple{V, V, Ref{V}} where {T, V<:Vector{T}}}, Tuple{Tuple{S, S, Ref}} where S)
++    @test !issub(Tuple{Tuple{V, V, Ref{V}} where {T, V<:Tuple{T}}}, Tuple{Tuple{S, S, Ref}} where S)
++    # `S` is above the second `T` only for the first member of the union, which doesn't match
++    @test  issub(Tuple{Tuple{T, T} where T<:Real, Tuple{Tuple{T, Ref{T}} where T>:Real, String}},
++                 Tuple{Tuple{S, S}, Q} where {S, Q<:Union{Tuple{Tuple{S, Any}, Int}, Tuple{Any, V} where V>:String}})
++
++    # `T` isn't diagonal in `X` and `Y`: (1, 1, 2.0) isa X
++    let X = Tuple{S, S, T} where {T, S<:T}, Y = Tuple{T, S, S} where {T, S<:T}
++        @test  issub(Tuple{Int, Int, Float64}, X)
++        @test !issub(X, Tuple{R, R, R} where R)
++        @test !issub(Tuple{X}, Tuple{Tuple{R, R, R}} where R)
++        @test !issub(Tuple{Y}, Tuple{Tuple{R, R, R}} where R)
++        @test !issub(Tuple{X, Int}, Tuple{Tuple{Vararg{R}}, Int} where R)
++        @test !issub(Tuple{Tuple{X}}, Tuple{Tuple{Tuple{R, R, R}}} where R)
++        @test  issub(Tuple{X}, Tuple{Tuple{R, R, Q}} where {R, Q})
++        @test  issub(Tuple{X{Int}}, Tuple{Tuple{R, R, R}} where R)
++    end
++
+     @test  issub(Tuple{T, T} where Int<:T<:Int, Tuple{T, T} where Int<:T<:Int)
+     @test  issub(Tuple{T, T} where T>:Int, Tuple{T, T} where T>:Int)
+     @test  issub(Tuple{Tuple{T, T} where T>:Int}, Tuple{Tuple{T, T} where T>:Int})
+@@ -200,6 +228,17 @@ function test_diagonal()
+     @test !issub(Tuple{3,4}, NTuple)
+ end
+ 
++struct ChainedFieldType
++    x::(Tuple{S, S, T} where {T, S<:T})
++end
++same_types(::NTuple{N, R}) where {N, R} = true
++same_types(::Tuple) = false
++call_same_types(b) = same_types(b.x)
++@testset "method for a field whose type has a non-diagonal variable" begin
++    @test call_same_types(ChainedFieldType((1, 1, 2)))
++    @test !call_same_types(ChainedFieldType((1, 1, 2.0)))
++end
++
+ # level 3: UnionAll
+ function test_3()
+     @test issub_strict(Vector{Int}, @UnionAll T Vector{T})
+-- 
+2.56.0
+
+
+From a06e9c0859707113abd24e6b19d1379f91e5db80 Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:41:58 +0000
+Subject: [PATCH 2/2] types: Don't make a variable diagonal when flattening a
+ `Union`
+
+A `Union` could lack values of one of its members:
+
+```julia
+julia> const Point = Union{Tuple{T,T}, Vector{T}} where T<:Real;
+
+julia> f(::Union{Nothing, Point}) = "point";
+
+julia> (1, 2.0) isa Point
+true
+
+julia> f((1, 2.0))
+ERROR: MethodError: no method matching f(::Tuple{Int64, Float64})
+```
+
+With a method for `Any`, that one was called instead. A field or an optional
+argument of this type rejected the value, too.
+
+Since JuliaLang/julia#49279, the constructor of `Union` replaces a member
+`Union{A, B} where T` with the two members `A where T` and `B where T`. That
+isn't always the same type. A variable that occurs more than once in covariant
+position is diagonal, which means that it only stands for concrete types,
+unless it also occurs in an invariant parameter. In `Point`, `T` can be `Real`
+because of the `Vector{T}`. In `Tuple{T,T} where T<:Real` it is diagonal, and
+both elements must have the same type.
+
+Keep such a member as it is, as in Julia 1.9. `Union{Nothing, Point}` is now
+printed as `Union{Nothing, Union{Tuple{T, T}, Vector{T}} where T<:Real}`. A
+member like `Union{Vector{T}, Matrix{T}} where T` is still replaced. The new
+check errs on the side of keeping a member: it adds up all occurrences of the
+variable in a component and in the bounds of the variables between, even if
+they are never used together.
+
+Inference is less precise for such a union now. If it merges the type with
+one that it doesn't contain, such as `Int`, the result is `Any`, as it already
+was for `Point` alone.
+
+This doesn't change that the intersection of `Point` and `Tuple` is
+`Tuple{T,T} where T<:Real`, which is too narrow in the same way
+(JuliaLang/julia#63345). Inference can use it for an `x::Union{Nothing, Point}`
+after a check of `x isa Tuple`, as it already did for an `x::Point`.
+
+1.10 to 1.14 have the same bug.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/jltypes.c        | 12 +++++--
+ src/julia_internal.h |  1 +
+ src/subtype.c        | 75 ++++++++++++++++++++++++++++++++++++++++++++
+ test/core.jl         | 42 +++++++++++++++++++++++++
+ 4 files changed, 128 insertions(+), 2 deletions(-)
+
+diff --git a/src/jltypes.c b/src/jltypes.c
+index 259a694be7..0daee4d6ff 100644
+--- a/src/jltypes.c
++++ b/src/jltypes.c
+@@ -986,6 +986,14 @@ JL_DLLEXPORT int jl_param_has_spellings(jl_value_t *t) JL_NOTSAFEPOINT
+     return 0;
+ }
+ 
++// Can this component of a `Union` be replaced by several, by switching the
++// UnionAll and the union in it?
++static int is_flattenable_unionall(jl_value_t *e)
++{
++    return jl_is_unionall(e) && jl_is_uniontype(jl_unwrap_unionall(e)) &&
++           jl_unionall_distributes((jl_unionall_t*)e);
++}
++
+ static int count_union_components(jl_value_t **types, size_t n, int widen)
+ {
+     size_t i, c = 0;
+@@ -996,7 +1004,7 @@ static int count_union_components(jl_value_t **types, size_t n, int widen)
+             c += count_union_components(&u->a, 1, widen);
+             e = u->b;
+         }
+-        if (widen && jl_is_unionall(e) && jl_is_uniontype(jl_unwrap_unionall(e))) {
++        if (widen && is_flattenable_unionall(e)) {
+             jl_uniontype_t *u = (jl_uniontype_t*)jl_unwrap_unionall(e);
+             c += count_union_components(&u->a, 2, widen);
+         }
+@@ -1017,7 +1025,7 @@ static void flatten_type_union(jl_value_t **types, size_t n, jl_value_t **out, s
+             flatten_type_union(&u->a, 1, out, idx, widen);
+             e = u->b;
+         }
+-        if (widen && jl_is_unionall(e) && jl_is_uniontype(jl_unwrap_unionall(e))) {
++        if (widen && is_flattenable_unionall(e)) {
+             // flatten this UnionAll into place by switching the union and unionall
+             jl_uniontype_t *u = (jl_uniontype_t*)jl_unwrap_unionall(e);
+             size_t old_idx = *idx;
+diff --git a/src/julia_internal.h b/src/julia_internal.h
+index 8ca229064d..06d2e3c9d8 100644
+--- a/src/julia_internal.h
++++ b/src/julia_internal.h
+@@ -1022,6 +1022,7 @@ JL_DLLEXPORT jl_value_t *jl_rewrap_unionall(jl_value_t *t, jl_value_t *u) JL_CAN
+ JL_DLLEXPORT jl_value_t *jl_rewrap_unionall_(jl_value_t *t, jl_value_t *u) JL_CANSAFEPOINT;
+ jl_value_t* jl_substitute_datatype(jl_value_t *t, jl_datatype_t * x, jl_datatype_t * y) JL_CANSAFEPOINT;
+ int jl_count_union_components(jl_value_t *v) JL_NOTSAFEPOINT;
++int jl_unionall_distributes(jl_unionall_t *u) JL_NOTSAFEPOINT;
+ JL_DLLEXPORT jl_value_t *jl_nth_union_component(jl_value_t *v JL_PROPAGATES_ROOT, int i) JL_NOTSAFEPOINT;
+ int jl_find_union_component(jl_value_t *haystack, jl_value_t *needle, unsigned *nth) JL_NOTSAFEPOINT;
+ jl_datatype_t *jl_new_abstracttype(jl_value_t *name, jl_module_t *module,
+diff --git a/src/subtype.c b/src/subtype.c
+index d64b228560..1d6f37fd8b 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -5576,6 +5576,81 @@ static int var_occurs_inside(jl_value_t *v, jl_tvar_t *var, int want_inv) JL_NOT
+     return var_occurs_inside_walk(v, 0, NULL, &ctx);
+ }
+ 
++typedef struct {
++    jl_tvar_t *var;
++    int count;
++} count_covariant_ctx_t;
++
++static int count_covariant_visit(jl_value_t *v, int pos, jl_typeenv_t *binders, void *ctx_) JL_NOTSAFEPOINT
++{
++    count_covariant_ctx_t *ctx = (count_covariant_ctx_t*)ctx_;
++    if (v == (jl_value_t*)ctx->var) {
++        if (pos & JL_WALK_INVARIANT)
++            return 1;
++        // the element type of a `Vararg` can match many times
++        ctx->count += (pos & JL_WALK_VARARG) ? 2 : 1;
++        return 0;
++    }
++    if (jl_is_unionall(v) && ((jl_unionall_t*)v)->var == ctx->var)
++        return -1; // shadowed
++    if (jl_is_known_closed(v))
++        return -1;
++    return 0;
++}
++
++JL_TYPE_WALKER(count_covariant_walk, count_covariant_visit)
++
++// the number of times that `var` occurs in covariant position in `v`, or -1 if
++// it also occurs in invariant position
++static int count_covariant(jl_value_t *v, jl_tvar_t *var) JL_NOTSAFEPOINT
++{
++    count_covariant_ctx_t ctx = { var, 0 };
++    return count_covariant_walk(v, 0, NULL, &ctx) ? -1 : ctx.count;
++}
++
++// Can `var` be diagonal if a component of the union `t` is wrapped in it alone?
++// `count` is the number of its occurrences in the bounds of the variables between
++// `var` and `t`. This is conservative: not all of the occurrences need to be used
++// together, and the component may not use the variables in between.
++static int maybe_diagonal_in_component(jl_value_t *t, jl_tvar_t *var, int count) JL_NOTSAFEPOINT
++{
++    while (1) {
++        if (jl_is_uniontype(t)) {
++            if (maybe_diagonal_in_component(((jl_uniontype_t*)t)->a, var, count))
++                return 1;
++            t = ((jl_uniontype_t*)t)->b;
++        }
++        else if (jl_is_unionall(t) && jl_is_uniontype(jl_unwrap_unionall(t))) {
++            jl_unionall_t *ua = (jl_unionall_t*)t;
++            int nlb = count_covariant(ua->var->lb, var);
++            int nub = count_covariant(ua->var->ub, var);
++            count += (nlb > 0 ? nlb : 0) + (nub > 0 ? nub : 0);
++            if (ua->var == var)
++                return count > 1; // shadowed
++            t = ua->body;
++        }
++        else {
++            int n = count_covariant(t, var);
++            return n >= 0 && count + n > 1;
++        }
++    }
++}
++
++// Is `Union{A, B} where T` the same type as `Union{A where T, B where T}`? Not
++// if `T` occurs more than once in `A`, and in invariant position only in `B`:
++// then it is diagonal in `A where T`, but not in the former (see
++// `subtype_unionall`). The answer 0 is conservative.
++int jl_unionall_distributes(jl_unionall_t *u) JL_NOTSAFEPOINT
++{
++    while (1) {
++        if (unionall_body_occurs_inv(u) && maybe_diagonal_in_component(u->body, u->var, 0))
++            return 0;
++        if (!jl_is_unionall(u->body))
++            return 1;
++        u = (jl_unionall_t*)u->body;
++    }
++}
++
+ static jl_value_t *omit_bad_union(jl_value_t *u, jl_tvar_t *t) JL_CANSAFEPOINT
+ {
+     if (!jl_has_typevar(u, t))
+diff --git a/test/core.jl b/test/core.jl
+index 3c53b2b66d..34bc5ae01e 100644
+--- a/test/core.jl
++++ b/test/core.jl
+@@ -10371,6 +10371,48 @@ let T = TypeVar(:T)
+     @test Union{T, a} == Union{a, T} == Union{T, Int64, Vector}
+ end
+ 
++# This transform must not make a variable diagonal in one component that is not
++# diagonal in the whole, because it occurs in invariant position in another one.
++let Pt = Union{Tuple{T,T}, Vector{T}} where T<:Real
++    f(::Nothing) = 1
++    f(::Union{Nothing, Pt}) = 2
++    f(::Any) = 3
++    @test (1, 2.0) isa Pt
++    @test (1, 2.0) isa Union{Nothing, Pt}
++    @test f((1, 1)) == f((1, 2.0)) == f([1]) == 2
++    @test f((1, "")) == f(Any[1]) == 3
++    @test Pt <: Union{Nothing, Pt} == Union{Pt, Nothing}
++    @test Union{Union{Nothing, Pt}, Missing} == Union{Nothing, Union{Missing, Pt}}
++    @test Union{Pt, Vector{Int}, Tuple{Int, Float64}} === Pt
++    @test Union{Nothing, Union{Tuple{Real, Real}, Vector{T}} where T<:Real} == Union{Nothing, Pt}
++end
++let V = Vector{T} where T<:Real
++    for (X, x) in Any[
++            (Union{Tuple{Vararg{T}}, Vector{T}} where T, (1, 2.0)),
++            (Union{Tuple{Tuple{T}, Union{T, Nothing}}, Type{T}} where T, ((1,), 2.0)),
++            # diagonal in a bound
++            (Union{S, Vector{T}} where {T, S<:Tuple{T, T}}, (1, 2.0)),
++            (Union{Tuple{T, S}, Vector{T}} where {T, S<:T}, (1, 2.0)),
++            # the invariant occurrence is in a bound
++            (Union{Tuple{T, T}, Set{S}} where {T, S<:Vector{T}}, (1, 2.0)),
++            # inside another `Union` and `where`
++            (Union{Vector{T}, Union{Tuple{S, S, T, T}, Vector{S}} where S} where T, (1, 2.0, 1, 2.0)),
++            ]
++        @test x isa X
++        @test x isa Union{Nothing, X}
++        @test x isa Union{X, Nothing}
++        @test X <: Union{Nothing, X}
++        # also as a parameter of another type
++        @test Tuple{typeof(x)} <: Tuple{Union{Nothing, X}}
++    end
++    # it still applies where it makes no difference
++    @test Union{Nothing, Union{T, Vector{T}} where T<:Real} === Union{Nothing, Real, V}
++    @test Union{Nothing, Union{Tuple{T, T}, Tuple{T}} where T} ===
++        Union{Nothing, Tuple{T} where T, Tuple{T, T} where T}
++    @test Union{Nothing, Union{Tuple{T, T, Vector{T}}, Vector{T}} where T<:Real} ===
++        Union{Nothing, V, Tuple{T, T, Vector{T}} where T<:Real}
++end
++
+ # Vector/Memory with Type{Union{}} elements: the element layout aliases the
+ # typeof(Union{}) singleton (cf. normalize_typeofbottom_layout_alias), so the
+ # elements are stored inline with zero size and reads produce the value
+-- 
+2.56.0
+

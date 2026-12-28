@@ -1,2 +1,54 @@
 # branch in "Don't merge yet" that can go in here	title
 sroa-box-store	optimizer: Run an inlined finalizer once, after the last use (after finalizer-insert-point)
+# branches that no overview lists: with an issue of their own in the fork (#9 to #41), then without one
+licm-barrier	llvm-julia-licm: Don't hoist write barriers that may read an undefined object (fork issue 9)
+setjmp-noduplicate	codegen: Don't let LLVM duplicate the `setjmp` of a `try` (fork issue 10)
+loop-condition-nothrow	inference: Fix `nothrow` of a condition that changes its type in a loop (fork issue 11)
+recursive-throw-in-try	inference: Fix variables in `catch` after a recursive call that throws (fork issue 12)
+recursive-splat	inference: Infer a splat again when more is known about `iterate` (fork issue 13)
+stale-escape-flags	inference: Clear all effect flags of a call when it is visited again (fork issue 15)
+splat-iterate-result	inference: Fix splats if `iterate` returns something else than a 2-tuple (fork issue 16)
+stale-finalizer-effects	inference: Fix the effects of a finalizer that is still being inferred (fork issue 17)
+escape-missed-escapes	EscapeAnalysis: Account for more ways in which an object escapes (fork issue 18)
+effect-free-returned-object	EscapeAnalysis: Test objects that are known elsewhere (fork issue 19)
+constant-condition-not-bool	optimizer: Don't evaluate a constant condition that is not a `Bool` (fork issue 21)
+namedtuple-mutation-free	types: Don't call the abstract type `NamedTuple` mutation-free (fork issue 22)
+svec-identity-free	types: Don't call `SimpleVector` identity-free (fork issue 23)
+atomic-replace-undef	codegen: Fix a failed atomic replace storing into an undefined field (fork issue 24)
+getfield-dynamic-order	codegen: Check the atomic order of `getfield` if the field is not known (fork issue 25)
+splat-dropped-iterate	inference: Keep all `iterate` calls of a splat (fork issue 26)
+global-order-pair	inference: Compare the two orders of `replaceglobal!` and `setglobalonce!` (fork issue 27)
+memoryref-order-nothrow	tfuncs: Check the order of a memory access without bounds check (fork issue 28)
+finalizer-older-holder	optimizer: Don't finalize an object that is held from an earlier iteration (fork issue 29)
+sroa-order-argument	optimizer: Don't remove `isdefined` and `getfield` calls that throw (fork issue 30)
+cfunction-dispatch-world	codegen: Run `@cfunction($f)` in the latest world (fork issue 31)
+coverage-block-order	codegen: Fix lines that ran but are not covered (fork issue 32)
+reset-region-typeof	llvm-cancellation-lowering: Don't end the reset region at `julia.typeof` (fork issue 33)
+compile-all-static-parameters	Compiler: Fix missing code with `--compile=all` (fork issue 34)
+overwritten-method-ambiguity	gf: Notice ambiguities with a method that replaced another one (fork issue 35)
+pointer-element-nothrow	inference: Check the element type of `pointerref` and `pointerset` (fork issue 37)
+limited-irinterp	inference: Fix internal error for a recursion that is widened (fork issue 38)
+intrinsic-wrong-nargs	codegen: Don't fail for an intrinsic with a wrong number of arguments (fork issue 39)
+checked-div-exct	inference: Fix the exception type of checked division (fork issue 40)
+opaque-closure-insert-checks	inlining: Insert the type checks of opaque closure calls (fork issue 41)
+applicable-stale-answer	inference: Don't keep an old answer of `applicable`
+assume-effects-block-jumps	inference: Keep `GC.@preserve` in a block with `@assume_effects`
+cached-generator-source-world	runtime: Don't use invalidated code of a generator in newer worlds
+const-prop-aliased-argument	inference: Fix internal error for an argument that aliases a field of another one
+gcd-lcm-mixed-signs	intfuncs: Fix `gcd`, `lcm` and `gcdx` of `typemin` and an unsigned integer
+generated-code-world	inference: Fix stale code if a method is defined while a generator runs
+invalidate-unfinished-caller	inference: Fix a crash when a method is defined while other threads infer
+irce-start-past-bound	pipeline: Keep `IRCE` away from loops that may start past their bound
+irce-wrapping-index	pipeline: Keep `IRCE` away from loops with an index that may wrap around
+irinterp-phi-after-loop	irinterp: Refine types after a loop if a `PhiNode` loses an edge
+nextpow-overflow	intfuncs: Throw if the result of `nextpow` overflows
+optimized-opaque-closure-compile-min	runtime: Fix a crash for opaque closures from optimized IR with `--compile=min`
+prepend-generator-terminates	array: Don't assume that `prepend!` terminates
+pushfirst-abstractvector-items	array: Fix `pushfirst!` of several items for other vector types
+recompile-other-cache-owner	gf: Don't count the code of other cache owners as recompilation
+rem-roundup-integer	div: Fix `rem(x, y, RoundUp)` for unsigned integers and `typemin`
+sparam-failed-match	subtype: Forget type parameters of a match that failed
+svec-ref-exception-type	tfuncs: Fix the exception type of `Core._svec_ref`
+typename-throws	inference: Don't assume that `typename` never throws
+undef-sparam-scope	inlining: Report an undefined type parameter as such
+windows-uv-shutdown-race	Don't call `uv_library_shutdown` at exit on Windows

@@ -1,0 +1,13 @@
+diff --git a/Compiler/test/irpasses.jl b/Compiler/test/irpasses.jl
+index 45a9ba71e7..aa3867217d 100644
+--- a/Compiler/test/irpasses.jl
++++ b/Compiler/test/irpasses.jl
+@@ -3280,7 +3280,7 @@ end
+     sig = Tuple{
+         Compiler.IRCode, Int, Int, Compiler.SSADefUse, Compiler.InliningState,
+         Compiler.LazyDomtree, Compiler.LazyPostDomtree,
+-        Compiler.CallInfo,
++        Compiler.CallInfo, Bool,
+     }
+     src = code_typed1(Compiler.try_resolve_finalizer!, sig)
+     # `finalizer_stmt` should be narrowed to `Expr` so `length(finalizer_stmt.args) >= 4`

@@ -1,0 +1,31 @@
+diff --git a/Compiler/test/inference.jl b/Compiler/test/inference.jl
+index 2450f451dc..f29fbe246d 100644
+--- a/Compiler/test/inference.jl
++++ b/Compiler/test/inference.jl
+@@ -7899,26 +7899,6 @@ Base.@assume_effects :foldable function irinterp_cycle(k, y)
+ end
+ @test Base.infer_return_type(y -> irinterp_cycle(1, y)[3], (Int,)) === Tuple{NTuple{3,Int}}
+ 
+-# irinterp must terminate if a type in a loop can always be refined one level deeper (`x`), or if
+-# constants depend on each other (`n`), but it must not stop before other refinements got
+-# everywhere: `r` is refined for each of `c`, `b` and `a`
+-Base.@assume_effects :foldable function irinterp_cycle(k, y)
+-    x = nothing
+-    n = 1
+-    a = b = c = 0
+-    r = ((a, b, c),)
+-    for i in 1:y
+-        x = (x, k)
+-        n = (1, (n,))[k]
+-        r = ((a, b, c),)
+-        a = Core.ifelse(i > 1, b, 0)
+-        b = Core.ifelse(i > 1, c, 0)
+-        c = (i, :a)[k]
+-    end
+-    return x, n, r
+-end
+-@test Base.infer_return_type(y -> irinterp_cycle(1, y)[3], (Int,)) === Tuple{NTuple{3,Int}}
+-
+ # irinterp must refine `PhiNode`s that lose an edge, also after a loop. If that makes `k` a constant,
+ # there are constants that depend on each other (`n`) again.
+ Base.@assume_effects :foldable function irinterp_phi_after_loop(flag, y)

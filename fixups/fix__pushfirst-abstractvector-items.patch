@@ -1,0 +1,15 @@
+diff --git a/base/array.jl b/base/array.jl
+index 42399042ac..acef739f9b 100644
+--- a/base/array.jl
++++ b/base/array.jl
+@@ -1610,8 +1610,8 @@ function prepend!(a::Vector{T}, x::AbstractVector{<:T}, y::AbstractVector{<:T},
+     return a
+ end
+ 
+-# growing at the front moves the data of `a`, so copy an array that shares it first
+-prepend!(a::AbstractVector, iter) = _prepend!(a, IteratorSize(iter), unalias(a, iter))
++# growing at the front moves the data of a `Vector`, so copy an array that shares it first
++prepend!(a::AbstractVector, iter) = _prepend!(a, IteratorSize(iter), a isa Vector ? unalias(a, iter) : iter)
+ pushfirst!(a::AbstractVector, iter...) = prepend!(a, iter)
+ function prepend!(a::AbstractVector, iter...)
+     _any_shares_memory(a, iter) && return _add_copies!(prepend!, a, reverse(iter))

@@ -14,12 +14,12 @@ fix/uninhabited-field-layout	d5d0a89fd10fcdbb352ff6020be5a73a247aba8f	#5	66100	t
 fix/compact-phic	936a5f26dee39f999726e60b346ecfa5de456d6e	#5	66042	optimizer: Fix stale references to code that compaction removes
 fix/method-instance-dispatchtuple	fe24ea0a7c49b8e50bf399edf8d51dbb594eb4e9	#5	66055	gf: Reject abstract signatures in `Base.method_instance`
 fix/isect-bottom-in-bounds	05435aa5034a4207df8cdb7045dd02b7b7aec789	#5		subtype: Don't count bounds of other variables in the check for `Union{}`
-fix/subtype-cycle-through-intersection	f5cdd7a678d76e588349a0593ad0bd2974ebfa95	#5		subtype: Give up on an intersection that leads back to itself
-fix/isect-self-containing-bounds	b55bcec9f8214b33ccbf584af6ff4b7672f24774	#5		subtype: Don't rule out types that are their own parameter
+fix/subtype-cycle-through-intersection	7ae915faa62d35b055adad27def1e75366ec5bb9	#5		subtype: Give up on an intersection that leads back to itself
+fix/isect-self-containing-bounds	b7f910969ad2ec356bf6ddb28f815d7e243c47df	#5		subtype: Don't rule out types that are their own parameter
 fix/enternode-scope-use	94680bc20fdab557e0f85262fc4e3396951b8e78	#5		codegen: Count the scope of an `EnterNode` as a use
 fix/ifelse-returned-argument	30500fb476821d056740a47363acb4b64b2a8b4e	#5	66193	codegen: Fix garbage when the result of `setfield!` or `ifelse` is used twice
 fix/allocopt-memset-gap	c7e2946a45514b1ad316588f46759f95d474e0bd	#5		AllocOpt: Don't drop a memset that begins in an unused field
-fix/isect-reopened-where	6376abdd1c926b94dbd34af46f540fac34cbb7ea	#5		subtype: Recognize a repeated `where` in endless intersections
+fix/isect-reopened-where	54ba56b64f249867dfe4b9295785740fb6cc9597	#5		subtype: Recognize a repeated `where` in endless intersections
 fix/datatype-layout-lazy	7cc7a3f78f50b8425cbd20b10d5c23057796e65a	#5		runtime_internals: Compute a missing layout instead of throwing
 fix/memory-null-pointer	591bb4df8849205701650926d5cd34f84cdeeb79	#5		codegen: Don't assume that the data pointer of a `Memory` isn't null
 fix/gc-loaded-docs	5b144b01668d1715a920111fbe610ed6f7dd2085	#5		devdocs: Document `julia.gc_loaded`
@@ -40,7 +40,7 @@ fix/unionall-captured-identity	1a05cb9a4e9ef43309c3c1bf74690f4a72ed92cf	#5		comp
 fix/value-sparam-bound	a0669391f91307326ab7e771f01376e62522fe12	#5		inference: Fix static parameters whose bound is another static parameter
 fix/intersect-typevar-error	28f3860f9646c6c976c7f0d63242cd4036d58501	#5		typeintersect: Handle invalid bounds of type variables
 fix/sparam-empty-bound	61153515fc37ec1dc0260cbf4373524cf4b43ac2	#5		subtype: Don't rely on a parameter in a bound that `Union{}` meets
-fix/isect-circular-inner-var-bounds	9df47839ceff1bd987b4ac15cbafd75bc7020d5e	#5		subtype: Break circles in the bounds of inner variables
+fix/isect-circular-inner-var-bounds	6e779752034dd891b9f71f73f5c45c187f2c5695	#5		subtype: Break circles in the bounds of inner variables
 fix/ccall-vecelement-struct	0374691a68c3ef7dd857400dfd84ff22d055328d	#5		ccall: Don't pass a struct of `VecElement`s like a vector
 fix/const-union-vector	e6a1466c64b96258c3c69ee821fe480ae76bdd90	#5		codegen: Fix crash for a constant with a union of SIMD vectors
 fix/atomic-memory-alignment	27cd1e21a14cec14f7631ece6a42c166ff9634e2	#5		datatype: Fix assertion for `AtomicMemory` with SIMD vectors
@@ -145,7 +145,7 @@ fix/isdefined-bits-field	be3ad436e81a48b6b8fc6084e7fab743f0efee6f	#5		inference:
 fix/sroa-new-ssa-assert	d6daef9ce6c1fdc8e191f03e9b142df3dafbd315	#5		optimizer: Fix internal error in SROA for φ-nodes with a single edge
 fix/sroa-self-field-leaf	ca67d428f07e0ebc73ccace78f8d1699151aec66	#5		optimizer: Fix internal error in SROA when a field is stored back
 fix/sroa-box-store	e6bd4e31870d2954db413a86124617ac441a9075	#5		optimizer: Run an inlined finalizer once, after the last use (after finalizer-insert-point)
-fix/new-collect-float-unitrange-memory-corruption	dd9e0584a691fbcad9d4d17c67a5c0073de30d5d	#7	66105	ranges: Count the steps to iterate a `UnitRange` of floats
+fix/new-collect-float-unitrange-memory-corruption	dd9e0584a691fbcad9d4d17c67a5c0073de30d5d	#7		ranges: Count the steps to iterate a `UnitRange` of floats
 fix/issue-56057-unchecked-div-effects	be99ef71baa7019cb40eee2e18565dbb80405681	#7		inference: Taint `:noub` for unchecked integer division
 fix/issue-59094-generator-unknown-vararg-length	80377825777cb110b58a2c53e88b265b3b5879f2	#7		inference: Don't run a generator that uses an unknown `Vararg` length
 fix/issue-32531-where-param-function-name	57a82de8e6d472b38780ca4cdfcf78bcccb1d582	#7		JuliaLowering: Reject function names that are also static parameters
@@ -830,8 +830,8 @@ fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c0232
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f	#7		rtutils: Number type variables named `_` in `jl_static_show`
 fix/new-ranges-combined	0c78d239abe9e95b5cec41073fe84b9cebb9b804	#7		combined: issue-58138-float-range-length-types, new-range-unsigned-length-negative-integer-step, new-range-bigint-index-product-overflow, new-range-arithmetic-small-step-overflow, new-float-range-integer-step-overflow, new-float-range-integer-step-index-product-overflow, new-float-range-integer-step-slice-step-overflow, new-rational-range-divided-by-integer-float, issue-47812-broadcast-scale-range, new-range-sum-unsigned-length-negative-start
 fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697	#7		combined: new-inference-diagonal-argument-type, new-inference-diagonal-sparam-bound, new-inference-diagonal-asserted-type, new-inference-diagonal-field-type-v2
-fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25	#5		subtype: Fix empty intersections due to bounds with inner variables
-fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0	#5		subtype: Look for a variable in its bounds through a `where`, too
+fix/isect-bound-for-all-values	2d333c8ed6ad2285fa50690e2905a74e0d251d3c	#5		subtype: Fix empty intersections due to bounds with inner variables
+fix/isect-reachable-where	00d0cba729b0d6cf98bb6fda4402799b547c3af2	#5		subtype: Look for a variable in its bounds through a `where`, too
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66	#5		subtype: Try all choices after an empty `Vararg` intersection
 fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739	#5	66198	Printf: Fix missing digits of `%p` with the `0` flag
 fix/gc-disabled-safepoint	7b74d1d31b26d8f6e7a9bf5b65326efc36f4e7a4	#5	66192	gc: Stop for a running collection if the GC is disabled
@@ -846,7 +846,7 @@ fix/isect-tuple-of-bottom	34d08e61073a317de5fcd9455e0fbfed0ae7bc3d	#5		subtype: 
 fix/isect-nested-vararg-slow	4bbfaa0c5bf06fb6ee8f7796548a47b48cff74e4	#5		subtype: Don't give the length of an empty `Vararg` two values
 fix/bitcast-bool	56d338807fcbb49657d8e503da1d5e7c753cec06	#5	66202	
 fix/printf-bigfloat-following	746e7e2d7c49b4e6d5c4e7a6c3ac239364e4d53a	#5		Printf: Keep room for what follows a long `BigFloat`
-fix/isect-known-variable-bound	12611208a36258ffb1b021528d99d79c1beb266c	#5		typeintersect: Don't restrict T by the bound of a C<:T
+fix/isect-known-variable-bound	4d7b6e2e10ba75fb57a024677fb49cbd33d15bd3	#5		typeintersect: Don't restrict T by the bound of a C<:T
 fix/new-backtrace-first-call-own-frame	027025de176b7c8fcbd5d6955ca6729af7beab03	#7		backtrace: Don't show `backtrace` itself the first time
 fix/new-libgit2-delete-branch-after-close-segfault	138d998d1fda9bc59ddbf1be7cad4ad196b90c77	#7		LibGit2: Check if the repository of an object is closed
 fix/new-dates-iterate-long-range-32bit	36a75d8f9488568938860e77954620b60bc1a864	#7		Dates: Fix loops over ranges with 2^31 or more elements on 32-bit systems
@@ -856,3 +856,55 @@ fix/new-multiversioning-atomic-op-loop-parallel-image	b4302cd99697a41dec32110d06
 fix/new-toml-cache-misses-quick-change	d70aef1754a582d530a1e867b901cbcb935abdf0	#7		loading: Notice quick changes of project and manifest files
 fix/new-sigterm-hang-while-collecting	db7346030b5c481e6dbbe4cafa10c14bb7fa2579	#7		signals: Let the main thread finish a wait for the GC before an exit
 fix/new-distributed-worker-ignores-sigint	aed6c416849c6b5df15ed744ad074aa3e2dc6769	#7		signals: Deliver a ^C whose episode ends before the dispatch
+fix/new-exit-on-signal-stack-crash	4fa59fba6b541f3f158c8966edd27883cfcf60df	#7		signals: Let the main thread leave the signal stack before an exit
+fix/licm-barrier	191349f032de683eb0b355999a5c5dc7cee3e129	#5		llvm-julia-licm: Don't hoist write barriers that may read an undefined object (fork issue 9)
+fix/setjmp-noduplicate	f6478f4dfde1bdd131ee70aef956a0451c6638e0	#5		codegen: Don't let LLVM duplicate the `setjmp` of a `try` (fork issue 10)
+fix/loop-condition-nothrow	b710abdc060b8053b13451fe7e7c11bf7d79c801	#5		inference: Fix `nothrow` of a condition that changes its type in a loop (fork issue 11)
+fix/recursive-throw-in-try	2a55e511ab6d90f989796193ab7c9633e2b487a3	#5		inference: Fix variables in `catch` after a recursive call that throws (fork issue 12)
+fix/recursive-splat	974438a6836909c108605edf6bcdf74d34ef8d5c	#5		inference: Infer a splat again when more is known about `iterate` (fork issue 13)
+fix/stale-escape-flags	9371fee33f6979b21108e9df9880a69b6db1cc66	#5		inference: Clear all effect flags of a call when it is visited again (fork issue 15)
+fix/splat-iterate-result	f2611e16a7c3c4368261559826f1e729c7f5e8d5	#5		inference: Fix splats if `iterate` returns something else than a 2-tuple (fork issue 16)
+fix/stale-finalizer-effects	d2e38c1c4ff88acc26f463c1146f2f3c8ca243cc	#5		inference: Fix the effects of a finalizer that is still being inferred (fork issue 17)
+fix/escape-missed-escapes	4f69ac35225fe031d21c1e7f17bb317b3374e491	#5		EscapeAnalysis: Account for more ways in which an object escapes (fork issue 18)
+fix/effect-free-returned-object	b46e131d79eaf0e2288a6db1844ddbbfd351db89	#5		EscapeAnalysis: Test objects that are known elsewhere (fork issue 19)
+fix/constant-condition-not-bool	0f54cbe34786103c2489235757d2afa730c3a702	#5		optimizer: Don't evaluate a constant condition that is not a `Bool` (fork issue 21)
+fix/namedtuple-mutation-free	86642b954a0fbbf969eba3d039ce5f469d2fcd6b	#5		types: Don't call the abstract type `NamedTuple` mutation-free (fork issue 22)
+fix/svec-identity-free	9b16971934174b7527dd4d7c2ac1467472697152	#5		types: Don't call `SimpleVector` identity-free (fork issue 23)
+fix/atomic-replace-undef	f1fa5784a18709d3d2b6cccbcd233b8f46a6d1b8	#5		codegen: Fix a failed atomic replace storing into an undefined field (fork issue 24)
+fix/getfield-dynamic-order	e783ea56c5ebe06e14d6a83ae36a43c933fc91a7	#5		codegen: Check the atomic order of `getfield` if the field is not known (fork issue 25)
+fix/splat-dropped-iterate	f790de10964ab333c33f97b47eeb1f62f8b34d62	#5		inference: Keep all `iterate` calls of a splat (fork issue 26)
+fix/global-order-pair	01943e1c737af262459fb540f670d501dfaa27c2	#5		inference: Compare the two orders of `replaceglobal!` and `setglobalonce!` (fork issue 27)
+fix/memoryref-order-nothrow	827892df2a84e6dca1e1abe4b352c6cc3705a06e	#5		tfuncs: Check the order of a memory access without bounds check (fork issue 28)
+fix/finalizer-older-holder	b21b67346b1f813f043f3ac3491a41d76d2cf8fd	#5		optimizer: Don't finalize an object that is held from an earlier iteration (fork issue 29)
+fix/sroa-order-argument	18b32482dc75efccbd57226d4f281f6ae4ebfcf6	#5		optimizer: Don't remove `isdefined` and `getfield` calls that throw (fork issue 30)
+fix/cfunction-dispatch-world	4812e4cae20cc91836e75aa112a0301e9656267b	#5		codegen: Run `@cfunction($f)` in the latest world (fork issue 31)
+fix/coverage-block-order	06028b61cea712cd1807ba3dac659488d9e54cbf	#5		codegen: Fix lines that ran but are not covered (fork issue 32)
+fix/reset-region-typeof	16988753803047c3439cd134aa8619c5a8371956	#5		llvm-cancellation-lowering: Don't end the reset region at `julia.typeof` (fork issue 33)
+fix/compile-all-static-parameters	63f6971572c10e42f7eee512ad4b2e5e201362b6	#5		Compiler: Fix missing code with `--compile=all` (fork issue 34)
+fix/overwritten-method-ambiguity	3c5d692f3b0bbe6107ec71d52e191928bc341dfb	#5		gf: Notice ambiguities with a method that replaced another one (fork issue 35)
+fix/pointer-element-nothrow	7a681a392829b7f062b704ac2e3d745be0cff70d	#5		inference: Check the element type of `pointerref` and `pointerset` (fork issue 37)
+fix/limited-irinterp	f9d71a6dcc25630145d9f999f6b17a9a2227f9cc	#5		inference: Fix internal error for a recursion that is widened (fork issue 38)
+fix/intrinsic-wrong-nargs	767bc4bd40f215508cc99135b28adf6894b0767f	#5		codegen: Don't fail for an intrinsic with a wrong number of arguments (fork issue 39)
+fix/checked-div-exct	01d1ef2e210c83b275644efe45807f9f6a3e1219	#5		inference: Fix the exception type of checked division (fork issue 40)
+fix/opaque-closure-insert-checks	e0d5115f2b665b0dfbd2e1420861066a97717069	#5		inlining: Insert the type checks of opaque closure calls (fork issue 41)
+fix/applicable-stale-answer	ab956b38d8657f334ea8a3fa311a8c5a4d912e35	#5		inference: Don't keep an old answer of `applicable`
+fix/assume-effects-block-jumps	14f2ca0155ebd7bc5685893cec56cce36f6eb7a5	#5		inference: Keep `GC.@preserve` in a block with `@assume_effects`
+fix/cached-generator-source-world	8a946ad1b88e51a57ed7a2998334ebb39b5e9b9b	#5		runtime: Don't use invalidated code of a generator in newer worlds
+fix/const-prop-aliased-argument	7ff9dab4e311145d64be969fd3b66a6f26d0dbe2	#5		inference: Fix internal error for an argument that aliases a field of another one
+fix/gcd-lcm-mixed-signs	64d9893576e7670ccb610d5933e47fd9782c2e5e	#5		intfuncs: Fix `gcd`, `lcm` and `gcdx` of `typemin` and an unsigned integer
+fix/generated-code-world	3697caa79aac4bfc04670c8bd5a95231dccbb241	#5		inference: Fix stale code if a method is defined while a generator runs
+fix/invalidate-unfinished-caller	787b45804a6a6fed5dd61ad8ce973dbfba2929c0	#5		inference: Fix a crash when a method is defined while other threads infer
+fix/irce-start-past-bound	1d1a43b20622c8f2758193b3bee5fade9277b548	#5		pipeline: Keep `IRCE` away from loops that may start past their bound
+fix/irce-wrapping-index	103f9ef39abd1f7a85c178fc4d168bb1fd1d1e56	#5		pipeline: Keep `IRCE` away from loops with an index that may wrap around
+fix/irinterp-phi-after-loop	ddb42e1dbf73516c86565d8894a39f8574885e4c	#5		irinterp: Refine types after a loop if a `PhiNode` loses an edge
+fix/nextpow-overflow	c022cc4f12f9efacd7544f3a844c5d57de05d9b5	#5		intfuncs: Throw if the result of `nextpow` overflows
+fix/optimized-opaque-closure-compile-min	94045f767603b9641f5734cdbd6ecef8836c8b14	#5		runtime: Fix a crash for opaque closures from optimized IR with `--compile=min`
+fix/prepend-generator-terminates	a6919917ef32b63f745e58c040b7ebb5ce62b74c	#5		array: Don't assume that `prepend!` terminates
+fix/pushfirst-abstractvector-items	ca83d70a55ab1301e4e4160c83a9fdc2d4e61926	#5		array: Fix `pushfirst!` of several items for other vector types
+fix/recompile-other-cache-owner	881f94a7fe568ec7ea99ca9bfe076b7b7edd0ba1	#5		gf: Don't count the code of other cache owners as recompilation
+fix/rem-roundup-integer	5c893588883565c73caeb4f4bed6631de346be53	#5		div: Fix `rem(x, y, RoundUp)` for unsigned integers and `typemin`
+fix/sparam-failed-match	d0fbffd3f452cdc0d6e573a12ff465ac1e158bd9	#5		subtype: Forget type parameters of a match that failed
+fix/svec-ref-exception-type	c03e9fca871b95dc57e6e280bde140c16e737cb3	#5		tfuncs: Fix the exception type of `Core._svec_ref`
+fix/typename-throws	2be088e7ec7b237be6fb083587bf2f1904b30589	#5		inference: Don't assume that `typename` never throws
+fix/undef-sparam-scope	97a950e3b92d0c3dc3750e8a421b15f3223ae420	#5		inlining: Report an undefined type parameter as such
+fix/windows-uv-shutdown-race	e1048013cadab7e9ef70a32ab565176dc33e042c	#5		Don't call `uv_library_shutdown` at exit on Windows

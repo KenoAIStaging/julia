@@ -30,6 +30,7 @@ fix/new-1.14-sigint-does-not-interrupt-sleep-1.14	only for a release branch
 fix/new-float-range-integer-step-index-product-overflow	in new-ranges-combined
 fix/new-float-range-integer-step-overflow	in new-ranges-combined
 fix/new-float-range-integer-step-slice-step-overflow	in new-ranges-combined
+fix/new-hoisted-reference-load-broadcast-speed	#7: the fourth commit for the PR [#66120], not a PR of its own: without it, many in-place broadcasts such as `a .+= 1` get 2 to 8 times slower with that PR. Reviewed, with 189,600 random programs among ot
 fix/new-inference-diagonal-argument-type	in new-inference-diagonal-combined
 fix/new-inference-diagonal-asserted-type	in new-inference-diagonal-combined
 fix/new-inference-diagonal-field-type	#7: replaced by `new-inference-diagonal-field-type-v2`: this version makes compiled code throw a false MethodError for a field `Tuple{T,T,Vector{S}}` of a struct with `{T,S>:T}`
@@ -45,6 +46,7 @@ fix/new-range-sum-unsigned-length-negative-start	in new-ranges-combined
 fix/new-range-unsigned-length-negative-integer-step	in new-ranges-combined
 fix/new-rational-range-divided-by-integer-float	in new-ranges-combined
 fix/new-subtype-bounded-variable-two-unions	in new-subtype-combined
+fix/new-subtype-combined	calls that work on master fail with it: commits 1, 2, 3, 4 and 7 each lose right answers of `<:`, and it makes some queries much slower. What each commit corrects and loses: /workspace/triage/fixes/new-subtype-combined-losses.md
 fix/new-subtype-three-equal-elements-union-variable	in new-subtype-combined
 fix/new-subtype-tuple-parameter-chained-variable-diagonal	in new-subtype-combined
 fix/new-subtype-union-real-variable-diagonal	in new-subtype-combined

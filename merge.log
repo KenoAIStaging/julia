@@ -14,12 +14,12 @@ base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 err
 12 fix/compact-phic 936a5f26de clean
 13 fix/method-instance-dispatchtuple fe24ea0a7c clean
 14 fix/isect-bottom-in-bounds 05435aa503 clean
-15 fix/subtype-cycle-through-intersection f5cdd7a678 clean
-16 fix/isect-self-containing-bounds b55bcec9f8 remembered
+15 fix/subtype-cycle-through-intersection 7ae915faa6 clean
+16 fix/isect-self-containing-bounds b7f910969a remembered
 17 fix/enternode-scope-use 94680bc20f clean
 18 fix/ifelse-returned-argument 30500fb476 clean
 19 fix/allocopt-memset-gap c7e2946a45 clean
-20 fix/isect-reopened-where 6376abdd1c clean
+20 fix/isect-reopened-where 54ba56b64f clean
 21 fix/datatype-layout-lazy 7cc7a3f78f clean
 22 fix/memory-null-pointer 591bb4df88 clean
 23 fix/gc-loaded-docs 5b144b0166 clean
@@ -40,7 +40,7 @@ base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 err
 38 fix/value-sparam-bound a0669391f9 clean
 39 fix/intersect-typevar-error 28f3860f96 remembered
 40 fix/sparam-empty-bound 61153515fc remembered
-41 fix/isect-circular-inner-var-bounds 9df47839ce already in
+41 fix/isect-circular-inner-var-bounds 6e77975203 already in
 42 fix/ccall-vecelement-struct 0374691a68 clean
 43 fix/const-union-vector e6a1466c64 remembered
 44 fix/atomic-memory-alignment 27cd1e21a1 clean
@@ -830,8 +830,8 @@ base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 err
 828 fix/new-static-show-underscore-typevar 11014df420 remembered
 829 fix/new-ranges-combined 0c78d239ab remembered
 830 fix/new-inference-diagonal-combined b713f2e271 remembered
-831 fix/isect-bound-for-all-values 4831876bd1 remembered
-832 fix/isect-reachable-where 948b43f9ec remembered
+831 fix/isect-bound-for-all-values 2d333c8ed6 remembered
+832 fix/isect-reachable-where 00d0cba729 remembered
 833 fix/isect-choices-after-empty-vararg ae86b2208f remembered
 834 fix/printf-pointer-zero-flag 446c26a4db clean
 835 fix/gc-disabled-safepoint 7b74d1d31b remembered
@@ -846,7 +846,7 @@ base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 err
 844 fix/isect-nested-vararg-slow 4bbfaa0c5b remembered
 845 fix/bitcast-bool 56d338807f remembered
 846 fix/printf-bigfloat-following 746e7e2d7c clean
-847 fix/isect-known-variable-bound 12611208a3 remembered
+847 fix/isect-known-variable-bound 4d7b6e2e10 remembered
 848 fix/new-backtrace-first-call-own-frame 027025de17 clean
 849 fix/new-libgit2-delete-branch-after-close-segfault 138d998d1f clean
 850 fix/new-dates-iterate-long-range-32bit 36a75d8f94 remembered
@@ -856,8 +856,61 @@ base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 err
 854 fix/new-toml-cache-misses-quick-change d70aef1754 clean
 855 fix/new-sigterm-hang-while-collecting db7346030b remembered
 856 fix/new-distributed-worker-ignores-sigint aed6c41684 clean
+857 fix/new-exit-on-signal-stack-crash 4fa59fba6b clean
+858 fix/licm-barrier 191349f032 remembered
+859 fix/setjmp-noduplicate f6478f4dfd remembered
+860 fix/loop-condition-nothrow b710abdc06 clean
+861 fix/recursive-throw-in-try 2a55e511ab clean
+862 fix/recursive-splat 974438a683 clean
+863 fix/stale-escape-flags 9371fee33f clean
+864 fix/splat-iterate-result f2611e16a7 clean
+865 fix/stale-finalizer-effects d2e38c1c4f clean
+866 fix/escape-missed-escapes 4f69ac3522 clean
+867 fix/effect-free-returned-object b46e131d79 clean
+868 fix/constant-condition-not-bool 0f54cbe347 clean
+869 fix/namedtuple-mutation-free 86642b954a clean
+870 fix/svec-identity-free 9b16971934 clean
+871 fix/atomic-replace-undef f1fa5784a1 clean
+872 fix/getfield-dynamic-order e783ea56c5 clean
+873 fix/splat-dropped-iterate f790de1096 clean
+874 fix/global-order-pair 01943e1c73 clean
+875 fix/memoryref-order-nothrow 827892df2a clean
+876 fix/finalizer-older-holder b21b67346b remembered
+877 fix/sroa-order-argument 18b32482dc clean
+878 fix/cfunction-dispatch-world 4812e4cae2 clean
+879 fix/coverage-block-order 06028b61ce clean
+880 fix/reset-region-typeof 1698875380 remembered
+881 fix/compile-all-static-parameters 63f6971572 clean
+882 fix/overwritten-method-ambiguity 3c5d692f3b clean
+883 fix/pointer-element-nothrow 7a681a3928 clean
+884 fix/limited-irinterp f9d71a6dcc clean
+885 fix/intrinsic-wrong-nargs 767bc4bd40 clean
+886 fix/checked-div-exct 01d1ef2e21 remembered
+887 fix/opaque-closure-insert-checks e0d5115f2b remembered
+888 fix/applicable-stale-answer ab956b38d8 clean
+889 fix/assume-effects-block-jumps 14f2ca0155 clean
+890 fix/cached-generator-source-world 8a946ad1b8 clean
+891 fix/const-prop-aliased-argument 7ff9dab4e3 clean
+892 fix/gcd-lcm-mixed-signs 64d9893576 clean
+893 fix/generated-code-world 3697caa79a remembered
+894 fix/invalidate-unfinished-caller 787b45804a already in
+895 fix/irce-start-past-bound 1d1a43b206 remembered
+896 fix/irce-wrapping-index 103f9ef39a already in
+897 fix/irinterp-phi-after-loop ddb42e1dbf remembered
+898 fix/nextpow-overflow c022cc4f12 clean
+899 fix/optimized-opaque-closure-compile-min 94045f7676 remembered
+900 fix/prepend-generator-terminates a6919917ef clean
+901 fix/pushfirst-abstractvector-items ca83d70a55 clean
+902 fix/recompile-other-cache-owner 881f94a7fe remembered
+903 fix/rem-roundup-integer 5c89358888 remembered
+904 fix/sparam-failed-match d0fbffd3f4 clean
+905 fix/svec-ref-exception-type c03e9fca87 remembered
+906 fix/typename-throws 2be088e7ec clean
+907 fix/undef-sparam-scope 97a950e3b9 remembered
+908 fix/windows-uv-shutdown-race e1048013ca clean
 final 10-resolve-scopes-stack.patch
 final 20-stdlibs-next.patch
 final 30-llvm-next.patch
 final 40-test-subtype-regressions.patch
 final 42-test-count-units-mmtk.patch
+final 44-subtype-diagonal-after-scope-and-union-flattening.patch

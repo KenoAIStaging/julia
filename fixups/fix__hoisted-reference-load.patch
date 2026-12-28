@@ -1,8 +1,239 @@
+diff --git a/Compiler/test/codegen.jl b/Compiler/test/codegen.jl
+index 8e40a4b1be..bbc3fdd1da 100644
+--- a/Compiler/test/codegen.jl
++++ b/Compiler/test/codegen.jl
+@@ -371,6 +371,71 @@ end
+ @test egal_svecs()
+ @test Core.svec(:a, :b) === Core.svec(:a, :b)
+ 
++# Broadcasting uses a φ-node for an array that is copied if it can be an alias of the destination. If all values of
++# a φ-node have a type that is known without a check, loads from it don't need `julia.objref_slot`. With that, LLVM
++# would not see that both arrays are the same in `a .+= 1`, and the loop would not be vectorized.
++add_one!(a) = (a .+= 1; nothing)
++add_one_reinterpret!(a) = (r = reinterpret(Int32, a); r .+= Int32(1); nothing)
++fill_either!(c, a, b) = (v = c ? (a, 1) : (b, 2); for i in eachindex(v[1]); v[1][i] = v[2]; end)
++function swap_loop!(a, b, k)
++    for i in 1:k
++        a[i] = b[i]
++        a, b = b, a
++    end
++end
++for (f, T) in ((add_one!, Tuple{Vector{Float64}}), (add_one!, Tuple{Matrix{Int}}), (add_one_reinterpret!, Tuple{Vector{UInt8}}),
++               (fill_either!, Tuple{Bool,Vector{Int},Vector{Int}}), (swap_loop!, Tuple{Vector{Int},Vector{Int},Int}))
++    @test !occursin("julia.objref_slot", get_llvm(f, T, true, false, false))
++end
++# The same for a reference in a new struct
++either_element!(a, b, c) = (t = (a, b); v = t[c ? 1 : 2]; for i in eachindex(v); v[i] += 1; end)
++@test !occursin("julia.objref_slot", get_llvm(either_element!, Tuple{Vector{Int},Vector{Int},Bool}, true, false, false))
++# But they need it if the type of one value comes from a check, also if the value comes from an earlier iteration of a
++# loop, or is in a struct
++function last_checked(r, x)
++    for i in 1:3
++        y = r[]
++        y isa typeof(x) && (x = y)
++    end
++    return x.x
++end
++@test occursin("julia.objref_slot", get_llvm(last_checked, Tuple{Base.RefValue{Any},Base.RefValue{String}}, true, false, false))
++checked_element(r, x, c) = (y = r[]; t = (y isa typeof(x) ? y : x, x); t[c ? 1 : 2].x)
++@test occursin("julia.objref_slot", get_llvm(checked_element, Tuple{Base.RefValue{Any},Base.RefValue{String},Bool}, true, false, false))
++# Otherwise, LLVM can load a reference before the check, where the object has a number.
++# In a subprocess, because the GC would crash.
++let str = """
++    mutable struct Num; n::Int; end
++    mutable struct Obj; o::Num; end
++    function load(f::F, r, x, z, b) where F
++        r[] = x # LLVM knows the size of this object
++        y = f(r, z)
++        GC.gc()
++        return b ? y : 1
++    end
++    r, z = Ref{Any}(), Obj(Num(1))
++    phi_pinode(r, z) = (y = r[]; w = y isa Obj ? y : z; w.o)
++    @assert load(phi_pinode, r, Num(4096), z, true) === z.o
++    phi_struct(r, z) = (y = r[]; t = y isa Obj ? (y, 1) : (z, 2); t[1].o)
++    @assert load(phi_struct, r, Num(4096), z, true) === z.o
++    phi_nested(r, z) = (y = r[]; t = y isa Obj ? ((y, 1), 1) : ((z, 2), 2); t[2] > 2 && (t = ((z, 3), 3)); t[1][1].o)
++    @assert load(phi_nested, r, Num(4096), z, true) === z.o
++    new_struct(r, z) = (y = r[]; t = (y isa Obj ? y : z, z); t[z.o.n > 1 ? 1 : 2].o)
++    @assert load(new_struct, r, Num(4096), z, true) === z.o
++    new_nested(r, z) = (y = r[]; y isa Obj || (y = z); t = ((y, 1), (z, 2)); t[z.o.n > 1 ? 1 : 2][1].o)
++    @assert load(new_nested, r, Num(4096), z, true) === z.o
++    """
++    @test success(`$(Base.julia_cmd()) -O2 --startup-file=no -e $str`)
++end
++
++# A φ-node can have a value from a block that is never reached, and that value need not exist
++let ci = copy(code_typed(identity, (Vector{Int},))[1][1]), T = Vector{Int}
++    ci.code = Any[Core.GotoNode(3), Core.GotoNode(3), Core.PhiNode(Int32[1, 2], Any[Core.Argument(2), Core.SSAValue(10)]), Core.ReturnNode(Core.SSAValue(3))]
++    ci.ssavaluetypes, ci.ssaflags, ci.slottypes = Any[Any, Any, T, Any], zeros(UInt32, 4), Any[Tuple{}, T]
++    ci.debuginfo, ci.parent = Core.DebugInfo(:none), nothing
++    @test Core.OpaqueClosure(ci; rettype=T, sig=Tuple{T}, nargs=1)([1]) == [1]
++end
++
+ # issue #22582
+ function issue22582!(a::AbstractArray, b)
+     len = length(a)
+diff --git a/src/cgutils.cpp b/src/cgutils.cpp
+index da95fa2a9c..5e092fb6a6 100644
+--- a/src/cgutils.cpp
++++ b/src/cgutils.cpp
+@@ -160,6 +160,14 @@ static bool needs_objref_slot(const jl_cgval_t &x)
+     return false;
+ }
+ 
++// Whether a value that is made of `x` can have `known_typ`: either `x` itself is the reference (`isboxed`), or its
++// references become part of the value. In the latter case, `x` must not be an object, since the types of references
++// that are loaded from an object are not known.
++static bool references_known(const jl_cgval_t &x, bool isboxed)
++{
++    return x.constant || (x.known_typ && (isboxed || !x.isboxed));
++}
++
+ // The address for a load of the one reference at `offset` in `x`, and for nothing else (see
+ // `objref_slot_p11_func`)
+ static Value *objref_slot(jl_codectx_t &ctx, const jl_cgval_t &x, size_t offset) JL_CANSAFEPOINT
+@@ -4895,6 +4903,7 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
+                 setName(ctx.emission_context, strct, arg_typename);
+             }
+ 
++            bool known_typ = nargs >= nf; // a reference that isn't set is NULL
+             for (unsigned i = 0; i < na; i++) {
+                 jl_value_t *jtype = jl_svecref(sty->types, i); // n.b. ty argument must be concrete
+                 jl_cgval_t fval_info = argv[i];
+@@ -4904,6 +4913,8 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
+                 fval_info = update_julia_type(ctx, fval_info, jtype);
+                 if (fval_info.typ == jl_bottom_type)
+                     return jl_cgval_t();
++                if (jl_field_isptr(sty, i) || jl_type_hasptr(jtype))
++                    known_typ &= references_known(fval_info, jl_field_isptr(sty, i));
+                 if (type_is_ghost(lt))
+                     continue;
+                 Type *fty = julia_type_to_llvm(ctx, jtype);
+@@ -5075,10 +5086,14 @@ static jl_cgval_t emit_new_struct(jl_codectx_t &ctx, jl_value_t *ty, size_t narg
+             }
+             if (type_is_ghost(lt))
+                 return mark_julia_const(ctx, sty->instance);
+-            else if (init_as_value)
+-                return mark_julia_type(ctx, strct, false, ty);
++            else if (init_as_value) {
++                jl_cgval_t ret = mark_julia_type(ctx, strct, false, ty);
++                ret.known_typ = known_typ;
++                return ret;
++            }
+             else {
+                 jl_cgval_t ret = mark_julia_slot(strct, ty, NULL, strct_ai, jl_gc_roots_t(std::move(inline_roots)));
++                ret.known_typ = known_typ;
+                 if (is_promotable && promotion_point) {
+                     ret.promotion_point = promotion_point;
+                     ret.promotion_ssa = promotion_ssa;
+diff --git a/src/codegen.cpp b/src/codegen.cpp
+index d8da4e5ed5..b70b0080fb 100644
+--- a/src/codegen.cpp
++++ b/src/codegen.cpp
+@@ -2145,10 +2145,12 @@ struct JL_GC_TRACKED_TYPE jl_cgval_t {
+     // - what is loaded from such an argument or result if it is passed by value, because the function doesn't
+     //   store to this memory
+     // - new objects and constants
++    // - φ-nodes and new structs that aren't objects, if it is set for all of the values that they are made of (see
++    //   `references_known`): LLVM can only replace them, or the references in them, by these values
+     // It is not set for a reference that is loaded from another object, even if the type of that object is known:
+     // LLVM can replace the load by a value that was stored there (test `stored_value` in Compiler/test/codegen.jl).
+-    // Nor is it set for a type that comes from a check (`typeassert`, `PiNode`; `no_layout`), or for φ-nodes, which
+-    // can have such a value (`phi_node`). If in doubt, leave it unset, which only makes the code slower.
++    // Nor is it set for a type that comes from a check (`typeassert`, `PiNode`; `no_layout`), or for φ-nodes with
++    // such a value (`phi_node`). If in doubt, leave it unset, which only makes the code slower.
+     bool known_typ = false;
+     // `V` points into an object: loads of references need `objref_slot`, unless `known_typ` is set
+     bool interior = false;
+@@ -7114,6 +7116,71 @@ static void emit_vi_assignment_unboxed(jl_codectx_t &ctx, jl_varinfo_t &vi, Valu
+     }
+ }
+ 
++static bool phinode_references_known(jl_codectx_t &ctx, jl_value_t *phi, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen) JL_CANSAFEPOINT;
++
++// Whether a value that is made of the `value` in the IR, which has this `type`, can have `known_typ`: like
++// `references_known`, but also for a statement that codegen hasn't seen yet, because it emits a φ-node before the values
++// that come from other blocks. `seen` are the statements (times two, plus `isboxed`) that it has looked at.
++static bool ir_references_known(jl_codectx_t &ctx, jl_value_t *value, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen) JL_CANSAFEPOINT
++{
++    if (!value) // undefined
++        return false;
++    if (jl_is_quotenode(value))
++        return jl_typeof(jl_quotenode_value(value)) == type;
++    if (jl_is_argument(value)) {
++        const jl_varinfo_t &vi = ctx.slots[jl_slot_number(value) - 1];
++        return vi.isArgument && !vi.boxroot && !vi.pTIndex && vi.value.typ == type && references_known(vi.value, isboxed);
++    }
++    if (!jl_is_ssavalue(value))
++        return false;
++    size_t id = ((jl_ssavalue_t*)value)->id - 1;
++    if (id >= ctx.ssavalue_assigned.size()) // allowed in dead code
++        return false;
++    if (ctx.ssavalue_assigned[id] && ctx.SAvalues[id].typ == type && references_known(ctx.SAvalues[id], isboxed))
++        return true;
++    jl_value_t *types = ctx.source->ssavaluetypes;
++    if (!jl_is_array(types) || jl_array_ptr_ref(types, id) != type)
++        return false;
++    if (is_contained(seen, 2 * id + isboxed)) // a loop: only the values that enter it matter
++        return true;
++    if (seen.size() == 16) // don't spend too much time on this
++        return false;
++    seen.push_back(2 * id + isboxed);
++    jl_value_t *stmt = jl_array_ptr_ref(ctx.code, id);
++    if (jl_is_phinode(stmt))
++        return phinode_references_known(ctx, stmt, type, isboxed, seen);
++    if (!jl_is_expr(stmt))
++        return false;
++    jl_expr_t *ex = (jl_expr_t*)stmt;
++    if (ex->head == jl_invoke_sym) // inference knows the type of the result without a check
++        return true;
++    if (ex->head != jl_new_sym || !jl_is_concrete_type(type))
++        return false;
++    if (isboxed)
++        return true;
++    jl_datatype_t *dt = (jl_datatype_t*)type;
++    size_t nf = jl_datatype_nfields(dt);
++    if (jl_expr_nargs(ex) != nf + 1) // a reference that isn't set is NULL
++        return false;
++    for (size_t i = 0; i < nf; i++) {
++        jl_value_t *ft = jl_field_type_concrete(dt, i);
++        bool isptr = jl_field_isptr(dt, i);
++        if ((isptr || jl_type_hasptr(ft)) && !ir_references_known(ctx, jl_exprarg(ex, i + 1), ft, isptr, seen))
++            return false;
++    }
++    return true;
++}
++
++static bool phinode_references_known(jl_codectx_t &ctx, jl_value_t *phi, jl_value_t *type, bool isboxed, SmallVectorImpl<size_t> &seen)
++{
++    jl_array_t *values = (jl_array_t*)jl_fieldref_noalloc(phi, 1);
++    for (size_t i = 0; i < jl_array_nrows(values); i++) {
++        if (!ir_references_known(ctx, jl_array_ptr_ref(values, i), type, isboxed, seen))
++            return false;
++    }
++    return true;
++}
++
+ static void emit_phinode_assign(jl_codectx_t &ctx, ssize_t idx, jl_value_t *r) JL_CANSAFEPOINT
+ {
+     jl_value_t *ssavalue_types = (jl_value_t*)ctx.source->ssavaluetypes;
+@@ -7237,6 +7304,10 @@ static void emit_phinode_assign(jl_codectx_t &ctx, ssize_t idx, jl_value_t *r) J
+         value_phi->insertInto(BB, InsertPt);
+         slot = mark_julia_type(ctx, value_phi, isboxed, phiType);
+     }
++    if (isboxed || !roots.empty()) {
++        SmallVector<size_t,16> seen{2 * (size_t)idx + isboxed};
++        slot.known_typ = phinode_references_known(ctx, r, phiType, isboxed, seen);
++    }
+     ctx.PhiNodes.push_back(std::make_tuple(slot, BB, dest, value_phi, roots, r));
+     ctx.SAvalues[idx] = slot;
+     ctx.ssavalue_assigned[idx] = true;
 diff --git a/src/llvm-alloc-opt.cpp b/src/llvm-alloc-opt.cpp
-index 48bdc3f..d5b473c 100644
+index 3e30b21829..25cf4f97c4 100644
 --- a/src/llvm-alloc-opt.cpp
 +++ b/src/llvm-alloc-opt.cpp
-@@ -1338,14 +1338,13 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
+@@ -1339,7 +1339,6 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
                          IRBuilder<> builder(call);
                          auto val_arg = cast<ConstantInt>(call->getArgOperand(1));
                          auto size_arg = cast<ConstantInt>(call->getArgOperand(2));
@@ -10,7 +241,8 @@ index 48bdc3f..d5b473c 100644
                          uint32_t size = size_arg->getLimitedValue();
                          for (unsigned idx = find_slot(offset); idx < nslots; idx++) {
                              auto &slot = slots[idx];
-                             if (slot.offset + slot.size <= offset || slot.offset >= offset + size)
+@@ -1349,7 +1348,7 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
+                             if (slot.offset >= offset + size)
                                  break;
                              if (slot.isref) {
 -                                assert(val == 0);

@@ -1,0 +1,15 @@
+diff --git a/Compiler/src/typeinfer.jl b/Compiler/src/typeinfer.jl
+index 19e7dd77ac..2ee1f1c574 100644
+--- a/Compiler/src/typeinfer.jl
++++ b/Compiler/src/typeinfer.jl
+@@ -576,8 +576,8 @@ end
+ # finalizer was in progress, this copy is partial as well.
+ function narrow_cycle_finalizer_effects!(sv::InferenceState)
+     for (caller, pc) in sv.cycle_backedges
+-        effects = effects_for_cycle(sv, sv.linfo.def::Method)
+-        if is_effect_overridden(frame_instance(caller), :terminates_globally)
++        effects = effects_for_cycle(sv)
++        if is_effect_overridden(body_effects_override(caller), :terminates_globally)
+             effects = Effects(effects; terminates=true)
+         end
+         caller.stmt_info[pc] = narrow_finalizer_effects(caller.stmt_info[pc], effects)
