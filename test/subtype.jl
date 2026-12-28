@@ -4101,6 +4101,57 @@ struct XInvalidLower{A, B<:(Ref{>:Complex{A}})} end
 struct XInvalidUpper{A, B<:(Ref{<:Complex{A}})} end
 @test typeintersect(Tuple{Vector{A}, XInvalidLower{A,Ref{Any}}} where A, Tuple{Vector{String}, XInvalidLower}) === Union{}
 @test typeintersect(Tuple{Vector{A}, XInvalidUpper{A,Ref{Union{}}}} where A, Tuple{Vector{String}, XInvalidUpper}) === Union{}
+
+# `S` gets the `T` of the first `X` as a bound, and the `V` in the bound of that `T` is not the `V` of the
+# second `X`. With `where A`, the outermost variable is one of the left side.
+let X = Tuple{Tuple{T,T} where T<:V, Vector{V}} where V
+    @test !((Tuple{X,X,A} where A) <: (Tuple{Tuple{Tuple{S,Any},Any},Tuple{Any,Vector{S}},Any} where S))
+end
+# The free `V` in the bound of `T` is not the `V` of the second type
+let V = TypeVar(:V)
+    @test !(Tuple{Tuple{T,T} where T<:V, UnionAll(V, Vector{V})} <: (Tuple{Tuple{S,Any},Vector{S}} where S))
+end
+
+# When a check fails, the alternative that is tried next must not see its changes to the bounds of variables
+@test (Tuple{Vector{Vector{>:S}}, Vector{S}} where S) <:
+      (Tuple{Vector{Vector{>:Union{U,V}}}, Vector{T}} where {T, U<:T, V<:Union{Int,T}})
+@test (Tuple{Vector{Pair{A,B} where {A<:S, B>:A}}, Vector{S}} where S) <:
+      (Tuple{Vector{Pair{A,B} where {A<:U, B>:A}}, Vector{T}} where {T, U>:T})
+
+# `Z` is below the variable of `Vector{>:Z}` whatever `S` is, so this must not give `S` a bound
+let W(T) = Vector{Y} where Y>:T, X(T) = W(Tuple{W(Z), Vector{Z}} where Z<:T)
+    f(::Vector{X(S)}) where {S} = 1
+    f(::Vector) = 2
+    @test f(X(Int)[]) == 1
+    @test !(Vector{W(Tuple{W(Z), Z} where Z<:Real)} <: (Vector{W(Tuple{W(S), Z} where Z<:S)} where S))
+end
+# A comparison like this one doesn't make variables diagonal
+@test !((Tuple{Tuple{U,U}, Ref{>:T}, T} where {T<:Integer, U<:T}) <: (Tuple{Tuple{T,T}, Ref{>:T}, T} where T<:Integer))
+
+# `V` can only be `Union{}`, but there is no `Tuple{Union{}}`. So this part of the value of `T` gets a `where`.
+let f(::Vector{Ref{T}}) where {T} = T
+    @test f(Vector{Ref{Union{Nothing,Tuple{V}}} where V<:Union{}}()) isa Union
+end
+
+# was ambiguous
+let
+    f(::Vector{>:T}, ::T) where {T<:Real} = 1
+    f(::Vector{>:Bool}, ::Bool) = 2
+    @test f(Real[], true) == 2
+end
+
+# `S` can be a tuple of any length, which isn't below `NTuple{N,Int}` for one `N`
+let N1 = Tuple{NTuple{N,Int}} where N
+    @test Tuple{Ref{Tuple{Vararg{Int}}},Ref{N1}} <: (Tuple{Ref{S},Ref{Union{Tuple{S},N1}}} where S)
+end
+# `S` needs a bound that holds for each length `N`: `Pair{Int,Any}`, `Ref{Nothing}`, and `Tuple{Vararg{Int}}`
+for (Y, X) in ((Tuple{NTuple{N,Int},Pair{Int,>:NTuple{N,Int}}} where N, Pair{Int,Any}), (Tuple{NTuple{N,Int},Ref{<:Union{Nothing,NTuple{N,Int}}}} where N, Ref{Nothing}),
+               (Tuple{NTuple{N,Int},Tuple{Vararg{Union{Int,Val{N}}}}} where N, Tuple{Vararg{Int}}))
+    @test Tuple{Ref{Y},Ref{X}} <: (Tuple{Ref{Union{Y,Tuple{Tuple{Vararg{Int}},S}}},Ref{S}} where S)
+end
+let Y = Tuple{NTuple{N,Int},Ref{<:Val{N}}} where N
+    @test Ref{Y} <: (Ref{Union{Y,Tuple{Tuple{Vararg{Int}},Ref{<:S}}}} where S)
+end
 # The elements of a Vararg that can be empty don't define a static parameter
 const VarargOfFirst = Tuple{T,Vararg{T}} where T
 const RefNTuple = Ref{NTuple{N,T}} where {N,T}
