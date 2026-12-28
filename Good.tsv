@@ -626,7 +626,7 @@ fix/issue-60936-heap-snapshot-all-one	576bbd911d5fdbcc0189961e3d6e8aa848510c08
 fix/issue-63443-heap-snapshot-inline-elements	a30d991ca9e10b5a3d2818edb973ca9ac5523689
 fix/issue-64042-gc-deferred-alloc-race	9ba22fc02c47933520864aae99b101e81696801f
 fix/issue-65939-exit-finalizer-queue	e0fa517de1206728fc65ee9954743aba830d20c1
-fix/issue-9224-randomize-profile-interval	c601f491c952a7c29117190b2210a8d697e0147f
+fix/issue-9224-randomize-profile-interval	cedf2783ddff9b341822a48e5b84eafddd12ba11
 fix/new-atomicreplace-freed-object	dc700e12d2ae9a2ba33ba9707c8e7267d8c2184f
 fix/new-ccall-memcpy-args-not-rooted	dd4ee880494f041f91b6439996f12af66ba18c25
 fix/new-code-native-unsupported-atomic	9ec4aa43c10a1df25412d0af7e2f6631ef2c65aa
@@ -828,9 +828,8 @@ fix/issue-26320-fallback-repl-semicolon	9b3bdd8d700b7770383bca44623f2f8a0fdc6b1c
 fix/issue-29938-misnamed-entry-file	c345a0c5e475a1810b5903db73b9d074bee3750b
 fix/issue-50948-missing-package-environment	fa9ce5f52b00ef7523376cf315546c6c02323208
 fix/new-static-show-underscore-typevar	11014df42026caec7dabcd1b321f6800270a319f
-fix/new-ranges-combined	76fc44db613a2ee7b6c6e4c95491fa397bc0f1eb
+fix/new-ranges-combined	0c78d239abe9e95b5cec41073fe84b9cebb9b804
 fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697
-fix/new-subtype-combined	38f90cb3fde837b1de172096a7b07f96aac207ed
 fix/isect-bound-for-all-values	4831876bd17b369eda73fcfdc09bcfe9569faa25
 fix/isect-reachable-where	948b43f9ec5b2a60349794472d290e0cc532e2a0
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66
@@ -854,3 +853,6 @@ fix/new-dates-iterate-long-range-32bit	36a75d8f9488568938860e77954620b60bc1a864
 fix/new-repl-history-without-time-32bit	23793352f37946744ca7ba739bd8328402c8e9b9
 fix/new-multiversioning-opaque-closure-readonly	39f78b0099ec3b6cf4c691c84962e71c8c77342c
 fix/new-multiversioning-atomic-op-loop-parallel-image	b4302cd99697a41dec32110d063475b005b31830
+fix/new-toml-cache-misses-quick-change	d70aef1754a582d530a1e867b901cbcb935abdf0
+fix/new-sigterm-hang-while-collecting	db7346030b5c481e6dbbe4cafa10c14bb7fa2579
+fix/new-distributed-worker-ignores-sigint	aed6c416849c6b5df15ed744ad074aa3e2dc6769

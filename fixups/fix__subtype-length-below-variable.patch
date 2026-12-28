@@ -1,0 +1,16 @@
+diff --git a/src/subtype.c b/src/subtype.c
+index 4dea4e2b84..8f4cb5c01d 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -1118,8 +1118,9 @@ static jl_value_t *simple_meet(jl_value_t *a, jl_value_t *b, int overesi) JL_CAN
+         return b;
+     if (b == (jl_value_t*)jl_any_type || a == jl_bottom_type)
+         return a;
+-    if (jl_is_intersecttype(a) && obviously_egal(((jl_intersecttype_t*)a)->b, b))
+-        return a; // `b` is already in the meet
++    if (!jl_is_type(b) && !jl_is_typevar(b) && jl_is_intersecttype(a) &&
++        obviously_egal(((jl_intersecttype_t*)a)->b, b))
++        return a; // the value `b` is already in the meet
+     if (overesi == 1 && (jl_is_intersecttype(a) || jl_is_intersecttype(b)))
+         // one operand is already an internal `Intersect` meet node.
+         // Represent the combined meet exactly by nesting.

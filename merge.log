@@ -1,4 +1,4 @@
-base d94f3e11773bc53fd7c464da965f9673d10db2f2 Sun Dec 27 15:48:50 2026 -0500 Merge pull request #66147 from adienes/subtype-union-choices
+base 10fb6432d7c38a9d8ea62a1ad000a4eb1525b691 Sun Dec 27 20:32:27 2026 -0500 errorshow: collapse JuliaLowering's import frames in loading stacktraces (#66212)
 0 fix/new-subtype-env-assertion-typevar-bounds 02e6c3b0a6 clean
 1 fix/isdefined-datatype-types 6189e07a99 clean
 2 fix/isect-tvar-union-bound 26034db635 clean
@@ -610,7 +610,7 @@ base d94f3e11773bc53fd7c464da965f9673d10db2f2 Sun Dec 27 15:48:50 2026 -0500 Mer
 608 fix/new-invoke-docstring-method-sig 969a456e62 clean
 609 fix/new-repl-help-levsort-useless-suggestion 9d398bbd5d clean
 610 fix/new-repl-transpose-at-start-no-redraw f829f7b4f8 clean
-611 fix/issue-49899-llvmcall-missing-symbol ae0225ae66 clean
+611 fix/issue-49899-llvmcall-missing-symbol ae0225ae66 remembered
 612 fix/issue-58691-nthreads-per-pool-unset 61d0d4fb04 clean
 613 fix/issue-59148-handle-signals-no-threads 9535ba840c clean
 614 fix/issue-63896-bitcast-gc-addrspace 1e94825983 clean
@@ -626,7 +626,7 @@ base d94f3e11773bc53fd7c464da965f9673d10db2f2 Sun Dec 27 15:48:50 2026 -0500 Mer
 624 fix/issue-63443-heap-snapshot-inline-elements a30d991ca9 clean
 625 fix/issue-64042-gc-deferred-alloc-race 9ba22fc02c remembered
 626 fix/issue-65939-exit-finalizer-queue e0fa517de1 remembered
-627 fix/issue-9224-randomize-profile-interval c601f491c9 clean
+627 fix/issue-9224-randomize-profile-interval cedf2783dd clean
 628 fix/new-atomicreplace-freed-object dc700e12d2 clean
 629 fix/new-ccall-memcpy-args-not-rooted dd4ee88049 clean
 630 fix/new-code-native-unsupported-atomic 9ec4aa43c1 clean
@@ -828,35 +828,36 @@ base d94f3e11773bc53fd7c464da965f9673d10db2f2 Sun Dec 27 15:48:50 2026 -0500 Mer
 826 fix/issue-29938-misnamed-entry-file c345a0c5e4 remembered
 827 fix/issue-50948-missing-package-environment fa9ce5f52b remembered
 828 fix/new-static-show-underscore-typevar 11014df420 remembered
-829 fix/new-ranges-combined 76fc44db61 remembered
+829 fix/new-ranges-combined 0c78d239ab remembered
 830 fix/new-inference-diagonal-combined b713f2e271 remembered
-831 fix/new-subtype-combined 38f90cb3fd remembered
-832 fix/isect-bound-for-all-values 4831876bd1 remembered
-833 fix/isect-reachable-where 948b43f9ec remembered
-834 fix/isect-choices-after-empty-vararg ae86b2208f remembered
-835 fix/printf-pointer-zero-flag 446c26a4db clean
-836 fix/gc-disabled-safepoint 7b74d1d31b remembered
-837 fix/gc-enable-conservative-full-sweep 9143a1adac remembered
-838 fix/phi-after-constant 63a6fdcbc1 clean
-839 fix/objcache-large-entry b8721d3193 clean
-840 fix/root-keeps-typevar-identity 1f8a1ee85e remembered
-841 fix/value-bounded-var-intersection e73b1befab remembered
-842 fix/subtype-length-below-variable 152674ee9a remembered
-843 fix/subtype-value-lower-bound 49ca8919b6 clean
-844 fix/isect-tuple-of-bottom 34d08e6107 remembered
-845 fix/isect-nested-vararg-slow 4bbfaa0c5b remembered
-846 fix/bitcast-bool 56d338807f remembered
-847 fix/printf-bigfloat-following 746e7e2d7c clean
-848 fix/isect-known-variable-bound 12611208a3 remembered
-849 fix/new-backtrace-first-call-own-frame 027025de17 clean
-850 fix/new-libgit2-delete-branch-after-close-segfault 138d998d1f clean
-851 fix/new-dates-iterate-long-range-32bit 36a75d8f94 remembered
-852 fix/new-repl-history-without-time-32bit 23793352f3 clean
-853 fix/new-multiversioning-opaque-closure-readonly 39f78b0099 clean
-854 fix/new-multiversioning-atomic-op-loop-parallel-image b4302cd996 clean
+831 fix/isect-bound-for-all-values 4831876bd1 remembered
+832 fix/isect-reachable-where 948b43f9ec remembered
+833 fix/isect-choices-after-empty-vararg ae86b2208f remembered
+834 fix/printf-pointer-zero-flag 446c26a4db clean
+835 fix/gc-disabled-safepoint 7b74d1d31b remembered
+836 fix/gc-enable-conservative-full-sweep 9143a1adac remembered
+837 fix/phi-after-constant 63a6fdcbc1 clean
+838 fix/objcache-large-entry b8721d3193 clean
+839 fix/root-keeps-typevar-identity 1f8a1ee85e remembered
+840 fix/value-bounded-var-intersection e73b1befab remembered
+841 fix/subtype-length-below-variable 152674ee9a remembered
+842 fix/subtype-value-lower-bound 49ca8919b6 clean
+843 fix/isect-tuple-of-bottom 34d08e6107 remembered
+844 fix/isect-nested-vararg-slow 4bbfaa0c5b remembered
+845 fix/bitcast-bool 56d338807f remembered
+846 fix/printf-bigfloat-following 746e7e2d7c clean
+847 fix/isect-known-variable-bound 12611208a3 remembered
+848 fix/new-backtrace-first-call-own-frame 027025de17 clean
+849 fix/new-libgit2-delete-branch-after-close-segfault 138d998d1f clean
+850 fix/new-dates-iterate-long-range-32bit 36a75d8f94 remembered
+851 fix/new-repl-history-without-time-32bit 23793352f3 clean
+852 fix/new-multiversioning-opaque-closure-readonly 39f78b0099 clean
+853 fix/new-multiversioning-atomic-op-loop-parallel-image b4302cd996 clean
+854 fix/new-toml-cache-misses-quick-change d70aef1754 clean
+855 fix/new-sigterm-hang-while-collecting db7346030b remembered
+856 fix/new-distributed-worker-ignores-sigint aed6c41684 clean
 final 10-resolve-scopes-stack.patch
 final 20-stdlibs-next.patch
 final 30-llvm-next.patch
-final 40-subtype-small-union-query.patch
-final 41-toml-cache.patch
+final 40-test-subtype-regressions.patch
 final 42-test-count-units-mmtk.patch

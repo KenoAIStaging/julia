@@ -1,5 +1,5 @@
 diff --git a/base/irrationals.jl b/base/irrationals.jl
-index 85002e0b1d..4ecfd0a0c3 100644
+index 2aa0e7ca7a..d402cf50b7 100644
 --- a/base/irrationals.jl
 +++ b/base/irrationals.jl
 @@ -388,7 +388,7 @@ function _twiceprecision_range(r::Union{_BitUnitRange,_BitStepRange})
@@ -37,3 +37,24 @@ index 85002e0b1d..4ecfd0a0c3 100644
  end
  
  # align along = for nice Array printing
+diff --git a/test/ranges.jl b/test/ranges.jl
+index 37f2ec9db5..5c6d81b9ed 100644
+--- a/test/ranges.jl
++++ b/test/ranges.jl
+@@ -3261,10 +3261,12 @@ end
+             for f in (n -> range(x; step=st, length=n), n -> range(; stop=x, step=st, length=n))
+                 r, u = f(5), f(L(5))
+                 @test length(u) == 5
+-                @test (first(u), last(u)) == (first(r), last(r))
+-                @test (@inferred collect(u)) == collect(r)
+-                @test collect(reverse(u)) == reverse(collect(r))
+-                x isa Char || @test sum(u) == sum(r)
++                # with a signed length, `pi` has twice the precision
++                same = x === pi ? isapprox : isequal
++                @test same([first(u), last(u)], [first(r), last(r)])
++                @test same((@inferred collect(u)), collect(r))
++                @test same(collect(reverse(u)), reverse(collect(r)))
++                x isa Char || @test same(sum(u), sum(r))
+                 @test isempty(f(L(0)))
+             end
+         end

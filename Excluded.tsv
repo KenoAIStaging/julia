@@ -53,6 +53,7 @@ fix/new-typeintersect-switch-union-tuple-capture	#5: **Please open no PR yet:** 
 fix/new-union-flattening-diagonal-variable	in new-subtype-combined
 fix/new-view-escaped-index-in-macro	#7: replaced by `new-view-escaped-index-in-macro-v2`: this version can abort Julia with the old lowering
 fix/new-view-private-macro-index	#7: replaced by `new-view-private-macro-index-v2`: this version still fails for a case with three modules on 1.14 and master, and would break it on 1.13
+fix/simplify-union-outer-variable	contains type-hash-of-unions, which waits for a decision in #5; its own small commit breaks calls without it
 fix/sroa-catch-pred	#5: `inlined-try-corrections` replaces it. The draft [#64961] contains the same check
 fix/subtype-bounded-by-variable	#5: **Please open no PR:** the third commit makes some calls that are right today throw a `MethodError`, and one of them can only be right with the new `<:`. A new version comes after that. Its first comm
 fix/subtype-equal-var-lunions	master has the fix (JuliaLang/julia 66147, at the same place)

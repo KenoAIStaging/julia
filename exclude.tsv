@@ -6,3 +6,5 @@ bounded-min-set	master has the fix (JuliaLang/julia 66130)
 issue-52037-deepcopy-null-pointers	breaks packages: Makie copies its fonts with deepcopy, and the copy has a null pointer (segfault in its precompilation). FreeTypeAbstraction needs a method of deepcopy_internal first, and PkgEval should look for others
 subtype-union-state	master has the fix (JuliaLang/julia 66147 saves the position in `local_forall_exists_subtype` itself)
 subtype-equal-var-lunions	master has the fix (JuliaLang/julia 66147, at the same place)
+simplify-union-outer-variable	contains type-hash-of-unions, which waits for a decision in #5; its own small commit breaks calls without it
+new-subtype-combined	calls that work on master fail with it: commits 1, 2, 3, 4 and 7 each lose right answers of `<:`, and it makes some queries much slower. What each commit corrects and loses: /workspace/triage/fixes/new-subtype-combined-losses.md

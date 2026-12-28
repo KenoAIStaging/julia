@@ -1,0 +1,26 @@
+diff --git a/src/subtype.c b/src/subtype.c
+index 03f508307b..2e2ab3d66a 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -1184,7 +1184,8 @@ static int env_unchanged(jl_stenv_t *e, jl_savedenv_t *se) JL_NOTSAFEPOINT
+         if (v->concrete != se->buf[j+7])
+             return 0; // check if a variable became concrete
+         if (v->existential) {
+-            if (v->lb != roots[i] || v->ub != roots[i + 1])
++            // the lower bound can be the same type as before, but another object (see `lb_spell`)
++            if (!jl_egal(v->lb, roots[i]) || !jl_egal(v->ub, roots[i + 1]))
+                 return 0; // check if bounds changed
+             int8_t saved_cov = se->buf[j];     // saved occurs_cov
+             int8_t saved_diag = se->buf[j+1];  // saved cov_diag
+@@ -1730,7 +1731,10 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
+         update_lb(bb, a, a, spell, e);
+         return 1;
+     }
+-    if (!(bb->ub == (jl_value_t*)jl_any_type && !jl_is_type(a) && !jl_is_typevar(a))) {
++    // If `a` is the lower bound in another spelling, it has been compared with the upper bound before.
++    // Doing it again can fail, since that bound can now contain an inner variable whose scope has ended.
++    if (!(bb->ub == (jl_value_t*)jl_any_type && !jl_is_type(a) && !jl_is_typevar(a)) &&
++        !(is_respelling(bb->lb, a) && jl_subtype(bb->lb, a))) {
+         int saved = e->ignore_lb_required;
+         e->ignore_lb_required = 1;
+         int ub_ok = subtype_ccheck(a, bb->ub, e);
