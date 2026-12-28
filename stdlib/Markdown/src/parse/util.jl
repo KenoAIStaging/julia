@@ -24,9 +24,13 @@ function skipblank(io::IO)
     for c in readeach(io, Char)
         c == '\n' && (start = position(io); i+=1; continue)
         c == '\r' && (start = position(io); i+=1; continue)
-        c in whitespace || break
+        c in whitespace && continue
+        # this line isn't blank, so go back to its start
+        seek(io, start)
+        return i
     end
-    seek(io, start)
+    # the last line is blank too if it has only whitespace and no line end
+    position(io) > start && (i += 1)
     return i
 end
 
