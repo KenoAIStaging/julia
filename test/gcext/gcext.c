@@ -3,6 +3,7 @@
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <time.h>
 
 #include "julia.h"
 #include "julia_gcext.h"
@@ -601,6 +602,62 @@ void abort_with_error(int full)
     abort();
 }
 
+static int full_sweeps_before = 0;
+static int enabled_too_early = 0;
+static volatile int other_thread = 0; // 1 when it starts to collect, 2 when it is done
+
+static void enabling_scanner(int full)
+{
+    enabled_too_early |= jl_gc_conservative_gc_support_enabled() && jl_gc_num().full_sweep == full_sweeps_before;
+}
+
+static void collect_on_other_thread(void *arg)
+{
+    jl_adopt_thread();
+    other_thread = 1;
+    jl_gc_collect(JL_GC_INCREMENTAL);
+    other_thread = 2;
+}
+
+// Support for conservative scanning is enabled after a full sweep, also if another thread is collecting,
+// and not at all if the GC is disabled.
+static void test_enable_conservative_support(void)
+{
+    jl_gc_enable(0);
+    int failed = jl_gc_enable_conservative_gc_support() < 0 && !jl_gc_conservative_gc_support_enabled();
+    jl_gc_enable(1);
+
+    // `JL_GC_FULL` alone doesn't have a full sweep right after another one
+    jl_options.gc_sweep_always_full = 1;
+    jl_gc_collect(JL_GC_INCREMENTAL);
+    jl_options.gc_sweep_always_full = 0;
+    full_sweeps_before = jl_gc_num().full_sweep;
+    jl_gc_collect((jl_gc_collection_t)(JL_GC_FULL | JL_GC_FORCE_FULL_SWEEP));
+    int forced = jl_gc_num().full_sweep - full_sweeps_before;
+
+    full_sweeps_before = jl_gc_num().full_sweep;
+    char code[200];
+    snprintf(code, sizeof(code), "ccall(:uv_thread_create, Cint, (Ptr{Csize_t}, Ptr{Cvoid}, Ptr{Cvoid}), "
+             "Ref(Csize_t(0)), Ptr{Cvoid}(UInt(%" PRIuPTR ")), C_NULL)", (uintptr_t)collect_on_other_thread);
+    jl_gc_set_cb_root_scanner(enabling_scanner, 1);
+    checked_eval_string(code);
+    while (other_thread == 0)
+        jl_gc_safepoint();
+    // no safepoint, so that the other thread is still waiting for this one to stop
+    for (clock_t t0 = clock(); clock() - t0 < CLOCKS_PER_SEC / 10;) { }
+    int enabled = jl_gc_enable_conservative_gc_support();
+    int full_sweeps = jl_gc_num().full_sweep - full_sweeps_before;
+    while (other_thread != 2)
+        jl_gc_safepoint();
+    jl_gc_set_cb_root_scanner(enabling_scanner, 0);
+    int again = jl_gc_enable_conservative_gc_support();
+    if (!failed || forced < 1 || enabled != 0 || full_sweeps < 1 || enabled_too_early || again != 1) {
+        fprintf(stderr, "enabling conservative scanning: %d %d %d %d %d %d\n",
+                failed, forced, enabled, full_sweeps, enabled_too_early, again);
+        exit(1);
+    }
+}
+
 static volatile int tagged_root_fins_ran = 0;
 
 static void tagged_root_finalizer(void *o)
@@ -752,9 +809,8 @@ int main()
         fprintf(stderr, "setting jl_options.nthreads didn't work\n");
         exit(1);
     }
-    if (jl_gc_enable_conservative_gc_support() < 0)
-        abort();
     ptls = jl_get_ptls_states();
+    test_enable_conservative_support();
     jl_gc_set_cb_root_scanner(root_scanner, 1);
     jl_gc_set_cb_task_scanner(task_scanner, 1);
     jl_gc_set_cb_pre_gc(pre_gc_func, 1);
