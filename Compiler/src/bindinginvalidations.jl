@@ -116,7 +116,7 @@ function invalidate_code_for_globalref!(b::Core.Binding, invalidated_bpart::Core
     # `binding_access_key` captures everything inference/codegen accesses about a binding partition.
     # If this information does not change, we do not need to invalidate any code that inference created
     # because we know that the result will not change.
-    need_to_invalidate_code = binding_access_key(ileaf) !== binding_access_key(nleaf)
+    need_to_invalidate_code = binding_access_key(invalidated_bpart, ileaf) !== binding_access_key(new_bpart, nleaf)
 
     # If `b` was part of a cycle of imports, or imported from one, and now leads somewhere else, then the
     # import that is marked as cyclic (see `PARTITION_KIND_CYCLIC_IMPORTED`) might not be anymore. It is

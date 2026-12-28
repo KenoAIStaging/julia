@@ -4292,10 +4292,14 @@ end
 # `DECLARED` partition, and would need to fixed if we ever want to start optimizing these.
 #
 # The depwarn flag is carried through the effect_free of the result.
-function binding_access_key(leaf::LeafAccess)
+#
+# The third element is whether the value comes from an import, where `partition` is the one of the binding
+# itself. Only `isdefinedglobal` with `allow_import=false` reads it, and without a value, that is false anyway.
+function binding_access_key(partition::Core.BindingPartition, leaf::LeafAccess)
     kind = binding_kind(leaf.partition)
     slot = is_some_global(kind) ? leaf.binding : nothing
-    return Pair{RTEffects,Union{Core.Binding,Nothing}}(abstract_eval_partition_load(leaf, false), slot)
+    imported = is_some_imported(binding_kind(partition)) && !is_some_guard(kind)
+    return Tuple{RTEffects,Union{Core.Binding,Nothing},Bool}((abstract_eval_partition_load(leaf, false), slot, imported))
 end
 
 # Evaluate the query "which world range is a global access to `g` valid over, and which partition does it resolve to."
@@ -4317,7 +4321,7 @@ function binding_access_range(binding::Core.Binding, wwr::WorldWithRange, write:
     # the common case (the binding was last repartitioned before `wwr_min`), so
     # materializing a key that is never compared would dominate the cost of the query.
     total_min <= wwr_min && return total_validity, leaf
-    key = binding_access_key(leaf)
+    key = binding_access_key(binding_partition, leaf)
     lookup_world = total_min - 1
 
     # Scan backwards to find the largest sub-range of valid_worlds that
@@ -4329,7 +4333,7 @@ function binding_access_range(binding::Core.Binding, wwr::WorldWithRange, write:
         while lookup_world >= binding_partition.min_world && total_min > wwr_min
             this_partition_validity, this_leaf = walk_binding_partition(binding, binding_partition, lookup_world, write)
             @assert lookup_world in this_partition_validity
-            this_key = binding_access_key(this_leaf)
+            this_key = binding_access_key(binding_partition, this_leaf)
             if this_key === key
                 total_validity = union(total_validity, this_partition_validity)
             else

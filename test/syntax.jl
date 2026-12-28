@@ -4237,6 +4237,9 @@ module ExtendedIsDefined
     x5_defined_here(allow_import) = Core.isdefinedglobal(@__MODULE__, :x5, allow_import)
     @test !x5_defined_here()
     @test !x5_defined_here(Base.inferencebarrier(false)::Bool)
+    # with the same value, but defined here
+    const x5 = 5
+    @test x5_defined_here()
 end
 
 # Test importing the same module twice using two different paths
