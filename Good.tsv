@@ -55,7 +55,6 @@ fix/flisp-goto-label-box	7a300c4a0ae27e53682736798f2a38d5d0328dc1
 fix/domtree-catch-pred	18d0e95c84a77b85a019b8c15dbe067bccd591c2
 fix/flisp-labeled-loop-undef	f82f4d8e9b6d26cc9eb89f43c953ffabc8f4009f
 fix/interpreter-undefined-ssa	653c6d7716b03f14d5dc44ca8f0be460f1f8999f
-fix/empty-phi-midblock	fd651ad41dd5566daf89026a6fa3ddecb3ea76bd
 fix/precompile-merged-request	4e71c2f52941cbbdaa3fccba2de22045066e91b1
 fix/precompile-other-env	0ecd7fcc14a6e07fdc768e78586d4c93193afdfc
 fix/precompile-spurious-interrupt	7d084015dab5b69d8b7e75e1ef88eec77c967ee0
@@ -126,7 +125,7 @@ fix/irinterp-dead-return	d443cb5625c708f819f78b27fce4386b876602f2
 fix/irinterp-hang	506229af8be6da6f0cecdf0469a9169a25beed47
 fix/return-typevar-finally	221f27130f786d645ec538ca73ec752229a505f6
 fix/show-inference-frame	f8121f3a37a739fbc52b260f1e9dd0b471a8c17c
-fix/ifelse-equal-unions	bd5ad5aaa136d7859f48cb883a2d9820fd061498
+fix/ifelse-equal-unions	4e4550ed5d75b370db0ebac0aae10df5ce027d8f
 fix/mknode-flisp-location	d325a52e040855faff20806ca548f3b81a10fe0a
 fix/show-default-node	fdc32aca47a850be4eaaa17ab612d45f2b6ff7dc
 fix/mknode-location-inference	3b506360ad08c578ac4cec2171aa9d37710989a8
@@ -850,7 +849,7 @@ fix/new-multiversioning-atomic-op-loop-parallel-image	b4302cd99697a41dec32110d06
 fix/new-toml-cache-misses-quick-change	d70aef1754a582d530a1e867b901cbcb935abdf0
 fix/new-sigterm-hang-while-collecting	db7346030b5c481e6dbbe4cafa10c14bb7fa2579
 fix/new-distributed-worker-ignores-sigint	aed6c416849c6b5df15ed744ad074aa3e2dc6769
-fix/new-exit-on-signal-stack-crash	4fa59fba6b541f3f158c8966edd27883cfcf60df
+fix/new-exit-on-signal-stack-crash	d1bcb9260bf67092d4489044ca246b5ce3995723
 fix/licm-barrier	191349f032de683eb0b355999a5c5dc7cee3e129
 fix/setjmp-noduplicate	f6478f4dfde1bdd131ee70aef956a0451c6638e0
 fix/loop-condition-nothrow	b710abdc060b8053b13451fe7e7c11bf7d79c801
@@ -904,3 +903,4 @@ fix/undef-sparam-scope	97a950e3b92d0c3dc3750e8a421b15f3223ae420
 fix/windows-uv-shutdown-race	e1048013cadab7e9ef70a32ab565176dc33e042c
 fix/isect-union-member-bound	46f419087115ce2f43f1938b69468b93a6366493
 fix/new-multiversioning-vector-abi-package-image	080803f70f8d6b1f69b224326bc9194a327b0a65
+fix/new-onceperthread-finalizer-deadlock	84fe5596d42e54cdaa6178e2492a12f53c1a3dea

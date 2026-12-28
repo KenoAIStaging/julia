@@ -52,3 +52,4 @@ svec-ref-exception-type	tfuncs: Fix the exception type of `Core._svec_ref`
 typename-throws	inference: Don't assume that `typename` never throws
 undef-sparam-scope	inlining: Report an undefined type parameter as such
 windows-uv-shutdown-race	Don't call `uv_library_shutdown` at exit on Windows
+new-exit-on-signal-stack-crash	signals: Let the main thread leave the signal stack before an exit
