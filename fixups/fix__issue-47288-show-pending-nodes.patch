@@ -1,0 +1,14 @@
+diff --git a/Compiler/src/ssair/show.jl b/Compiler/src/ssair/show.jl
+index c71bf28779..b7b817e22f 100644
+--- a/Compiler/src/ssair/show.jl
++++ b/Compiler/src/ssair/show.jl
+@@ -853,7 +853,8 @@ end
+ 
+ # Iterate the `new_nodes` with the indices `perm`, which must be in order of their position.
+ # `offset` is what to add to the index of a node to get its SSA number.
+-function _new_nodes_iter(new_nodes, new_nodes_info, perm, offset)
++# (`@specialize`, since the closure would have fields of type `Any` for these otherwise)
++function _new_nodes_iter(@specialize(new_nodes), @specialize(new_nodes_info), perm, @specialize(offset))
+     new_nodes_perm = filter(i -> isassigned(new_nodes.stmt, i), perm)
+ 
+     # separate iterators for the nodes that are inserted before resp. after each statement

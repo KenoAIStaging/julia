@@ -55,3 +55,6 @@ isect	isect-known-variable-bound	Tuple{Vector{Union{A,Dog}},Vector{<:Bx{Union{A,
 isect	isect-known-variable-bound	Tuple{Any,Vector{<:Bx{Union{A,Vector{Union{Vector{A},B}}}}}} where {A, B<:Union{Dog,Vector{Int}}}	Tuple{Vector{<:Bx{Union{A,Vector{Union{A,Vector{Int}}}}}},Vector{Bx{Union{A,Vector{Union{A,Vector{A}}}}}}} where {A}
 isect	not looked for	Tuple{Ref{Union{B,Vector{A}}},Val{A},Vararg{Vector{C}}} where {A, B<:Union{Int,A}, C<:Vector{>:B}}	Tuple{Ref{Union{A,Vector{A}}},Val{A},Vararg{Vector{A}}} where {A}
 isect	not looked for	Tuple{Type{A},Ref{Union{Vector{B},Vector{B}}}} where {A, B<:Vector{Vector{A}}, C<:Union{Vector{B},Animal{B}}}	Tuple{Type{D},Ref{Union{D,Vector{B}}}} where {A, A<:B<:Vector{Vector{A}}, C>:Type{B}, D<:Union{Int,C}}
+isect	not looked for	Tuple{Type{A},Vararg{Ref{C}}} where {A, B, B<:C<:Union{Vector{B},Animal{A}}}	Tuple{Type{C},Vararg{Ref{A}}} where {A, B<:Vector{Dog}, C>:Type{A}}
+isect	not looked for	Tuple{Ref{A},Vector{Bx{Union{A,Vector{Union{A,A}}}}}} where {A}	Tuple{Ref{Union{B,B,Int}},Vector{<:Bx{Union{B,Vector{Union{B,Vector{Int}}}}}}} where {A, B}
+isect	not looked for	Tuple{Any,Ref{A},Vector{Vector{Union{Vector{A},A}}}} where {A}	Tuple{Vector{Ref{Union{Vector{Int},A,A}}},Ref{Union{Int,A}},Vector{<:Vector{Union{A,Vector{Int}}}}} where {A}

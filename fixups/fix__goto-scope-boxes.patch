@@ -1,0 +1,13 @@
+diff --git a/JuliaLowering/src/scope_analysis.jl b/JuliaLowering/src/scope_analysis.jl
+index fad3ce5ba6..91ceced7ac 100644
+--- a/JuliaLowering/src/scope_analysis.jl
++++ b/JuliaLowering/src/scope_analysis.jl
+@@ -757,7 +757,7 @@ function handle_jumps_into_scopes!(ctx)
+         label = newleaf(first, :symboliclabel, name)
+         mark_skipping_label!(label)
+         loop[1] = @ast ctx first [:block label first]
+-        isnothing(goto) || setmeta!(goto, :starts, [getmeta(goto, :starts, String[]); name])
++        isnothing(goto) || setmeta!(goto, :starts, [getmeta(goto, :starts, String[])::Vector{String}; name])
+     end
+ end
+ 

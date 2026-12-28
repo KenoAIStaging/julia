@@ -1,6 +1,6 @@
-From 2afabc4258dd7bc9a76d3e99252b53b15d4ab29d Mon Sep 17 00:00:00 2001
+From 59b2bdd6b70279fb13870dce0755e0dca1ad3979 Mon Sep 17 00:00:00 2001
 From: Keno <Keno@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 08:50:43 +0000
+Date: Mon, 28 Dec 2026 15:16:59 +0000
 Subject: [PATCH] stdlib: Use the libraries with the fixes from the fork
 
 Branch `next` in KenoAIStaging/{Distributed,Pkg,Statistics,LinearAlgebra,
@@ -32,10 +32,10 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  .../sha512                                                | 1 -
  .../md5                                                   | 1 +
  .../sha512                                                | 1 +
- .../md5                                                   | 1 -
- .../sha512                                                | 1 -
  .../md5                                                   | 1 +
  .../sha512                                                | 1 +
+ .../md5                                                   | 1 -
+ .../sha512                                                | 1 -
  .../md5                                                   | 1 -
  .../sha512                                                | 1 -
  .../md5                                                   | 1 +
@@ -69,10 +69,10 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  delete mode 100644 deps/checksums/Pkg-9b2dc8e5eb2c6c6f9a934f95c67887d0ad6a21dc.tar.gz/sha512
  create mode 100644 deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/md5
  create mode 100644 deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512
+ create mode 100644 deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/md5
+ create mode 100644 deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/sha512
  delete mode 100644 deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5
  delete mode 100644 deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/sha512
- create mode 100644 deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
- create mode 100644 deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
  delete mode 100644 deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5
  delete mode 100644 deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/sha512
  create mode 100644 deps/checksums/Statistics-ff44ba1c85428fa92fedf0a7fb515098f551d9b9.tar.gz/md5
@@ -218,6 +218,20 @@ index 0000000000..52d9399fcb
 +++ b/deps/checksums/Pkg-dc5c77e9188a4204f317409017ec8cb535b18f81.tar.gz/sha512
 @@ -0,0 +1 @@
 +5bd10069c68852a64da737e07a925e8812973cdee53132cb24d2df2525c3bb72705c7f41bcf7e1ea8f43dc1ee2471bd3b2953ef3f32bd9c1fb0f0cd20de3018c
+diff --git a/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/md5 b/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/md5
+new file mode 100644
+index 0000000000..80ba898f8f
+--- /dev/null
++++ b/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/md5
+@@ -0,0 +1 @@
++1ae618c910ccb8edfbbbcf0f104a98a9
+diff --git a/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/sha512 b/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/sha512
+new file mode 100644
+index 0000000000..87cb24ded4
+--- /dev/null
++++ b/deps/checksums/SparseArrays-2dd9e4f4138267082343236114bc28f04510e159.tar.gz/sha512
+@@ -0,0 +1 @@
++c700a9957408266dad8edf8867e3429eabc3b8171340d5c9ec94aa58401cac6baedafc5339d34c3fa0e8d8382124c5d851c94cb6312f9be3b07b1f105411f506
 diff --git a/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5 b/deps/checksums/SparseArrays-43e5265d50029f7cb2e31b4c9a60b4bbe7e09941.tar.gz/md5
 deleted file mode 100644
 index 23ee851faf..0000000000
@@ -232,20 +246,6 @@ index e17de61fb0..0000000000
 +++ /dev/null
 @@ -1 +0,0 @@
 -a214f69880e149e3b5fa7a6fe7b2e396d3d2892b6abfef62ef7a8963b4c08e6fcd9a581fccf056cb3713a449f5e33db1aa094829a7b321f7905c6eb91a20538c
-diff --git a/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5 b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
-new file mode 100644
-index 0000000000..0c70eb5521
---- /dev/null
-+++ b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/md5
-@@ -0,0 +1 @@
-+a4df165bda8294b89942196ebfc6a7e3
-diff --git a/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512 b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
-new file mode 100644
-index 0000000000..afc3f981bc
---- /dev/null
-+++ b/deps/checksums/SparseArrays-9202e36b5accd865891af6cba1970e634928452b.tar.gz/sha512
-@@ -0,0 +1 @@
-+1c1776d94a0ebd2830ab74e9671b3fb36019cbe8e0e707b01c1932f6a003d7d9f8042cfbfd6240784252388cff81af50aa04fcb4e026f39b498ded954ecfcc9a
 diff --git a/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5 b/deps/checksums/Statistics-59c5fece0f641364caf14f91e7d18afc3b33403d.tar.gz/md5
 deleted file mode 100644
 index 37c7b2807a..0000000000
@@ -340,7 +340,7 @@ index 29bca1723d..e0fb3574da 100644
 +PKG_GIT_URL := https://github.com/KenoAIStaging/Pkg.jl.git
 +PKG_TAR_URL = https://api.github.com/repos/KenoAIStaging/Pkg.jl/tarball/$1
 diff --git a/stdlib/SparseArrays.version b/stdlib/SparseArrays.version
-index 427f032a0d..90fa68a00a 100644
+index 427f032a0d..dcbae32462 100644
 --- a/stdlib/SparseArrays.version
 +++ b/stdlib/SparseArrays.version
 @@ -1,4 +1,4 @@
@@ -349,7 +349,7 @@ index 427f032a0d..90fa68a00a 100644
 -SPARSEARRAYS_GIT_URL := https://github.com/JuliaSparse/SparseArrays.jl.git
 -SPARSEARRAYS_TAR_URL = https://api.github.com/repos/JuliaSparse/SparseArrays.jl/tarball/$1
 +SPARSEARRAYS_BRANCH = next
-+SPARSEARRAYS_SHA1 = 9202e36b5accd865891af6cba1970e634928452b
++SPARSEARRAYS_SHA1 = 2dd9e4f4138267082343236114bc28f04510e159
 +SPARSEARRAYS_GIT_URL := https://github.com/KenoAIStaging/SparseArrays.jl.git
 +SPARSEARRAYS_TAR_URL = https://api.github.com/repos/KenoAIStaging/SparseArrays.jl/tarball/$1
 diff --git a/stdlib/Statistics.version b/stdlib/Statistics.version
@@ -378,6 +378,3 @@ index 07426fcf22..0232e27604 100644
      @test occursin(prefix, Base.url(m))
      @test endswith(Base.url(m), "/$(basename(string(m.file)))#L$(m.line)")
      for (name, repo, commit) in Base.EXTERNAL_STDLIBS
--- 
-2.56.0
-

@@ -1,0 +1,20 @@
+diff --git a/base/loading.jl b/base/loading.jl
+index d4d05eac36..d5f730dacc 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -4824,9 +4824,12 @@ function parse_cache_header(f::IO, cachefile::AbstractString; entry_path::Union{
+     if !isempty(relocatable_srcfiles)
+         depots = DEPOT_PATH
+         if entry_path !== nothing
+-            entry_abspath = abspath(entry_path)
+-            i = findfirst(depots) do depot
+-                return abspath(restore_depot_path(includes[1].filename, depot)) == entry_abspath
++            src = includes[1].filename
++            # the paths are usually spelled the same, and `abspath` is slow
++            i = findfirst(depot -> restore_depot_path(src, depot) == entry_path, depots)
++            if i === nothing
++                entry_abspath = abspath(entry_path)
++                i = findfirst(depot -> abspath(restore_depot_path(src, depot)) == entry_abspath, depots)
+             end
+             i === nothing || i == 1 || (depots = pushfirst!(copy(depots), depots[i]))
+         end

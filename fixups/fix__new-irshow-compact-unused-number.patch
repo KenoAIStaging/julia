@@ -1,0 +1,17 @@
+diff --git a/Compiler/src/ssair/show.jl b/Compiler/src/ssair/show.jl
+index 38ac195ccf..fc8a32a2a2 100644
+--- a/Compiler/src/ssair/show.jl
++++ b/Compiler/src/ssair/show.jl
+@@ -1004,10 +1004,10 @@ function stmts_used(io::IO, compact::IncrementalCompact)
+             isassigned(stmts.stmt, i) || continue
+             foreach_anyssa(stmts.stmt[i]) do val
+                 if isa(val, SSAValue)
+-                    push!(used, val.id)
++                    push!(used::BitSet, val.id)
+                 elseif isa(val, OldSSAValue)
+                     push!(used_uncompacted, val.id)
+-                elseif val.id > 0 # otherwise, this refers to one of the `new_new_nodes`
++                elseif (val::NewSSAValue).id > 0 # otherwise, this refers to one of the `new_new_nodes`
+                     push!(used_compacted, val.id)
+                 end
+             end

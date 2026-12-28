@@ -1,0 +1,24 @@
+diff --git a/base/show.jl b/base/show.jl
+index 006f683ca1..30d475613c 100644
+--- a/base/show.jl
++++ b/base/show.jl
+@@ -2237,7 +2237,9 @@ end
+ # Show an argument of the calls in `$(QuoteNode(x))` and `$(Expr(head, x...))`, which has to
+ # evaluate to `x`. `show` prints a LineNumberNode as a comment, so call its constructor.
+ show_interpolated_arg(io::IO, @nospecialize(x)) = show(io, x)
+-show_interpolated_arg(io::IO, x::LineNumberNode) = show_default(io, x)
++# (`inferencebarrier`, since packages with `show` methods for their types would otherwise invalidate
++# the code that prints an `Expr`)
++show_interpolated_arg(io::IO, x::LineNumberNode) = inferencebarrier(show_default)(io, x)
+ 
+ # Show the argument of the call in `$(QuoteNode(x))`, `$(Expr(:quote, x))` or `$(Expr(:inert, x))`.
+ # `show` prints these IR nodes as the code that they stand for, for example `:(Base.sin)`, which
+@@ -2245,7 +2247,7 @@ show_interpolated_arg(io::IO, x::LineNumberNode) = show_default(io, x)
+ show_quoted_value(io::IO, @nospecialize(x)) = show_interpolated_arg(io, x)
+ function show_quoted_value(io::IO, @nospecialize(x::Union{GlobalRef, SlotNumber, SSAValue,
+                                                          GotoNode, GotoIfNot, ReturnNode, UpsilonNode}))
+-    show(io, typeof(x))
++    inferencebarrier(show)(io, typeof(x)) # as above
+     print(io, '(')
+     for i in 1:(x isa GlobalRef ? 2 : nfields(x)) # without the binding of the GlobalRef
+         isdefined(x, i) || break # e.g. `ReturnNode()`

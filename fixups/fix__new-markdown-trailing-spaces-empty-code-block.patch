@@ -1,0 +1,26 @@
+diff --git a/stdlib/Markdown/src/parse/util.jl b/stdlib/Markdown/src/parse/util.jl
+index d3784b81c2..d910106378 100644
+--- a/stdlib/Markdown/src/parse/util.jl
++++ b/stdlib/Markdown/src/parse/util.jl
+@@ -21,16 +21,17 @@ Skip any leading blank lines. Returns the number skipped.
+ function skipblank(io::IO)
+     start = position(io)
+     i = 0
++    rest = false # whether there is something after the last line end
+     for c in readeach(io, Char)
+-        c == '\n' && (start = position(io); i+=1; continue)
+-        c == '\r' && (start = position(io); i+=1; continue)
+-        c in whitespace && continue
++        c == '\n' && (start = position(io); i+=1; rest = false; continue)
++        c == '\r' && (start = position(io); i+=1; rest = false; continue)
++        c in whitespace && (rest = true; continue)
+         # this line isn't blank, so go back to its start
+         seek(io, start)
+         return i
+     end
+     # the last line is blank too if it has only whitespace and no line end
+-    position(io) > start && (i += 1)
++    rest && (i += 1)
+     return i
+ end
+ 

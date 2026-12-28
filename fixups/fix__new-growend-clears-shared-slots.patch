@@ -1,0 +1,49 @@
+diff --git a/base/array.jl b/base/array.jl
+index e010e7aec3..6b8b31dc05 100644
+--- a/base/array.jl
++++ b/base/array.jl
+@@ -1461,10 +1461,16 @@ and [`prepend!`](@ref) and [`pushfirst!`](@ref) for the opposite order.
+ """
+ function append! end
+ 
++# Whether `v` is another object that can share memory with `a`. Many packages add methods to
++# `mightalias`, and each would invalidate the callers of `append!` for which inference doesn't know
++# the type of `v`. So inference doesn't look at this call then.
++_is_other_alias(a::Vector, v) = v !== a && mightalias(a, v)
++typeof(_is_other_alias).name.concrete_only = true
++
+ function append!(a::Vector{T}, items::Union{AbstractVector{<:T},Tuple}) where T
+     if items isa Tuple
+         items = map(x -> convert(T, x), items)
+-    elseif items !== a && mightalias(a, items)
++    elseif _is_other_alias(a, items)::Bool
+         # growing at the end can move the data of `a` and unset the old slots, which
+         # another array may still refer to, so copy that array first
+         return @noinline _append_copy!(a, items)
+@@ -1485,7 +1491,7 @@ end
+ 
+ function append!(a::Vector{T}, x::AbstractVector{<:T}, y::AbstractVector{<:T}, items::AbstractVector{<:T}...) where T
+     items = (x, y, items...)
+-    if any(v -> v !== a && mightalias(a, v), items)
++    if any(v -> _is_other_alias(a, v)::Bool, items)
+         # as in the method for one collection
+         return @noinline _append_copies!(a, items)
+     end
+@@ -1493,7 +1499,7 @@ function append!(a::Vector{T}, x::AbstractVector{<:T}, y::AbstractVector{<:T}, i
+ end
+ 
+ _append_copies!(a::Vector, items::Tuple) =
+-    _append_all!(a, map(v -> v !== a && mightalias(a, v) ? copy(v) : v, items))
++    _append_all!(a, map(v -> _is_other_alias(a, v)::Bool ? copy(v) : v, items))
+ 
+ function _append_all!(a::Vector, items::Tuple)
+     # take every length before growing `a`, since it may be one of the collections
+@@ -1508,7 +1514,7 @@ function _append_all!(a::Vector, items::Tuple)
+ end
+ 
+ function append!(a::AbstractVector, iter)
+-    if a isa Vector && mightalias(a, iter)
++    if a isa Vector && _is_other_alias(a, iter)::Bool
+         # `push!` can move the data of `a` and unset the old slots, so copy the array first
+         iter = copy(iter)
+     end

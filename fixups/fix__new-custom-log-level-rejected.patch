@@ -1,0 +1,14 @@
+diff --git a/base/logging/ConsoleLogger.jl b/base/logging/ConsoleLogger.jl
+index 0aac7b635b..90101c888d 100644
+--- a/base/logging/ConsoleLogger.jl
++++ b/base/logging/ConsoleLogger.jl
+@@ -94,7 +94,8 @@ function default_metafmt(level, _module, group, id, file, line)
+     @nospecialize
+     std_level = convert(LogLevel, level)::LogLevel
+     color, _, suffix = default_metafmt(std_level, _module, group, id, file, line)
+-    return color, string(string(level)::String, ':'), suffix
++    # don't infer `string` for all types that a level can have
++    return color, string(Base.inferencebarrier(string)(level)::String, ':'), suffix
+ end
+ 
+ # Length of a string as it will appear in the terminal (after ANSI color codes

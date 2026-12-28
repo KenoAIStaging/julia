@@ -1,0 +1,18 @@
+diff --git a/base/multidimensional.jl b/base/multidimensional.jl
+index f37145227a..658b988c1c 100644
+--- a/base/multidimensional.jl
++++ b/base/multidimensional.jl
+@@ -941,9 +941,12 @@ ensure_indexable(I::Tuple{}) = ()
+ # A mask may have extra trailing dimensions of length 1. As a view collects the mask anyway, drop them
+ # there, rather than add them to the parent: Base can't reshape an array to offset axes.
+ @inline function rm_singleton_indices(ndims::NTuple{M,Any}, J1::LogicalIndex{CartesianIndex{N}}, Js...) where {M,N}
+-    J1′ = N > M ? CartesianIndex{M}[CartesianIndex(ntuple(d -> I[d], Val(M))) for I in J1] : J1
++    J1′ = N::Int > M::Int ? _leading_dims(J1, Val(M))::Vector{CartesianIndex{M}} : J1
+     return (J1′, rm_singleton_indices(IteratorsMD._splitrest(ndims, index_ndims(J1)), Js...)...)
+ end
++_leading_dims(J, ::Val{M}) where {M} = CartesianIndex{M}[CartesianIndex(ntuple(d -> I[d], Val(M))) for I in J]
++# don't infer this if the number of dimensions is not known
++typeof(_leading_dims).name.concrete_only = true
+ 
+ # In simple cases, we know that we don't need to use axes(A). Optimize those
+ # until Julia gets smart enough to elide the call on its own:

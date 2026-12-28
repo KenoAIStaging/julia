@@ -1,6 +1,5 @@
 # branch	commit
 fix/new-subtype-env-assertion-typevar-bounds	02e6c3b0a6fb34b08dbb41efccb999636bffbc80
-fix/isdefined-datatype-types	6189e07a990f93b55af0a6ab8088dde3a2f317b9
 fix/isect-tvar-union-bound	26034db6352511aa9cf3d2f8c167f21ac6525f7a
 fix/isect-closed-parameter	5b9c07b8bcbcec3952c8e463c375eba9a6cd1c10
 fix/cycle-noreturn-unreachable	b71817f8bd6b16cde79ee04ccb7ad562df881f15
@@ -125,7 +124,6 @@ fix/irinterp-dead-return	d443cb5625c708f819f78b27fce4386b876602f2
 fix/irinterp-hang	506229af8be6da6f0cecdf0469a9169a25beed47
 fix/return-typevar-finally	221f27130f786d645ec538ca73ec752229a505f6
 fix/show-inference-frame	f8121f3a37a739fbc52b260f1e9dd0b471a8c17c
-fix/ifelse-equal-unions	4e4550ed5d75b370db0ebac0aae10df5ce027d8f
 fix/mknode-flisp-location	d325a52e040855faff20806ca548f3b81a10fe0a
 fix/show-default-node	fdc32aca47a850be4eaaa17ab612d45f2b6ff7dc
 fix/mknode-location-inference	3b506360ad08c578ac4cec2171aa9d37710989a8
@@ -828,8 +826,6 @@ fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697
 fix/isect-bound-for-all-values	2d333c8ed6ad2285fa50690e2905a74e0d251d3c
 fix/isect-reachable-where	00d0cba729b0d6cf98bb6fda4402799b547c3af2
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66
-fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739
-fix/gc-enable-conservative-full-sweep	a1c1cd4e8e18fbca08133ffb3b1246e670cae5b2
 fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67
 fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c
 fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4
@@ -904,3 +900,4 @@ fix/windows-uv-shutdown-race	e1048013cadab7e9ef70a32ab565176dc33e042c
 fix/isect-union-member-bound	46f419087115ce2f43f1938b69468b93a6366493
 fix/new-multiversioning-vector-abi-package-image	080803f70f8d6b1f69b224326bc9194a327b0a65
 fix/new-onceperthread-finalizer-deadlock	84fe5596d42e54cdaa6178e2492a12f53c1a3dea
+fix/new-extensions-loaded-by-triggers	d917312d8d62852becd36eed027459a9c0214942

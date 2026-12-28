@@ -1,0 +1,24 @@
+diff --git a/base/array.jl b/base/array.jl
+index 4373d41d37..6db6f1d094 100644
+--- a/base/array.jl
++++ b/base/array.jl
+@@ -920,6 +920,10 @@ has_exact_length(itr) = false
+ has_exact_length(::Union{OneTo{<:BitInteger}, UnitRange{<:BitInteger}}) = true
+ has_exact_length(itr::Generator) = has_exact_length(itr.iter)
+ 
++# If the type of `dest` is not known, inference doesn't look at this: packages add methods to `>`.
++_is_past(i, ilast) = i > ilast
++typeof(_is_past).name.concrete_only = true
++
+ function collect_to!(dest::AbstractArray{T}, itr, offs, st) where T
+     # collect to dest array, checking the type of each result. if a result does not
+     # match, widen the result type and re-dispatch.
+@@ -930,7 +934,7 @@ function collect_to!(dest::AbstractArray{T}, itr, offs, st) where T
+         y = iterate(itr, st)
+         y === nothing && break
+         # `itr` may return more elements than its `length` or `axes` promised
+-        check && i > ilast && throw_boundserror(dest, i)
++        check && _is_past(i, ilast)::Bool && throw_boundserror(dest, i)
+         el, st = y
+         if el isa T
+             @inbounds dest[i] = el

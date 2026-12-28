@@ -1,0 +1,13 @@
+diff --git a/base/expr.jl b/base/expr.jl
+index a9950f7530..5eb1f3d303 100644
+--- a/base/expr.jl
++++ b/base/expr.jl
+@@ -1551,7 +1551,7 @@ function make_atomic_ref(mod::Module, ex::Expr, func::Symbol, args...)
+     if any(has_ref_begin_end, idcs)
+         # `begin` and `end` in `x` belong to an enclosing `:ref`, so keep `x` out of the replacement
+         S = gensym(:x)
+-        ex = replace_ref_begin_end!(mod, Expr(:ref, S, idcs...))
++        ex = replace_ref_begin_end!(mod, Expr(:ref, S, idcs...))::Expr
+         if isexpr(ex, :block) # assigns temporary variables and ends with the new `:ref`
+             ref = pop!(ex.args)::Expr
+             filter!(a -> !isa(a, LineNumberNode), ex.args) # keep the line of the macro call

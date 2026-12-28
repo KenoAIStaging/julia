@@ -1,6 +1,5 @@
 # branch	commit	list	pull request	title
 fix/new-subtype-env-assertion-typevar-bounds	02e6c3b0a6fb34b08dbb41efccb999636bffbc80	#5	66139	subtype: Fix quick answers for types that share a `TypeVar`
-fix/isdefined-datatype-types	6189e07a990f93b55af0a6ab8088dde3a2f317b9	#5	66128	codegen: Don't treat fields of a type that are set later as constant
 fix/isect-tvar-union-bound	26034db6352511aa9cf3d2f8c167f21ac6525f7a	#5		subtype: Fix spurious intersections of a bounded typevar with a union
 fix/isect-closed-parameter	5b9c07b8bcbcec3952c8e463c375eba9a6cd1c10	#5	66153	subtype: Return the parameter that has no variables from intersections
 fix/cycle-noreturn-unreachable	b71817f8bd6b16cde79ee04ccb7ad562df881f15	#5	66116	inference: Mark code after a call that turns out not to return
@@ -125,7 +124,6 @@ fix/irinterp-dead-return	d443cb5625c708f819f78b27fce4386b876602f2	#5		irinterp: 
 fix/irinterp-hang	506229af8be6da6f0cecdf0469a9169a25beed47	#5		irinterp: Fix compiler hang on cycles of `PhiNode`s
 fix/return-typevar-finally	221f27130f786d645ec538ca73ec752229a505f6	#5		lowering: Fix returning a type parameter through `finally`
 fix/show-inference-frame	f8121f3a37a739fbc52b260f1e9dd0b471a8c17c	#5		Compiler: Fix showing an `InferenceFrameInfo` of top-level code
-fix/ifelse-equal-unions	4e4550ed5d75b370db0ebac0aae10df5ce027d8f	#5	66196	codegen: Don't box values of equal union types for `ifelse`
 fix/mknode-flisp-location	d325a52e040855faff20806ca548f3b81a10fe0a	#5		JuliaLowering: Keep the location of nodes made in the system image
 fix/show-default-node	fdc32aca47a850be4eaaa17ab612d45f2b6ff7dc	#5		JuliaLowering: Make code that uses `@mknode` printable
 fix/mknode-location-inference	3b506360ad08c578ac4cec2171aa9d37710989a8	#5		JuliaLowering: Hide node locations from inference
@@ -828,8 +826,6 @@ fix/new-inference-diagonal-combined	b713f2e27133820fc1612742e7abebd80a65f697	#7	
 fix/isect-bound-for-all-values	2d333c8ed6ad2285fa50690e2905a74e0d251d3c	#5		subtype: Fix empty intersections due to bounds with inner variables
 fix/isect-reachable-where	00d0cba729b0d6cf98bb6fda4402799b547c3af2	#5		subtype: Look for a variable in its bounds through a `where`, too
 fix/isect-choices-after-empty-vararg	ae86b2208f93fd65f63a642826c1594a13de1b66	#5		subtype: Try all choices after an empty `Vararg` intersection
-fix/printf-pointer-zero-flag	446c26a4db8acb1e9897016d155d6c224eb92739	#5	66198	Printf: Fix missing digits of `%p` with the `0` flag
-fix/gc-enable-conservative-full-sweep	a1c1cd4e8e18fbca08133ffb3b1246e670cae5b2	#5	66189	gc: Enable conservative scanning only after a full sweep
 fix/phi-after-constant	63a6fdcbc15a298c6f1badca55ffd256ef72fc67	#5		codegen: Don't lose the value of a φ-node after a constant
 fix/objcache-large-entry	b8721d3193648d56fa0ede5e8ba96baa7633899c	#5		objcache: Store an entry that needs more than 3/4 of the capacity
 fix/root-keeps-typevar-identity	1f8a1ee85eeb2980c07028bb8f280631265993a4	#5		codegen: Don't replace a type by one with other `TypeVar`s
@@ -904,3 +900,4 @@ fix/windows-uv-shutdown-race	e1048013cadab7e9ef70a32ab565176dc33e042c	#5		Don't 
 fix/isect-union-member-bound	46f419087115ce2f43f1938b69468b93a6366493	#5		typeintersect: Compare members of a union with the whole upper bound
 fix/new-multiversioning-vector-abi-package-image	080803f70f8d6b1f69b224326bc9194a327b0a65	#7		codegen: Pass vectors wider than 16 bytes by reference on x86
 fix/new-onceperthread-finalizer-deadlock	84fe5596d42e54cdaa6178e2492a12f53c1a3dea	#7		threads: Don't run finalizers in the initializer of a `OncePerThread`
+fix/new-extensions-loaded-by-triggers	d917312d8d62852becd36eed027459a9c0214942	#7		precompilation: Let an extension load those that one of its triggers loads

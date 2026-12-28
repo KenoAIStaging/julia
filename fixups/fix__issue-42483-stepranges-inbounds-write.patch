@@ -1,0 +1,33 @@
+diff --git a/base/range.jl b/base/range.jl
+index ae9f6c094e..67b47f1b70 100644
+--- a/base/range.jl
++++ b/base/range.jl
+@@ -1935,7 +1935,7 @@ function vcat(rs::AbstractRange{T}...) where T
+     a = Vector{T}(undef, n)
+     i = 1
+     for ra in rs
+-        i = store_range!(a, i, ra)
++        i = store_range!(a, i, ra)::Int
+     end
+     return a
+ end
+@@ -1955,6 +1955,9 @@ function store_range!(a::Array{T,1}, i::Int, r::AbstractRange{T}) where {T}
+     end
+     return i + k - 1
+ end
++# If inference doesn't know the type of `r`, don't look at the iteration of all kinds of ranges. It
++# calls `*`, `+` and `>` with values of any type `T`, and packages add methods to these.
++typeof(store_range!).name.concrete_only = true
+ 
+ # This method differs from that for AbstractArrays as it
+ # use iteration instead of indexing. This works even if certain
+@@ -1962,7 +1965,8 @@ end
+ # See https://github.com/JuliaLang/julia/pull/27302
+ # Similarly, collect(r::AbstractRange) uses iteration
+ function Array{T,1}(r::AbstractRange{T}) where {T}
+-    a = Vector{T}(undef, length(r))
++    # inference can't tell the type of `a` if it doesn't know that of the length
++    a = Vector{T}(undef, length(r))::Vector{T}
+     store_range!(a, 1, r)
+     return a
+ end
