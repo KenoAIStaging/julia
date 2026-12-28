@@ -4303,6 +4303,10 @@ JL_DLLEXPORT void jl_gc_collect(jl_gc_collection_t collection)
     jl_task_t *ct = jl_current_task;
     jl_ptls_t ptls = ct->ptls;
     if (jl_atomic_load_acquire(&jl_gc_disable_counter)) {
+        // A collection that started before the GC was disabled can still be waiting for this thread.
+        // `maybe_collect` relies on this function for a safepoint.
+        if (jl_atomic_load_relaxed(&ptls->gc_state) == JL_GC_STATE_UNSAFE)
+            jl_gc_safepoint_(ptls);
         // The bytes allocated so far stay in the counter of this thread until the next
         // collection. `jl_gc_num` on another thread could miss them if they moved now.
         return;
