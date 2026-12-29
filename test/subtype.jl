@@ -4186,6 +4186,31 @@ let A = Tuple{Union{Nothing,T},Vararg{Ref{Vector{T}}}} where NoElements<:T<:Unio
     f(::(Tuple{T,Vararg{Ref{Vector{T}}}} where T)) = 1, g(r) = f(r[]::A)
     @test g(Ref{Any}((nothing,))) == 1
 end
+# a parameter `S == Tuple{Any,Any}` whose `where` is redundant
+struct RedundantWhere{T} end
+let S = Tuple{Union{Vector{X},X},X} where X, K = RedundantWhere, A = Tuple{K{S},Vector}
+    for B in (Tuple{K{Tuple{T,Union{Vector{T},T}}},Vector{T}} where T, Tuple{K{Tuple{Any,T}},Vector{T}} where T)
+        # not `K{Tuple{Any,Any}}`, which is another concrete type
+        @test typeintersect(A, B) === typeintersect(B, A) === Tuple{K{S},Vector{Any}}
+    end
+    U = Union{Tuple{X},Tuple{Vector{X}}} where X
+    @test typeintersect(Tuple{K{U},Vector}, Tuple{K{Tuple{T}},Vector{T}} where T) === Tuple{K{U},Vector{Any}}
+    @test typeintersect(Tuple{K{S},Vector}, Tuple{K{T},Vector{T}} where T) === Tuple{K{S},Vector{S}}
+    # a diagonal variable isn't redundant
+    @test typeintersect(Tuple{K{Tuple{X,X} where X},Vector}, Tuple{K{Tuple{Any,T}},Vector{T}} where T) === Union{}
+    # a `Vararg` can be empty, and the variable of a bound can be `Union{}`, so neither of them restricts `T`
+    let P = Tuple{Union{Vector{T},T},T} where T, Q(T) = K{Tuple{Union{Vector{T},T},T}}
+        @test Tuple{Vector{Int}} <: typeintersect(Tuple{Vector,Vararg{K{P}}}, Tuple{Vector{T},Vararg{Q(T)}} where T)
+        @test Tuple{Vector{Int},Vector{Union{}}} <: typeintersect(Tuple{Vector,Vector{<:K{P}}}, Tuple{Vector{T},Vector{<:Q(T)}} where T)
+    end
+    # `S` and `T` match as they are written, but `typeintersect` doesn't find a match for `AbstractVector` in place of the first one
+    let F(U,T) = Union{Vector{X},T} where X<:U, G(U) = Union{Vector{X},X} where X<:U
+        A = Ref{Tuple{K{G(AbstractVector)},K{G(Union{Missing,T})},T}} where T
+        B = Ref{Tuple{K{F(U,U)},K{F(Union{Missing,T},T)},T}} where {U,T}
+        @test typeintersect(A, B) !== Union{}
+        @test typeintersect(B, A) !== Union{}
+    end
+end
 # The elements of a Vararg that can be empty don't define a static parameter
 const VarargOfFirst = Tuple{T,Vararg{T}} where T
 const RefNTuple = Ref{NTuple{N,T}} where {N,T}

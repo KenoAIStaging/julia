@@ -7248,10 +7248,54 @@ static jl_value_t *intersect_sub_datatype(jl_datatype_t *xd, jl_datatype_t *yd, 
     return (jl_value_t*)xd;
 }
 
+// If the closed type `x` is equal to its instance with the upper bound of its variable, return that
+// instance.
+static jl_value_t *without_redundant_where(jl_value_t *x) JL_CANSAFEPOINT
+{
+    // Below another parameter, different values give different types. So only look at tuples and
+    // unions.
+    jl_value_t *body = jl_unwrap_unionall(x);
+    if (!jl_is_unionall(x) || (!jl_is_tuple_type(body) && !jl_is_uniontype(body)))
+        return x;
+    jl_unionall_t *u = (jl_unionall_t*)x;
+    jl_value_t *inst = jl_substitute_var_nothrow(u->body, u->var, u->var->ub, 2);
+    if (inst == NULL)
+        return x;
+    JL_GC_PUSH1(&inst);
+    int same = jl_subtype(x, inst) && jl_subtype(inst, x);
+    JL_GC_POP();
+    return same ? inst : x;
+}
+
 static jl_value_t *intersect_invariant(jl_value_t *x, jl_value_t *y, jl_stenv_t *e)
 {
     if (e->Loffset == 0 && !jl_has_free_typevars(x) && !jl_has_free_typevars(y)) {
         return (jl_subtype(x,y) && jl_subtype(y,x)) ? y : NULL;
+    }
+    // A closed type can have a `where` that it doesn't need: `Tuple{Union{Vector{X},X},X} where X`
+    // is equal to `Tuple{Any,Any}`. `X` can't be the value of a variable of the other type, but
+    // `Any` can. So match the type without the `where`, but return the original one: `Ref` of the
+    // one and `Ref` of the other can be two concrete types.
+    // Not for the elements of a `Vararg` or for a bound: there can be no element, and the bounded
+    // var can be `Union{}`, but such a match restricts other variables, too.
+    int xclosed = !jl_has_free_typevars(x);
+    if ((xclosed || !jl_has_free_typevars(y)) && !jl_is_typevar(x) && !jl_is_typevar(y) && !e->vararg_elements && !e->in_bound) {
+        jl_value_t *closed = xclosed ? x : y;
+        jl_value_t *inst = without_redundant_where(closed);
+        if (inst != closed) {
+            jl_savedenv_t se;
+            JL_GC_PUSH1(&inst);
+            save_env(e, &se, 1);
+            int found = (xclosed ? intersect_invariant(inst, y, e) : intersect_invariant(x, inst, e)) != NULL;
+            if (!found)
+                restore_env(e, &se, 1);
+            free_env(&se);
+            JL_GC_POP();
+            if (found)
+                return closed;
+            // Two types with a similar `where` can match although the instance of one of them
+            // doesn't match the other one
+        }
     }
     e->invdepth++;
     jl_value_t *ii = intersect(x, y, e, PARAM_INVARIANT);
