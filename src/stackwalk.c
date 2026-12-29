@@ -753,8 +753,8 @@ JL_DLLEXPORT void jl_set_profile_abort_ptr(_Atomic(int) *abort_ptr) JL_NOTSAFEPO
 // Touch the thread-locals the unwinder uses while another thread is suspended.
 // mingw emulates TLS, and `__emutls_get_address` calls `calloc` on a variable's
 // first use in each thread - under the process heap lock, which a suspended
-// thread can be holding. The sampler thread calls this before it suspends
-// anything.
+// thread can be holding. `jl_thread_suspend` calls this before it suspends
+// a thread.
 void jl_profile_prefault_tls(void) JL_NOTSAFEPOINT
 {
     abort_profile_ptr = NULL;

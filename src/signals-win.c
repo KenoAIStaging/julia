@@ -759,11 +759,16 @@ static TIMECAPS timecaps;
 static HANDLE hBtThread = 0;
 static uv_cond_t bt_data_prof_cond = CONDITION_VARIABLE_INIT;
 
-// Callback data structure for profile timeout
+// Watches a suspension by `jl_thread_suspend`. Unwinding the suspended thread can block on a
+// lock that this thread holds, e.g. of the heap or the loader. After a second, the watchdog
+// makes the unwinder give up, and resumes the thread if the unwinder is in a call that may
+// be blocked (see `profile_abort_window_open`).
 typedef struct {
-    _Atomic(int) *abort_ptr;
-    int tid;
-} profile_timeout_data_t;
+    _Atomic(int) abort;
+    _Atomic(int) tid; // -1 once the thread is resumed
+    HANDLE timer;
+} suspend_watchdog_t;
+static __thread suspend_watchdog_t suspend_watchdog;
 
 static void resume_thread(int tid) JL_NOTSAFEPOINT
 {
@@ -775,16 +780,47 @@ static void resume_thread(int tid) JL_NOTSAFEPOINT
     }
 }
 
-static void CALLBACK profile_timeout_cb(PVOID lpParam, BOOLEAN TimerOrWaitFired)
+// Resume the thread, unless that already happened. Returns whether it did.
+static int resume_watched_thread(suspend_watchdog_t *watchdog) JL_NOTSAFEPOINT
 {
-    profile_timeout_data_t *data = (profile_timeout_data_t*)lpParam;
-    if (TimerOrWaitFired && data != NULL && data->abort_ptr != NULL) {
-        // Timeout reached, signal an abort should occur
-        if (jl_atomic_exchange(data->abort_ptr, 2) == 1) {
-            resume_thread(data->tid); // the sampler releases the profile lock
-            data->tid = -1;
-        }
-    }
+    int tid = jl_atomic_exchange(&watchdog->tid, -1);
+    if (tid == -1)
+        return 0;
+    resume_thread(tid);
+    return 1;
+}
+
+static void CALLBACK suspend_watchdog_cb(PVOID lpParam, BOOLEAN TimerOrWaitFired)
+{
+    (void)TimerOrWaitFired;
+    suspend_watchdog_t *watchdog = (suspend_watchdog_t*)lpParam;
+    if (jl_atomic_exchange(&watchdog->abort, 2) == 1)
+        resume_watched_thread(watchdog);
+}
+
+// Must be called before suspending the thread, as this allocates
+static void suspend_watchdog_arm(int tid) JL_NOTSAFEPOINT
+{
+    suspend_watchdog_t *watchdog = &suspend_watchdog;
+    jl_profile_prefault_tls();
+    jl_atomic_store_relaxed(&watchdog->abort, 0);
+    jl_atomic_store_relaxed(&watchdog->tid, tid);
+    if (CreateTimerQueueTimer(&watchdog->timer, NULL, suspend_watchdog_cb, watchdog,
+                              1000 /* milliseconds */, 0,
+                              WT_EXECUTEONLYONCE | WT_EXECUTEINWAITTHREAD))
+        jl_set_profile_abort_ptr(&watchdog->abort);
+    else
+        watchdog->timer = NULL; // proceed without timeout protection
+}
+
+// Must be called after resuming the thread, as this waits for the callback
+static void suspend_watchdog_disarm(void) JL_NOTSAFEPOINT
+{
+    suspend_watchdog_t *watchdog = &suspend_watchdog;
+    jl_set_profile_abort_ptr(NULL);
+    if (watchdog->timer != NULL)
+        DeleteTimerQueueTimer(NULL, watchdog->timer, INVALID_HANDLE_VALUE);
+    watchdog->timer = NULL;
 }
 
 static int jl_thread_suspend_and_get_state(int tid, int timeout, bt_context_t *ctx)
@@ -815,10 +851,19 @@ static int jl_thread_suspend_and_get_state(int tid, int timeout, bt_context_t *c
     return 1;
 }
 
+// End a suspension by `jl_thread_suspend`. Returns 0 if the watchdog already resumed the thread.
+static int end_thread_suspension(void) JL_NOTSAFEPOINT
+{
+    int resumed = resume_watched_thread(&suspend_watchdog);
+    jl_unlock_profile();
+    suspend_watchdog_disarm();
+    return resumed;
+}
+
 void jl_thread_resume(int tid)
 {
-    resume_thread(tid);
-    jl_unlock_profile();
+    (void)tid; // the one passed to `jl_thread_suspend`
+    end_thread_suspension();
 }
 
 // On success, this keeps the profile (read) lock until `jl_thread_resume`, for the caller to
@@ -826,6 +871,7 @@ void jl_thread_resume(int tid)
 // write-lock it, and new readers can block behind that until the thread is resumed.
 int jl_thread_suspend(int16_t tid, bt_context_t *ctx)
 {
+    suspend_watchdog_arm(tid);
     jl_lock_profile(); // prevent concurrent mutation
     uv_mutex_lock(&jl_in_stackwalk); // prevent multi-threaded dbghelp calls
     uv_mutex_lock(&jl_dll_notify_lock);
@@ -833,8 +879,10 @@ int jl_thread_suspend(int16_t tid, bt_context_t *ctx)
     int success = jl_thread_suspend_and_get_state(tid, 0, ctx);
     uv_mutex_unlock(&jl_dll_notify_lock);
     uv_mutex_unlock(&jl_in_stackwalk);
-    if (!success)
+    if (!success) {
         jl_unlock_profile();
+        suspend_watchdog_disarm();
+    }
     return success;
 }
 
@@ -845,12 +893,6 @@ static int profile_resume_cycles_size = 0;
 static DWORD WINAPI profile_bt( LPVOID lparam )
 {
     // Note: illegal to use jl_* functions from this thread except for profiling-specific functions
-    HANDLE hTimerQueue = CreateTimerQueue();
-    if (hTimerQueue == NULL) {
-        jl_safe_fprintf(ios_safe_stderr, "failed to create profile watchdog timer queue.\n");
-        abort();
-    }
-    jl_profile_prefault_tls();
     while (1) {
         DWORD timeout_ms = nsecprof / (GIGA / 1000);
         Sleep(timeout_ms > 0 ? timeout_ms : 1);
@@ -903,29 +945,8 @@ static DWORD WINAPI profile_bt( LPVOID lparam )
                         continue;
                 }
 
-                // Set up timeout handler for stackwalk
-                _Atomic(int) abort_profiling = 0;
-                profile_timeout_data_t timeout_data;
-                timeout_data.abort_ptr = &abort_profiling;
-                timeout_data.tid = tid;
-                jl_set_profile_abort_ptr(&abort_profiling);
-                HANDLE hTimer = NULL;
-                if (!CreateTimerQueueTimer(&hTimer, hTimerQueue, profile_timeout_cb,
-                                           &timeout_data, 1000 /* milliseconds */, 0,
-                                           WT_EXECUTEONLYONCE | WT_EXECUTEINWAITTHREAD)) {
-                    // Failed to register wait, proceed without timeout protection
-                    hTimer = NULL;
-                }
-
-                if (!jl_thread_suspend(tid, &c)) {
-                    // Retire the watchdog with the sample it was armed for:
-                    // left running it fires against a later iteration's
-                    // window and resumes a thread nobody suspended.
-                    jl_set_profile_abort_ptr(NULL);
-                    if (hTimer != NULL)
-                        DeleteTimerQueueTimer(hTimerQueue, hTimer, INVALID_HANDLE_VALUE);
+                if (!jl_thread_suspend(tid, &c))
                     continue;
-                }
 
                 jl_task_t *t2 = jl_atomic_load_relaxed(&ptls->current_task);
                 int state = jl_atomic_load_relaxed(&ptls->sleep_check_state) == 0 ? PROFILE_STATE_THREAD_NOT_SLEEPING : PROFILE_STATE_THREAD_SLEEPING;
@@ -940,22 +961,12 @@ static DWORD WINAPI profile_bt( LPVOID lparam )
                             profile_bt_size_max - profile_bt_size_cur - 1, 0);
                 }
 
-                // Clear abort pointer from TLS
-                jl_set_profile_abort_ptr(NULL);
-                profile_resume_cycles[tid] = 0;
-                if (timeout_data.tid != -1) {
-                    // Read the count before resuming: leaving the suspension takes
-                    // cycles, so it moves even for a thread that only returns to a wait.
-                    if (!QueryThreadCycleTime(ptls->system_id, &profile_resume_cycles[tid]))
-                        profile_resume_cycles[tid] = 0;
-                    jl_thread_resume(tid);
-                }
-                else {
-                    jl_unlock_profile(); // the watchdog resumed the thread
-                }
-                // Wait for callback to complete or cancel before continuing
-                if (hTimer != NULL)
-                    DeleteTimerQueueTimer(hTimerQueue, hTimer, INVALID_HANDLE_VALUE);
+                // Read the count before resuming: leaving the suspension takes
+                // cycles, so it moves even for a thread that only returns to a wait.
+                if (!QueryThreadCycleTime(ptls->system_id, &profile_resume_cycles[tid]))
+                    profile_resume_cycles[tid] = 0;
+                if (!end_thread_suspension())
+                    profile_resume_cycles[tid] = 0; // read while the thread was running
 
                 // META_OFFSET_THREADID store threadid but add 1 as 0 is preserved to indicate end of block
                 profile_bt_data_prof[profile_bt_size_cur++].uintptr = tid + 1;
@@ -981,7 +992,6 @@ static DWORD WINAPI profile_bt( LPVOID lparam )
     hBtThread = NULL;
     uv_mutex_unlock(&bt_data_prof_lock);
     jl_profile_stop_timer();
-    DeleteTimerQueue(hTimerQueue);
     return 0;
 }
 
