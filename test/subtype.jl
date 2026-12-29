@@ -4164,6 +4164,28 @@ let W(V) = Ref{Union{Ref{Union{Z,Y}} where Z,V}} where Y,
     B = Tuple{Vector{Union{S,V}},Ref{S},Vector{Union{Missing,V}}} where {V<:(Ref{<:Ref}),S<:Union{Ref{V},W(V)}}
     @test typeintersect(B, A) !== Union{}
 end
+
+# The intersection of `T` with `Union{Missing,T}` is `T`, not a type made from its upper bound
+let A = Tuple{Vector{T}, Vector{Union{Missing,P}}, Ref{P}} where {T, P<:Union{Int,Ref{T}}},
+    B = Tuple{Vector{P}, Vector{Union{Missing,T}}, Ref{T}} where {T, P<:Ref{T}}
+    @test Tuple{Vector{Ref{Int}}, Vector{Union{Missing,Int}}, Ref{Int}} <: typeintersect(A, B)
+end
+# But if other bounds only leave `Union{}` for the variable, this member of the union doesn't count, ...
+let A = Tuple{Vector{Y} where Y<:(Tuple{Vector{Z},Union{Z,U}} where Z), Vector{T}, Vector{U}} where {T,U<:T},
+    B = Tuple{Vector{Union{T,U}}, Vector{T}, Vector{U}} where {T,U<:Real}, P = Tuple{Vector{Any},Any}
+    @test Tuple{Vector{P}, Vector{P}, Vector{Union{}}} <: typeintersect(A, B)
+end
+# ... and in a bound of `T`, `U` would lead back to `T`
+let A = Tuple{Vector{Y} where Y<:(Tuple{Vector{Z},Union{Z,U}} where Z), Pair{T,U}} where {T,U<:Union{Int,T}},
+    B = Tuple{Vector{Union{T,U}}, Pair{T,U}} where {T,U<:Real}, P = Tuple{Vector{Any},Any}
+    @test Tuple{Vector{P}, Pair{P,Union{}}} <: typeintersect(A, B)
+end
+# In a covariant position, it doesn't have to be. The elements of the `Vararg` say something about `T`, but there may be none.
+struct NoElements end
+let A = Tuple{Union{Nothing,T},Vararg{Ref{Vector{T}}}} where NoElements<:T<:Union{NoElements,Vector{NoElements}},
+    f(::(Tuple{T,Vararg{Ref{Vector{T}}}} where T)) = 1, g(r) = f(r[]::A)
+    @test g(Ref{Any}((nothing,))) == 1
+end
 # The elements of a Vararg that can be empty don't define a static parameter
 const VarargOfFirst = Tuple{T,Vararg{T}} where T
 const RefNTuple = Ref{NTuple{N,T}} where {N,T}

@@ -287,6 +287,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     jl_value_t *inputs[2];    // the top-level inputs (rooted by the caller)
     jl_typeenv_t *intersecting; // (var, type) pairs whose bound intersection is in progress
     int gave_up;              // has a check led back to itself? Then the intersection returns `y`
+    int8_t in_bound;          // is this within `intersect_aside`, i.e. an intersection of bounds?
     int8_t in_check;          // is there an unfinished check with `<:` in this intersection?
     jl_ccheck_t *cchecks;     // unfinished checks, innermost first
     // Used to represent the length difference between 2 vararg.
@@ -4803,6 +4804,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->inputs[0] = e->inputs[1] = NULL;
     e->intersecting = NULL;
     e->gave_up = 0;
+    e->in_bound = 0;
     e->in_check = 0;
     e->cchecks = NULL;
     e->Loffset = 0;
@@ -5622,7 +5624,10 @@ static jl_value_t *intersect_aside(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, 
     jl_saved_unionstate_t oldRunions; push_unionstate(&oldRunions, &e->Runions);
     int savedepth = e->invdepth;
     e->invdepth = depth;
+    int in_bound = e->in_bound;
+    e->in_bound = 1;
     jl_value_t *res = intersect_all(x, y, e, 0);
+    e->in_bound = in_bound;
     e->invdepth = savedepth;
     pop_unionstate(&e->Runions, &oldRunions);
     if (bbprev) e->vars->prev = bbprev;
@@ -6017,6 +6022,11 @@ static jl_value_t *intersect_var(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, int
     e->intersecting = frame.prev;
     if (ub == jl_bottom_type)
         return jl_bottom_type;
+    // The intersection of `b` with a union that has it is `b`. In an invariant position, a type
+    // made from its upper bound would be another one. Without a bound, it's `a`, so nothing gets
+    // lost. Within a bound of another variable, `b` could lead back to that variable.
+    if (bb->ub != (jl_value_t*)jl_any_type && !e->in_bound && e->invdepth > bb->depth0 && in_union(a, (jl_value_t*)b))
+        return (jl_value_t*)b;
     if (e->triangular && ((e->triangular - 1) != R)) {
         if (check_unsat_bound(ub, b, e))
             return jl_bottom_type;
