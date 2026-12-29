@@ -4211,6 +4211,21 @@ let S = Tuple{Union{Vector{X},X},X} where X, K = RedundantWhere, A = Tuple{K{S},
         @test typeintersect(B, A) !== Union{}
     end
 end
+
+# Each pass over `S` added the same bounds to `B` again, with a new variable
+let I = typeintersect(Tuple{Ref{B},Ref{B}} where B, Tuple{Ref{>:Tuple{S,S}},Ref{>:Vector{S}}} where S)
+    @test I == (Tuple{Ref{B},Ref{B}} where {S,B>:Union{Tuple{S,S},Vector{S}}})
+    @test I.body.body isa DataType # `where {S,B}`
+end
+# That lost the relation of `S` and `T`, so that the vector could only be a `Vector{Any}`
+let A = Tuple{Ref{X},Vector{>:X}} where X, B = Tuple{Ref{>:Tuple{S,S}},Vector{>:T}} where {T,Int<:S<:T}, P = Tuple{Any,Any}
+    @test Tuple{Tuple{Base.RefValue{P},Vector{P}}} <: typeintersect(Tuple{A}, Tuple{B})
+end
+# The same for several variables, which can also repeat each other
+let I = typeintersect(Tuple{Ref{B},Ref{B}} where B,
+                      Tuple{Ref{>:Union{Vector{R},Vector{S},Vector{T}}},Ref{>:Union{Set{R},Set{S},Set{T}}}} where {R,S,T})
+    @test I.body.body === Tuple{Ref{I.body.var},Ref{I.body.var}} # `where {S,B}`
+end
 # The elements of a Vararg that can be empty don't define a static parameter
 const VarargOfFirst = Tuple{T,Vararg{T}} where T
 const RefNTuple = Ref{NTuple{N,T}} where {N,T}

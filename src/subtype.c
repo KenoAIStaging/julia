@@ -6304,6 +6304,132 @@ static jl_tvar_t *var_for_result(jl_tvar_t *var, jl_varbinding_t *vb) JL_CANSAFE
     return lb == var->lb && ub == var->ub ? var : jl_new_typevar(var->name, lb, ub);
 }
 
+// If each pass over a variable adds a member like `Tuple{V,V}` to the lower bound of another one,
+// that bound gets longer and longer, with a variable of its own for each member. So
+// `finish_unionall` leaves out members that only repeat others with another variable:
+// `B>:Union{Tuple{V1,V1},Tuple{V2,V2}}` says the same as `B>:Tuple{V1,V1}` if `V2` occurs nowhere
+// else, since `V2` can always be `V1`. This also makes the results of these passes the same, so
+// that they aren't joined to a union.
+
+// Is each member of the union `t` that has the variable `var` also in `u`, with the variable
+// `other` in its place?
+static int is_repeated_with(jl_value_t *t, jl_value_t *u, jl_tvar_t *var, jl_tvar_t *other) JL_CANSAFEPOINT
+{
+    if (jl_is_uniontype(t))
+        return is_repeated_with(((jl_uniontype_t*)t)->a, u, var, other) && is_repeated_with(((jl_uniontype_t*)t)->b, u, var, other);
+    if (!jl_has_typevar(t, var))
+        return 1;
+    t = jl_substitute_var(t, var, (jl_value_t*)other);
+    JL_GC_PUSH1(&t);
+    int res = obviously_in_union(u, t);
+    JL_GC_POP();
+    return res;
+}
+
+// Remove the members of the union `t` that have `var`. The other ones stay as they are, in the same
+// order. Return NULL if there are none.
+static jl_value_t *without_members(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT
+{
+    if (!jl_is_uniontype(t))
+        return jl_has_typevar(t, var) ? NULL : t;
+    jl_value_t *a = without_members(((jl_uniontype_t*)t)->a, var), *b = NULL;
+    JL_GC_PUSH2(&a, &b);
+    b = without_members(((jl_uniontype_t*)t)->b, var);
+    if (a == NULL)
+        t = b;
+    else if (b == NULL)
+        t = a;
+    else if (a != ((jl_uniontype_t*)t)->a || b != ((jl_uniontype_t*)t)->b)
+        t = jl_new_struct(jl_uniontype_type, a, b);
+    JL_GC_POP();
+    return t;
+}
+
+// If only the lower bound of one variable in the list has `var`, return its entry
+static jl_ivarbinding_t *only_in_lower_bound(jl_tvar_t *var, jl_ivarbinding_t *allvars) JL_NOTSAFEPOINT
+{
+    jl_ivarbinding_t *b = NULL;
+    for (jl_ivarbinding_t *ib = allvars; ib != NULL; ib = ib->next) {
+        if (jl_has_typevar(*ib->ub, var) || (b != NULL && jl_has_typevar(*ib->lb, var)))
+            return NULL;
+        if (jl_has_typevar(*ib->lb, var))
+            b = ib;
+    }
+    return b;
+}
+
+// For `var`, whose scope ends, and the inner variables in the list
+static void drop_repeated_members(jl_tvar_t *var, jl_tvar_t *newvar, jl_value_t *res, jl_ivarbinding_t *allvars) JL_CANSAFEPOINT
+{
+    for (jl_ivarbinding_t *b = allvars; b != NULL; b = b->next) {
+        if (!jl_is_uniontype(*b->lb) || !jl_has_typevar(*b->lb, var))
+            continue;
+        int only_here = !jl_has_typevar(res, var) && only_in_lower_bound(var, allvars) == b;
+        for (jl_ivarbinding_t *ib = allvars; ib != NULL; ib = ib->next) {
+            jl_tvar_t *old = *ib->var;
+            if (ib->root->var == old || !obviously_egal(*ib->lb, newvar->lb) || !obviously_egal(*ib->ub, newvar->ub) ||
+                !jl_has_typevar(*b->lb, old))
+                continue;
+            if (only_here && is_repeated_with(*b->lb, *b->lb, var, old)) {
+                set_ivar_slot(b, b->lb, without_members(*b->lb, var));
+                return;
+            }
+            if (!jl_has_typevar(res, old) && only_in_lower_bound(old, allvars) == b && is_repeated_with(*b->lb, *b->lb, old, var))
+                set_ivar_slot(b, b->lb, without_members(*b->lb, old));
+        }
+    }
+}
+
+// If only the lower bound of one variable of the `where`s around `t` has `var`, return that
+// variable
+static jl_tvar_t *only_in_where_bound(jl_tvar_t *var, jl_value_t *t JL_PROPAGATES_ROOT) JL_NOTSAFEPOINT
+{
+    jl_tvar_t *b = NULL;
+    for (; jl_is_unionall(t); t = ((jl_unionall_t*)t)->body) {
+        jl_tvar_t *v = ((jl_unionall_t*)t)->var;
+        if (jl_has_typevar(v->ub, var) || (b != NULL && jl_has_typevar(v->lb, var)))
+            return NULL;
+        if (jl_has_typevar(v->lb, var))
+            b = v;
+    }
+    return jl_has_typevar(t, var) ? NULL : b;
+}
+
+// Remove the members that have `var` from the lower bound of `b`, a variable of the `where`s around
+// `t`
+static jl_value_t *without_where_members(jl_value_t *t, jl_tvar_t *var, jl_tvar_t *b) JL_CANSAFEPOINT
+{
+    jl_tvar_t *v = ((jl_unionall_t*)t)->var;
+    jl_value_t *body = ((jl_unionall_t*)t)->body, *lb = NULL;
+    JL_GC_PUSH3(&v, &body, &lb);
+    if (v == b) {
+        lb = without_members(b->lb, var);
+        v = jl_new_typevar(b->name, lb, b->ub);
+        body = jl_substitute_var(body, b, (jl_value_t*)v);
+    }
+    else {
+        body = without_where_members(body, var, b);
+    }
+    t = jl_type_unionall(v, body);
+    JL_GC_POP();
+    return t;
+}
+
+// `t where var`, or an equal type without `var`
+static jl_value_t *unionall_without_repeats(jl_tvar_t *var, jl_value_t *t) JL_CANSAFEPOINT
+{
+    jl_tvar_t *b = only_in_where_bound(var, t);
+    if (b != NULL && jl_is_uniontype(b->lb)) {
+        for (jl_value_t *u = t; ((jl_unionall_t*)u)->var != b; u = ((jl_unionall_t*)u)->body) {
+            jl_tvar_t *other = ((jl_unionall_t*)u)->var;
+            if (obviously_egal(other->lb, var->lb) && obviously_egal(other->ub, var->ub) && jl_has_typevar(b->lb, other) &&
+                is_repeated_with(b->lb, b->lb, var, other))
+                return without_where_members(t, var, b);
+        }
+    }
+    return jl_type_unionall(var, t);
+}
+
 // Caller might not have rooted `res`
 static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbinding_t *vb, jl_unionall_t *u, jl_stenv_t *e) JL_CANSAFEPOINT
 {
@@ -6417,6 +6543,9 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
             }
         }
     }
+
+    if (!varval)
+        drop_repeated_members(vb->var, newvar, res, allvars);
 
     // remove/replace/rewrap free occurrences of this var in the environment
     int wrapped = 0;
@@ -6668,7 +6797,7 @@ static jl_value_t *finish_unionall(jl_value_t *res JL_MAYBE_UNROOTED, jl_varbind
                 res = jl_substitute_var(res, vb->var, (jl_value_t*)newvar);
             varval = (jl_value_t*)newvar;
             if (!wrapped)
-                res = jl_type_unionall((jl_tvar_t*)newvar, res);
+                res = unionall_without_repeats(newvar, res);
         }
     }
 
