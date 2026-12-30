@@ -4298,6 +4298,22 @@ end
 # `P` has to be above each `B<:Int`, so it has to be above `Int`
 @test Ref{<:(Tuple{A,A} where {B<:Int,A<:B})} <: (Ref{<:(Tuple{A,A} where {B<:P,A<:B})} where P)
 @test !(Tuple{Ref{<:(Tuple{A,A} where {B<:Real,A<:B})},Ref{Int}} <: (Tuple{Ref{<:(Tuple{A,A} where {B<:P,A<:B})},Ref{P}} where P))
+# `A` occurs twice in `U(Q)`, also if one of them is only used by the bound of `Q`
+let U(Q) = Tuple{Union{Q,A},A} where A, CI = Union{Char,Int}
+    # `Q` has to be `Char`, and above `Int`
+    @test !(Tuple{Ref{U(Char)},Ref{Int}} <: (Tuple{Ref{U(Q)},Ref{<:Q}} where Q))
+    @test !(Tuple{Ref{Int},Ref{U(Char)}} <: (Tuple{Ref{<:Q},Ref{U(Q)}} where Q))
+    @test !(Tuple{Ref{U(Char)},Ref{Tuple{Any,Any}}} <: (Tuple{Ref{>:Tuple{P,Q}},Ref{Tuple{Q,P}}} where {P,Q}))
+    @test !(Tuple{Ref{U(Char)},Ref{Tuple{Char,Any}}} <: (Tuple{Ref{>:Tuple{P,Q}},Ref{Tuple{P,Any}}} where {P<:Int,Q<:P}))
+    # `Q` is `CI`
+    @test Ref{U(CI)} <: (Ref{U(Q)} where {P,Q<:P})
+    @test Ref{Union{Tuple{Int,Char},Tuple{A,A} where A}} <: (Ref{Union{Tuple{P,Q},Tuple{A,A} where A}} where {P,Q})
+    # `((1, "x"),)` and `(1, 1, "x")` are in the types on the left, with `V = Union{Int,String}`
+    @test !((Tuple{Tuple{Union{Int,V},V}} where V>:Int) <: Tuple{Tuple{A,A} where A})
+    @test !((Tuple{Union{Int,V},V,S} where {V,S<:V}) <: (Tuple{Any,A,A} where A))
+    # `X` is only used twice in one of the tuples
+    @test !((Union{Tuple{X,X},Tuple{X,S}} where {X,S<:Tuple{X,Int}}) <: (Union{Tuple{X,X},Tuple{X,Tuple{X,Int}}} where X))
+end
 
 # `B` and `T` are upper bounds of each other, but a check of these bounds has to end
 let Q(T) = Union{Vector{T},AbstractVector}

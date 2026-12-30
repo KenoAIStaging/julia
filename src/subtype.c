@@ -2590,9 +2590,69 @@ static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT;
 // Whether `v` is only a member of the union `t`, and doesn't occur in the other ones
 static int is_only_member(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
 {
-    if (jl_is_uniontype(t))
+    if (jl_is_uniontype(t) || jl_is_intersecttype(t))
         return is_only_member(((jl_uniontype_t*)t)->a, v) && is_only_member(((jl_uniontype_t*)t)->b, v);
     return t == (jl_value_t*)v || !jl_has_typevar(t, v);
+}
+
+static jl_value_t *substitute_member(jl_value_t *t, jl_tvar_t *v, jl_value_t *val) JL_CANSAFEPOINT
+{
+    if (!jl_is_intersecttype(t)) // `jl_substitute_var` doesn't change this internal node
+        return jl_substitute_var_nothrow(t, v, val, 1);
+    jl_value_t *a = NULL, *b = NULL;
+    JL_GC_PUSH2(&a, &b);
+    a = substitute_member(((jl_intersecttype_t*)t)->a, v, val);
+    b = substitute_member(((jl_intersecttype_t*)t)->b, v, val);
+    a = simple_meet(a, b, 1);
+    JL_GC_POP();
+    return a;
+}
+
+// How often, at most 2, can `var` be an element of the same tuple in `t`? This doesn't count other
+// positions, but sets `*elsewhere` for them, e.g. in the bounds of another variable: `T` occurs
+// once in `Tuple{S, T} where S<:Tuple{T}`.
+static int count_in_tuple(jl_value_t *t, jl_tvar_t *var, int inside, int *elsewhere) JL_NOTSAFEPOINT
+{
+    if (t == (jl_value_t*)var)
+        return 1;
+    if (jl_is_uniontype(t)) {
+        int a = count_in_tuple(((jl_uniontype_t*)t)->a, var, inside, elsewhere), b = count_in_tuple(((jl_uniontype_t*)t)->b, var, inside, elsewhere);
+        return (a > b) == inside ? a : b; // in a union of tuples, `var` has another value for each
+    }
+    if (jl_is_unionall(t)) {
+        jl_unionall_t *u = (jl_unionall_t*)t;
+        *elsewhere |= jl_has_typevar(u->var->lb, var) || jl_has_typevar(u->var->ub, var);
+        return count_in_tuple(u->body, var, inside, elsewhere);
+    }
+    if (!jl_is_tuple_type(t)) {
+        *elsewhere |= jl_has_typevar(t, var);
+        return 0;
+    }
+    int n = 0;
+    for (size_t i = 0; i < jl_nparams(t); i++) {
+        jl_value_t *p = jl_tparam(t, i);
+        n += jl_is_vararg(p) ? 2 * count_in_tuple(jl_unwrap_vararg(p), var, 1, elsewhere) : count_in_tuple(p, var, 1, elsewhere);
+    }
+    return n < 2 ? n : 2;
+}
+
+// Does the type say that all values of this variable are concrete, whatever is compared with it?
+static int is_diagonal(jl_varbinding_t *vb, int *elsewhere) JL_NOTSAFEPOINT
+{
+    return is_leaf_typevar(vb->var) && !vb_body_occurs_inv(vb) && count_in_tuple(vb->ua->body, vb->var, 0, elsewhere) == 2;
+}
+
+// Is `Union{}` the only type below `t`? A universal variable can be `Union{}`.
+static int is_empty_bound(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    if (jl_is_intersecttype(t))
+        return is_empty_bound(((jl_intersecttype_t*)t)->a, e) || is_empty_bound(((jl_intersecttype_t*)t)->b, e);
+    if (jl_is_uniontype(t))
+        return is_empty_bound(((jl_uniontype_t*)t)->a, e) && is_empty_bound(((jl_uniontype_t*)t)->b, e);
+    if (!jl_is_typevar(t))
+        return t == jl_bottom_type;
+    jl_varbinding_t *v = lookup(e, (jl_tvar_t*)t);
+    return v != NULL && !v->existential && v->lb == jl_bottom_type;
 }
 
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
@@ -2657,6 +2717,12 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
     // This only depends on how the variable is declared. If its lower bound has a variable, as in
     // `Tuple{A, A} where A>:V`, `A` is never diagonal, whatever the value of `V` is.
     int twice = cov_count(&vb) > 1 && !vb_body_occurs_inv(&vb), diagonal = twice && is_leaf_typevar(u->var);
+    // In `Tuple{Union{Int, A}, A}`, the first `A` can also be used by the bound of another
+    // variable. If `A` is somewhere else, too, as in `Ref{>:A}`, the bound could belong to that
+    // one.
+    int elsewhere = 0;
+    if (!twice && vb.occurs_cov && vb.cov_diag && !is_leaf_bound(vb.lb))
+        diagonal = twice = is_diagonal(&vb, &elsewhere) && !elsewhere;
     // The checks of bounds count, too, but don't make a variable diagonal. This only matters if it
     // isn't clear that it is concrete.
     if (diagonal && (vb.concrete || !is_leaf_bound(vb.lb)))
@@ -2678,7 +2744,11 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
     }
     if (ans && (vb.concrete || diagonal)) {
         jl_value_t *concrete_lb = diagonal ? widened_lb : vb.lb;
-        if (vb.concrete == 1 && !diagonal && only_leaf_below(vb.ub, e) == NULL) {
+        // If a universal var is used twice, but this decision for the unions only used it once, its
+        // concrete values are enough: the type of any element is one of them. With a lower bound,
+        // or if the bound of another var uses it, it may need a larger one.
+        if (vb.concrete == 1 && !diagonal && only_leaf_below(vb.ub, e) == NULL &&
+            (R || u->var->lb != jl_bottom_type || !is_diagonal(&vb, &elsewhere) || elsewhere)) {
             // a non-diagonal var can only be a subtype of a diagonal var if its
             // upper bound is concrete. If only existential vars require this of an
             // existential one, one concrete type below its upper bound is enough.
@@ -2750,16 +2820,18 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                     // But if `T` is only a member of a bound, `S>:T` for all `T<:Real` means
                     // `S>:Real`, and `S<:Union{Int,T}` means `S<:Int`. In an intersection, the
                     // bounds could get larger forever.
-                    if (R || e->intersection || !is_only_member(btemp->lb, old_tvar) || !is_only_member(btemp->ub, old_tvar) ||
+                    // An existential `T` only needs one value, so take its lower bound. It's left
+                    // out of an upper bound, which only gets stricter by this.
+                    if (e->intersection || !is_only_member(btemp->lb, old_tvar) || !is_only_member(btemp->ub, old_tvar) ||
                         jl_has_typevar(vb.lb, btemp->var) || jl_has_typevar(vb.ub, btemp->var)) {
                         JL_GC_POP();
                         return 0;
                     }
                     if (lb_has_var)
-                        btemp->lb = jl_substitute_var_nothrow(btemp->lb, old_tvar, vb.ub, 1);
+                        btemp->lb = substitute_member(btemp->lb, old_tvar, R ? vb.lb : vb.ub);
                     if (ub_has_var)
-                        btemp->ub = jl_substitute_var_nothrow(btemp->ub, old_tvar, vb.lb, 1);
-                    if (!subtype_ccheck(btemp->lb, btemp->ub, e)) {
+                        btemp->ub = substitute_member(btemp->ub, old_tvar, R ? jl_bottom_type : vb.lb);
+                    if ((ub_has_var && is_empty_bound(btemp->ub, e)) || !subtype_ccheck(btemp->lb, btemp->ub, e)) {
                         JL_GC_POP();
                         return 0;
                     }
