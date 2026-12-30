@@ -99,7 +99,8 @@ typedef struct jl_varbinding_t {
                         // diagonal iff it occurred >= 2 times in some single
                         // scope (the outer scope or any consistency check),
                         // rather than summed across consistency checks.
-    int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete
+    int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete,
+                        // 2 if this one is existential, and so are all variables that force it
     int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
                         // max_offset < 0 if this variable occurs outside VarargNum.
     // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
@@ -1990,6 +1991,51 @@ static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **
     return res;
 }
 
+// The only concrete type below `t`, or `Union{}` for `Union{}`, or NULL if there can be several.
+// For a universal variable, `t` is its upper bound.
+static jl_value_t *only_leaf_below(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    while (jl_is_typevar(t)) {
+        jl_varbinding_t *v = lookup(e, (jl_tvar_t*)t);
+        if (v != NULL && v->existential)
+            return NULL;
+        t = v != NULL ? v->ub : ((jl_tvar_t*)t)->ub;
+    }
+    if (jl_is_uniontype(t)) {
+        jl_value_t *a = only_leaf_below(((jl_uniontype_t*)t)->a, e);
+        return a == only_leaf_below(((jl_uniontype_t*)t)->b, e) ? a : NULL;
+    }
+    // `Vector{T}` is one concrete type for each value of `T`
+    if (jl_is_datatype(t) && jl_has_free_typevars(t) && !((jl_datatype_t*)t)->name->abstract && !jl_is_tuple_type(t) && !jl_is_namedtuple_type(t))
+        return t;
+    return is_leaf_bound(t) ? t : NULL;
+}
+
+// Which member of the union `t` can be above all others, if `t` has to be one concrete type? The
+// only one without variables, if there is one, otherwise an existential variable. Return NULL if
+// there is none: only `Union{}` is below all values of a universal variable.
+static jl_value_t *concrete_member(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    jl_value_t *type = NULL, *exists = NULL, *c;
+    int universal = 0;
+    for (int i = 0; (c = jl_nth_union_component(t, i)) != NULL; i++) {
+        if (jl_is_typevar(c)) {
+            jl_varbinding_t *v = lookup(e, (jl_tvar_t*)c);
+            if (v != NULL && v->existential)
+                exists = c;
+            else
+                universal = 1;
+        }
+        else if (type != NULL || !is_leaf_bound(c)) {
+            return NULL;
+        }
+        else {
+            type = c;
+        }
+    }
+    return type != NULL ? type : universal ? NULL : exists;
+}
+
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     u = unalias_unionall(u, e);
@@ -2046,22 +2092,37 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
     // view for checks and envout; keep `vb.lb` structurally precise.
     int widen_lb = !vb.occurs_inv && (twice || (vb.occurs_cov == 1 && vb.cov_diag == 0));
     jl_value_t *widened_lb = widen_lb ? widen_Type_if_concrete(vb.lb, e, NULL, e->intersection) : vb.lb;
+    if (ans && R && (vb.concrete || diagonal) && jl_is_uniontype(vb.lb) && jl_has_free_typevars(vb.lb)) {
+        // `V>:Union{Int,T}` can only be one concrete type if `T<:Int`, and `V>:Union{S,T}` if
+        // `T<:S`, or the other way round
+        jl_value_t *member = concrete_member(vb.lb, e);
+        int envidx = e->envidx;
+        e->envidx = e->envsz; // keep the values in `envout` from the body
+        if (member != NULL && local_forall_exists_subtype(vb.lb, member, e, PARAM_NONE, -1))
+            widened_lb = vb.lb = member;
+        e->envidx = envidx;
+    }
     if (ans && (vb.concrete || diagonal)) {
         jl_value_t *concrete_lb = diagonal ? widened_lb : vb.lb;
-        if (vb.concrete && !diagonal && !is_leaf_bound(vb.ub)) {
+        if (vb.concrete == 1 && !diagonal && only_leaf_below(vb.ub, e) == NULL) {
             // a non-diagonal var can only be a subtype of a diagonal var if its
-            // upper bound is concrete.
+            // upper bound is concrete. If only existential vars require this of an
+            // existential one, one concrete type below its upper bound is enough.
             ans = 0;
         }
         else if (jl_is_typevar(vb.lb)) {
             jl_tvar_t *v = (jl_tvar_t*)vb.lb;
             jl_varbinding_t *vlb = lookup(e, v);
-            if (vlb && !e->intersection && !vlb->existential && vb_body_occurs_inv(vlb) && !is_leaf_bound(vlb->ub))
+            if (vlb == NULL && vb.concrete && only_leaf_below(vb.lb, e) == NULL)
+                ans = 0; // one concrete type can't be above all values of a variable that has ended
+            else if (vlb && !e->intersection && !vlb->existential && vb_body_occurs_inv(vlb) && only_leaf_below(vlb->ub, e) == NULL)
                 ans = 0;
-            else if (vlb)
+            else if (vlb && (!vlb->existential || !R || vb.concrete == 1))
                 vlb->concrete = 1;
+            else if (vlb && !vlb->concrete)
+                vlb->concrete = 2;
         }
-        else if (!is_leaf_bound(concrete_lb)) {
+        else if (only_leaf_below(concrete_lb, e) == NULL) {
             ans = 0;
         }
     }

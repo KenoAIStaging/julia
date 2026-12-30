@@ -3995,3 +3995,29 @@ let V2(T) = Tuple{V,V} where V>:T, D = Tuple{V,V} where V, N = Ref{Tuple{Any,Any
     @test !(Ref{V2(Int)} <: (Ref{V2(T)} where T))
     @test !(Tuple{Ref{Tuple{Union{Int,V},V} where V},Vector{Int}} <: (Tuple{Ref{V2(T)},Vector{T}} where T))
 end
+
+# `A` only has to be concrete because of `V`, so one concrete type is enough
+let D = Tuple{V,V} where V, CI = Union{Char,Int}
+    @test Tuple{Ref{D},Int} <: (Tuple{Ref{>:Tuple{A,A}},Union{Int,Ref{A}}} where A)
+    @test Ref{D} <: (Ref{>:Tuple{A,B}} where {A,B<:A})
+    @test Tuple{Ref{D},Ref{Int}} <: (Tuple{Ref{>:Tuple{B,B}},Ref{A}} where {A,B>:A})
+    @test Tuple{Ref{CI},Ref{D}} <: (Tuple{Ref{Union{Int,A}},Ref{>:Tuple{A,A}}} where A<:CI)
+    @test Tuple{Ref{Tuple{V,V} where V<:CI},Int} <: (Tuple{Ref{>:Tuple{A,A}},Union{Int,Ref{A}}} where A)
+    # not if it has to be concrete for each value
+    @test !((Tuple{Ref{D},Ref{V}} where V) <: (Tuple{Ref{>:Tuple{A,A}},Ref{A}} where A))
+    # nor if it has to be above each value of a variable from the left
+    @test !(Tuple{Ref{<:Real},Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A))
+    @test !(Tuple{Ref{Tuple{S,R}} where {S<:Real,R<:S},Ref{D}} <: (Tuple{Ref{<:Tuple{Any,A}},Ref{>:(Tuple{A,B} where B<:A)}} where A))
+    @test Tuple{Ref{<:Int},Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A)
+    # but `Vector{R}` is concrete for each value of `R`
+    @test Tuple{Ref{Vector{R}} where R<:Integer,Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A)
+    # `V` is above several types, and one of them has to be above the others
+    @test Ref{D} <: (Ref{>:Tuple{A,B}} where {A,B})
+    @test Ref{D} <: (Ref{>:Tuple{Int,A}} where A)
+    @test !(Tuple{Ref{D},Ref{Any}} <: (Tuple{Ref{>:Tuple{Int,A}},Ref{A}} where A))
+end
+# `T = Nothing` isn't right for `(nothing, 1, nothing)`
+let env = intersection_env(Tuple{Union{Nothing,Integer},Integer,Nothing},
+                           Tuple{Union{S,T},Union{S,T},Union{S,T}} where {S,T})[2]
+    @test env[2] isa Core.SimpleVector
+end
