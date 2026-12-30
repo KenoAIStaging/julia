@@ -2036,6 +2036,8 @@ static jl_value_t *concrete_member(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
     return type != NULL ? type : universal ? NULL : exists;
 }
 
+static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT;
+
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     u = unalias_unionall(u, e);
@@ -2087,6 +2089,10 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
     // This only depends on how the variable is declared. If its lower bound has a variable, as in
     // `Tuple{A, A} where A>:V`, `A` is never diagonal, whatever the value of `V` is.
     int twice = cov_count(&vb) > 1 && !vb_body_occurs_inv(&vb), diagonal = twice && is_leaf_typevar(u->var);
+    // The checks of bounds count, too, but don't make a variable diagonal. This only matters if it
+    // isn't clear that it is concrete.
+    if (diagonal && (vb.concrete || !is_leaf_bound(vb.lb)))
+        diagonal = occurs_twice(u->body, u->var);
     // Widen Type{x} to typeof(x) for ordinary argument-slot occurrences and
     // diagonal constraints, but not invariant matches. This is only a local
     // view for checks and envout; keep `vb.lb` structurally precise.
@@ -5061,6 +5067,39 @@ static int has_typevar_via_flatten_env(jl_value_t *x, jl_tvar_t *t, jl_ivarbindi
             has_typevar_via_flatten_env(*itemp->ub, t, allvars, checked);
     }
     return 0;
+}
+
+static void check_diagonal(jl_value_t *t, jl_varbinding_t *troot, jl_param_pos_t param);
+
+static int is_parameter_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
+{
+    if (t == (jl_value_t*)var)
+        return (pos & JL_WALK_PARAM) != 0;
+    return jl_is_known_closed(t) ? -1 : 0;
+}
+
+JL_TYPE_WALKER(is_parameter, is_parameter_visit)
+
+// Is `var` a parameter of a type in the lower bound of an inner variable, like `P` in
+// `Ref{>:Tuple{P,P}}`?
+static int is_in_lower_bound_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
+{
+    if (jl_is_known_closed(t))
+        return -1;
+    return jl_is_unionall(t) && is_parameter(((jl_unionall_t*)t)->var->lb, 0, NULL, var);
+}
+
+JL_TYPE_WALKER(is_in_lower_bound, is_in_lower_bound_visit)
+
+// Can `var` be an element of a tuple in `t` more than once? `check_diagonal` doesn't look into
+// lower bounds.
+static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT
+{
+    jl_varbinding_t vb;
+    memset(&vb, 0, sizeof(vb));
+    vb.var = var;
+    check_diagonal(t, &vb, PARAM_NONE);
+    return cov_count(&vb) > 1 || is_in_lower_bound(t, 0, NULL, var);
 }
 
 // Caller might not have rooted `res`

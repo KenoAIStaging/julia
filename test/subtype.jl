@@ -4021,3 +4021,11 @@ let env = intersection_env(Tuple{Union{Nothing,Integer},Integer,Nothing},
                            Tuple{Union{S,T},Union{S,T},Union{S,T}} where {S,T})[2]
     @test env[2] isa Core.SimpleVector
 end
+
+# `S` and `P` are only compared several times because of the bounds, which doesn't make them diagonal
+let CI = Union{Char,Int}
+    @test !((Tuple{S,T} where {T<:Union{Int32,String},S<:T}) <: (Tuple{R,R} where R<:Union{AbstractString,Integer}))
+    @test Tuple{Ref{CI},Ref{Tuple{CI,Any}}} <: (Tuple{Ref{<:P},Ref{>:(Tuple{A,A} where A<:P)}} where P)
+    # but an element in a lower bound counts
+    @test !(Tuple{Ref{CI},Ref{Tuple{CI,Any}}} <: (Tuple{Ref{<:P},Ref{>:Tuple{P,P}}} where P))
+end
