@@ -4393,3 +4393,192 @@ let IS = Union{Int,String}, IN = Union{Int,Nothing}, ISN = Union{Int,Nothing,Str
         @test !(Tuple{Vararg{Union{V20,Ref{Int},Ref{Nothing},Ref{String}}}} <: Union{Nothing,Tuple{Vararg{Union{S,T,Ref{S},Ref{T}}}}} where {S<:B,T<:B})
     end
 end
+# The first choice on the right changes no bound, but only another one works in the end
+let IS = Union{Int,String}
+    @test Ref{Tuple{Union{Int,X},X} where X<:IS} <: (Ref{Tuple{Union{S,X},X} where X<:IS} where S)
+end
+
+# Only one of the ways to match `V` with the union makes `T` concrete
+let
+    f(::Vector{Tuple{V,Union{Nothing,V}} where V<:T}) where {T} = 1
+    f(::Vector) = 2
+    @test f((Tuple{V,Union{Nothing,V}} where V<:Integer)[]) == 1
+end
+
+@testset "exponential search over ∀ and ∃ unions" begin
+    # the upper bound of the right `T` must not get the same types again and again
+    let R(T) = Ref{Tuple{Union{Int,T},Union{Missing,T},Vararg{Union{Real,T}}}}
+        @test !((Tuple{R(T),Real} where T) <: (Tuple{R(T),T} where T))
+    end
+    # `<:` renames the variables on the right here, since the left side has the same ones
+    let T = TypeVar(:T), S = TypeVar(:S, Union{T,Int}), R = Ref{Tuple{Vararg{Union{S,T}}}}
+        @test !(UnionAll(T, UnionAll(S, Tuple{R,Real})) <: UnionAll(T, UnionAll(S, Tuple{R,S})))
+    end
+    # `Missing <: T5` fails for each choice for the other unions
+    let A = Vector{Vector{>:Vector{>:T5}}} where {T,T1<:Union{T,Missing},T2<:Union{T1,String},T3<:Union{T2,Char},T4<:Union{T3,Symbol},T5<:Union{T4,Int}}
+        @test !(A <: (Vector{Vector{>:Vector{>:Union{Missing,P}}}} where P))
+    end
+    # `X` can be the whole union, even if the first choices for its members need other bounds
+    @test Ref{Union{Missing,Ref{Int},Vector{Int},String}} <: (Ref{Q} where {X,Q<:Union{Missing,Ref{X},Vector{X},X}})
+end
+
+# `A` gets a bound with `A` itself when the scope of the variable on the right ends
+let P(A) = Tuple{A,Union{A,Nothing,String},Union{Vector{A},AbstractVector}}
+    @test Tuple{Ref{P(V) where V<:Real},Vector{Int}} <: (Tuple{Ref{Union{P(A),P(V) where V<:Real}},Vector{A}} where A)
+end
+
+# This was `false`.
+let L(n, X) = (V = TypeVar(:V, X);
+        UnionAll(V, Tuple{V,(n == 0 ? () : (Ref{L(n - 1, V)},))...,Vararg{Union{Nothing,V}}}))
+    T = TypeVar(:T)
+    @test Tuple{Ref{L(4, Integer)},Ref{Integer}} <: UnionAll(T, Tuple{Ref{L(4, T)},Ref{T}})
+end
+
+# `Vector{K}` fits `Vector{T}`, but `Vector{Int}` only does if `Vector{K}` goes to `Vector{S}`
+let K = Vector{Ref{Int}}, A = Ref{Union{Vector{T},Vector{S}}} where {T,S>:Vector{Ref{T}}}, B = Ref{Union{Vector{K},Vector{T}}} where T<:Signed
+    @test Ref{Union{Vector{K},Vector{Int}}} <: typeintersect(A, B)
+end
+# `T` can be `A`. The first way to show that `A` is below each `V` requires `T >: Any`.
+@test (Tuple{Ref{Tuple{Vector{>:A}}},Ref{A}} where A) <: (Tuple{Ref{>:(Tuple{Vector{V}} where V>:T)},Ref{T}} where T)
+
+# The value of `B` comes from that of `A`, which is only known when the scope of `B` has ended
+let Q(T) = Union{Vector{T},AbstractVector}, f(::Vector{Tuple{B,Q(A)}}) where {A,B>:A} = B
+    @test f((Tuple{T,Q(T)} where T<:Union{Nothing,Int})[]) == Union{Nothing,Int}
+end
+
+# Don't try all ways to divide a long union between `S` and `T`
+let U = Union{(Val{i} for i in 1:30)...}
+    @test !(Tuple{Vector{U},Vector{Missing}} <: (Tuple{Vector{Union{S,T}},Vector{T}} where {S,T}))
+    # From the fourth type on, only the first one is tried. But it's the right one if it's known that `S` is `Int`.
+    @test Tuple{Vector{Union{Int,String,Symbol,Char}},Vector{Int}} <: (Tuple{Vector{Union{S,T}},Vector{S}} where {S,T})
+    # This isn't needed if there is only one variable from outside
+    @test Ref{Tuple{Union{U,A},A} where A} <: (Ref{Tuple{Union{P,A},A} where A} where P)
+    @test_broken Ref{Tuple{Union{U,A},A} where A} <: (Ref{Tuple{Union{S,T,A},A} where A} where {S,T})
+end
+
+# If the variables are on the left, one in a union is enough for the limit
+let U = Union{Int,Char,String,Symbol,Missing,Nothing}
+    @test !(Tuple{Vector{>:(Tuple{U,Vararg{Union{U,Q}}} where Q<:U)},Vector{Tuple{Vararg{Missing}}},Vector{Float64}} <:
+        (Tuple{Vector{>:(Tuple{P,Vararg{Union{Q,T}}} where Q<:S)},Vector{<:Tuple{Vararg{S}}},Vector{S}} where {S,T<:Union{Int,S},P<:S}))
+    # and the members of a union without variables aren't tried
+    @test !(Tuple{Vector{>:Tuple{U,U,U}},Vector{>:Tuple{Vararg{U}}},Vector{Tuple{Vararg{Float64}}}} <:
+        (Tuple{Vector{>:Tuple{P,P,Union{S,T}}},Vector{>:Tuple{Vararg{P}}},Vector{<:Tuple{Vararg{T}}}} where {S,T,P<:T}))
+end
+# `P` has to be concrete, since `Tuple{P,P}` is below `D`
+let D = Tuple{A,A} where A<:Union{Int,Char,String,Symbol}
+    @test Tuple{Ref{D},Ref{D}} <: (Tuple{Ref{>:Tuple{P,P}},Ref{Tuple{A,A} where A<:Union{P,Q}}} where {P,Q>:P})
+end
+
+# Only the second argument fails, but the first one has many ways: each of its variables is in the bound of the next
+let E(T) = Vector{>:Vector{>:T}}
+    @test !((Tuple{Vector{E(T4)},Vector{T}} where {T,T1<:Union{T,Missing},T2<:Union{T1,String},T3<:Union{T2,Char},T4<:Union{T3,Symbol}}) <:
+        (Tuple{Vector{E(T4)},Vector{Missing}} where {T,T1<:Union{T,Missing},T2<:Union{T1,String},T3<:Union{T2,Char},T4<:Union{T3,Symbol}}))
+    # `show` compares a type with aliases like `VecOrMat`
+    @test (Union{Vector{E(T4)},Matrix{E(T4)}} where {T,T1<:Union{T,Missing},T2<:Union{T1,String},T3<:Union{T2,Char},T4<:Union{T3,Symbol}}) !=
+        (Vector{E(T4)} where {T,T1<:Union{T,Missing},T2<:Union{T1,String},T3<:Union{T2,Char},T4<:Union{T3,Symbol}})
+end
+
+# `A4` is below a member of `Union{Real,L}`, so its upper bound isn't needed
+let E(L) = Vector{Vector{>:Union{Real,L}}}
+    @test (E(L) where {A1<:Char,A2<:A1,A3<:A2,A4<:A3,A5<:A4,L<:Union{Integer,A5}}) <:
+        (Union{E(L),Symbol} where {A1<:Char,A2<:A1,A3<:A2,A4<:A3,A5<:A4,L<:Union{Integer,A5}})
+end
+
+# `S` has to be concrete, which `X` is, but not `Y`
+let MI = Union{Missing,Int}
+    @test (Tuple{Ref{Tuple{MI,MI}},Vector{>:Vector{>:Y}},X,X} where {X<:MI,Y<:X}) <:
+        (Tuple{Ref{>:Tuple{S,S}},Vector{>:Vector{>:S}},E,E} where {E,S<:E})
+end
+
+# `E = Union{Missing,X}` fits, but the choices for its two members have to belong together
+let TT = Tuple{Int,Int}
+    @test (Pair{Union{Missing,X},Vector{>:Vector{>:Union{TT,X}}}} where X<:Union{Missing,Int}) <:
+        (Pair{E,Vector{>:Vector{>:Union{TT,S}}}} where {E,S<:E})
+end
+
+# Which variable takes a type can be different for a type below
+let f(::Union{S,T}, ::Union{S,T}) where {S,T} = @isdefined(T) ? T : nothing, g(r) = f(r[]...)
+    @test f('a', 1) === Int
+    @test f(1, 1) === g(Ref{Tuple{Integer,Integer}}((1, 1))) === nothing
+end
+
+# `N` is still an `Int` if the result of a search is used again
+let f(::Ref{Union{P,Q}}, ::S, ::Union{Vector{P},Ref{P}}) where {P,Q,N,S<:Tuple{Vararg{Int,N}}} = N
+    @test Base.infer_return_type(f, Tuple{Ref{Union{Missing,Char}},Tuple{Vararg{Int}},Ref{Char}}) === Int
+end
+
+# Only the last parameter shows that something doesn't fit, and it needs a bound that no choice before it can avoid
+let E(A, B) = Vector{Tuple{Vararg{Vector{<:Tuple{A,Vector{<:B}}}}}}, M(A, B) = Union{E(A, B),Matrix{Tuple{Vararg{Vector{<:Tuple{A,Vector{<:B}}}}}}}
+    # `show` compares a type with aliases like these, where some variables have the same names as others
+    hidden(F) = ((F(A5,A4) where {A1,A2<:Union{Int,A1},A3<:Union{Symbol,A2},A4<:Union{Missing,A3}}) where
+        {A1,A2<:Union{Int,A1},A3<:Union{Symbol,A2},A4<:Union{Missing,A3},A5<:Union{Char,A4}})
+    visible(F) = F(A5,A4) where {A1,A2<:Union{Int,A1},A3<:Union{Symbol,A2},A4<:Union{Missing,A3},A5<:Union{Char,A4}}
+    @test !(hidden(M) <: visible(E))
+    @test !(hidden(M) <: visible(M))
+end
+# `B4` is `A4`, which only the reverse check shows
+let E() = Vector{Vector{>:Vector{>:B4}}} where {B1,B2<:Union{Missing,B1},B3<:Union{Char,B2},B4<:Union{String,B3}}
+    @test E() <: Union{Symbol,E()}
+end
+let A1 = TypeVar(:A1), A2 = TypeVar(:A2, A1), E = Vector{Tuple{Ref{Vector{Union{Real,A2}}},A1}}
+    @test !(UnionAll(A1, UnionAll(A2, UnionAll(A1, E))) <: UnionAll(A1, UnionAll(A2, E)))
+end
+let U(r, T...) = Union{(Val{i} for i in r)...,T...}
+    @test !(Tuple{Vector{<:U(8:107)},Vector{Pair{U(8:107),U(1:97,Char,Int)}},Vector{U(3:100)}} <:
+        (Tuple{Vector{<:Union{Int,T}},Vector{Pair{Union{S,T},T}},Vector{S}} where {S,T<:Union{Int,S}}))
+end
+# but `Q` can also be `CI`, since the check that fails first isn't needed
+let CI = Union{Char,Int}
+    @test Tuple{Ref{<:(Tuple{A,A} where A<:CI)},Ref{Tuple{A,Union{Int,A}} where A<:CI},Ref{<:Int}} <:
+        (Tuple{Ref{<:Union{Tuple{P,Q},Tuple{A,A} where A}},Ref{>:(Tuple{A,Union{A,Q}} where A<:P)},Ref{<:P}} where {P<:CI,Q<:Union{Int,P}})
+end
+
+# `B` or `S` has to fit in each of the first two elements. Which one it is depends on the last element.
+@test Tuple{Ref{Pair{Int,Char}},Ref{Pair{Char,String}},Union{Int,String}} <:
+    (Tuple{Ref{<:Union{Pair{S},Pair{<:Any,B}}},Ref{<:Union{Pair{B},Pair{<:Any,S}}},Union{B,S}} where {B,S})
+
+# What was learned for a member of the union on the right has to be there again when the next result is needed
+let CS = Union{Char,String}
+    @test !(Tuple{Ref{Tuple{Ref{Pair{Union{CS,Int},Real}},Vector{Real},Ref{Int}}},Ref{Pair{CS,Int}},Vector{Char}} <:
+        (Tuple{Ref{<:Union{Tuple{Ref{<:Union{Pair{S},(Pair{N,G} where {N,G>:S})}},Vector{S},Ref{<:Union{B,S}}},
+                           Tuple{Ref{<:Union{B,S}},Vector{S},Ref{<:Union{B,S}}}}},
+               Ref{<:Union{(Pair{G,N} where {N,G>:S}),(Pair{N,G} where {N,G>:S})}},Vector{<:S}} where {B,S}))
+end
+
+# A member of `Union{Real,B5}` above a variable demands less than those above the parts of its bound
+let E(B) = Vector{Vector{<:Union{Real,B}}}, M(B) = Union{E(B),Matrix{Vector{<:Union{Real,B}}}}
+    @test !((M(B5) where {A,B1<:Union{Integer,A},B2<:Union{String,B1},B3<:Union{Symbol,B2},B4<:Union{Missing,B3},B5<:Union{Nothing,B4}}) <:
+        (E(B5) where {A,B1<:Union{Integer,A},B2<:Union{String,B1},B3<:Union{Symbol,B2},B4<:Union{Missing,B3},B5<:Union{Nothing,B4}}))
+end
+# But if the bound of `Q` in `Ref{Q} where Q<:Union{String,B8}` has a variable to choose, `Q <: String` demands too much from it
+let E() = Vector{Vector{>:Ref{<:Union{String,B8}}}} where {B1,B2<:Union{Symbol,B1},B3<:Union{Missing,B2},B4<:Union{Char,B3},B5<:Union{String,B4},B6<:Union{Int,B5},B7<:Union{Symbol,B6},B8<:Union{Missing,B7}}
+    @test E() <: Union{Symbol,E()}
+end
+# Printing a type compares it with aliases like `VecOrMat`, without trying all choices for `A8` and `A7`
+let chain(F) = F(A8,A7) where {A1,A2<:Union{Int,A1},A3<:Union{Symbol,A2},A4<:Union{Missing,A3},A5<:Union{Char,A4},A6<:Union{Nothing,A5},A7<:Union{String,A6},A8<:A7}
+    W(T) = Tuple{Q,Vector{Q}} where Q>:T
+    for F in ((A, B) -> Vector{Union{Real,Tuple{Vector{A},B}}},
+              (A, B) -> Vector{Vector{<:Union{Real,Tuple{Vector{A},B}}}},
+              (A, B) -> Vector{Vector{>:Ref{W(Tuple{Vector{A},B})}}},
+              (A, B) -> Vector{Ref{>:Tuple{Union{Vector{Int},W(A)},B}}},
+              (A, B) -> Vector{W(Vector{W(Union{Real,A})})},
+              (A, B) -> Vector{W(W(Union{Real,Tuple{A,B}}))},
+              (A, B) -> Vector{Vector{>:Union{Real,W(Tuple{A,B})}}},
+              (A, B) -> Vector{Union{Vector{Int},Vector{>:Vector{>:Tuple{A,B}}}}},
+              (A, B) -> Vector{Union{Vector{Int},Vector{<:Vector{<:Tuple{A,B}}}}})
+        @test endswith(repr(chain(F)), "A8<:A7}")
+    end
+    P(A, B) = Pair{Vector{>:Vector{>:A}},Vector{>:Vector{>:B}}}
+    @test !(chain(P) <: chain((A, B) -> P(A, A)))
+end
+# The value of `S` is known, though it's also in a union below a parameter
+let T = Tuple{Int}, R(S) = Ref{<:Tuple{Vararg{Union{Int,S}}}}
+    @test intersection_env(Tuple{T,Vararg{R(T)}}, Tuple{S,Vararg{R(S),2}} where {N,S<:NTuple{N,Int}})[2][2] === T
+end
+# `S` can't be `L`, since `W` is above it and has to be concrete
+@test (Tuple{V,V,Vector{>:Vector{>:L}}} where {L<:Int,V>:Int}) <: (Tuple{W,W,Vector{>:Vector{>:S}}} where {W,S<:W})
+# The first choice, for an element of the `NTuple`, gets forced later, though the search doesn't need this element
+@test !(Tuple{Tuple{Vararg{Int}},Union{Missing,Pair{String,Int}}} <: (Tuple{NTuple{M,Union{S,T}},Union{Missing,Pair{Int,S},Pair{Char,S}}} where {S,T,M}))
+# `Pair{T,S}` needs `T <: String`, but this doesn't count for the choices that the `Vararg` makes for itself
+@test Tuple{Tuple{Vararg{Union{Char,Int}}},Pair{String,Union{Char,Int}}} <:
+    (Tuple{Tuple{Vararg{Union{Missing,T}}},Union{Missing,Pair{T,S},Pair{S,T}}} where {S,T})
