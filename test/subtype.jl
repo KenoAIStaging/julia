@@ -3363,6 +3363,82 @@ let
     @test C <: B
     @test X <: Y
 end
+# The bounds of inner variables can lead back to each other, also through the value of another variable.
+# `W` is in both types, and `N` isn't.
+for (X, Y, W, N) in (
+    (Tuple{Ref{A}, Type{Type{B}}} where {A, B<:Type{A}}, Tuple{Ref{B}, Type{A}} where {A, B<:A},
+     Tuple{Ref{Union{}}, Type{Type{Type{Union{}}}}}, Tuple{Ref{Union{}}, Type{Type{Int}}}),
+    (Tuple{Ref{B}, Ref{A}} where {A, B>:Type{A}}, Tuple{Ref{A}, Ref{Ref{B}}} where {A, B>:A},
+     Tuple{Ref{Any}, Ref{Ref{Any}}}, Tuple{Ref{Any}, Ref{Int}}),
+    (Tuple{Ref{B}, Ref{A}} where {A, B<:Type{A}}, Tuple{Ref{A}, Ref{Ref{B}}} where {A, B<:A},
+     Tuple{Ref{Type{Ref{Union{}}}}, Ref{Ref{Union{}}}}, Tuple{Ref{Union{}}, Ref{Ref{Int}}}),
+    (Tuple{Type{A}, Ref{Ref{Ref{Type{B}}}}} where {A, B>:Ref{A}},
+     Tuple{Type{C}, Ref{Ref{B}}} where {A, B<:Union{Int,Ref{A}}, C<:Ref{<:B}},
+     Tuple{Type{Ref{Union{}}}, Ref{Ref{Ref{Type{Any}}}}}, Tuple{Type{Int}, Ref{Ref{Ref{Type{Any}}}}}))
+    I = typeintersect(X, Y)
+    @test W <: I && !(N <: I)
+    @test !Base.has_free_typevars(I)
+end
+# in an intersection, a check of bounds can lead back to itself
+let X = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{A}}, Y = Tuple{Ref{A}, Ref{B}} where {A, A<:B<:Ref{Ref{A}}},
+    W = Tuple{Ref{Union{}}, Ref{Union{}}}
+    @test W <: typeintersect(Tuple{Ref{B}, Ref{A}} where {A, A<:B<:Ref{A}}, X)
+    # inside of a bound, too
+    @test Tuple{Tuple{W}, Ref{Int}} <: typeintersect(Tuple{Tuple{Union{Ref{Int},Y}}, Ref{Int}},
+                                                     Tuple{Tuple{S}, Ref{T}} where {T, S<:Union{Ref{T},X}})
+end
+# also an intersection of a var with a type, in an invariant position or in a check of bounds
+for (X, Y, T) in (
+    (Tuple{Ref{Union{Int,B}}, Ref{A}, Ref{B}} where {A, Int<:B<:Union{Int,Ref{Ref{A}}}},
+     Tuple{Ref{A}, Ref{Union{Int,C}}, Ref{Union{Int,B}}} where {A, A<:B<:Union{Int,Ref{A}}, A<:C<:Ref{B}}, Int),
+    (Tuple{Ref{A}, Ref{C}, Ref{B}} where {A, A<:B<:Ref{A}, C<:Ref{>:A}},
+     Tuple{C, Ref{A}, Ref{B}} where {A, A<:B<:Ref{A}, B<:C<:Ref{<:B}}, Union{}))
+    @test NTuple{3, Ref{T}} <: typeintersect(Y, X)
+end
+# the result is the second type then
+let X = Tuple{Ref{A}, B, Ref{A}} where {A, B<:Ref{A}}, Y = Tuple{A, B, Ref{Ref{B}}} where {A, A<:B<:Ref{A}}
+    @test typeintersect(X, Y) == Y
+    @test ccall(:jl_has_empty_intersection, Cint, (Any, Any), X, Y) == 0
+end
+# in an intersection, the bounds can lead back to a `where`, which gets a new variable each time
+let X = Tuple{Ref{A}, A} where {A},
+    Y = Tuple{Ref{Ref{Union{C, D}}}, Ref{Ref{Union{Int, F}} where F<:Union{D, B}}} where {B, C<:B, D>:B}
+    @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
+end
+# here, the bounds also have a new copy of the `where`
+let Y = Tuple{Vector{S}, Ref{T}} where {A, B, A<:T<:B, S<:Union{Missing, T}}
+    for X in ((Tuple{Vector{Y}, Ref{Pair{Union{X, Y}, Union{X, Y}} where {Z<:Union{Missing, Y}, X<:Vector{Z}}}} where Y),
+              (Tuple{Vector{Y}, Ref{Pair{Type{Union{X, Y}}, Union{X, Y}} where {Z<:Union{Missing, Y}, X<:Vector{Z}}}} where Y),
+              (Tuple{Vector{Y}, Ref{Pair{Tuple{Vararg{Union{X, Y}}}, Union{X, Y}} where {Z<:Union{Missing, Y}, X<:Vector{Z}}}} where Y))
+        @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
+    end
+end
+# comparisons with the bounds of a variable can lead back to it, too
+let X = Ref{Ref{Tuple{Union{S, Z}, Z}} where Z<:T} where {T, S},
+    Y = Ref{Union{Ref{Tuple{Union{A, Z}, Z}} where Z<:A, Ref{Tuple{Z, Z}} where Z<:A}} where A
+    @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
+end
+let F(X) = Ref{Tuple{Union{Z, W}, Z, W}} where {Z<:X, W<:Z}, G(X, Y) = Tuple{Union{X, Z}, Z} where Z<:Y,
+    X = Vector{Vector{Union{G(Int, T), T, Ref{String}, F(T)}}} where T,
+    Y = Vector{Vector{Union{G(B, A), A, Ref{Union{Int, String}}, F(A)}}} where {A, B<:Union{Int, A}}
+    @test typeintersect(X, Y) isa Type && typeintersect(Y, X) isa Type
+end
+# `Vararg`s with and without a length
+let X = Tuple{Ref{A}, Ref{B}, Ref{NTuple{N, A}}} where {N, A, B<:Tuple{Vararg{A}}}, Y = Tuple{Ref{B}, Ref{A}, Ref{B}} where {A, B<:Tuple{Vararg{A}}}
+    @test typeintersect(Y, X) isa Type
+end
+# a `where` can also be opened again without an endless loop
+let F(X) = Union{S, Vector{S}} where S<:X, X = Tuple{Vector{Pair{Union{T, Vector{T}}, V}}, V} where {T, V},
+    Y = Tuple{Vector{Pair{F(T), Int}} where T, Any}
+    @test typeintersect(X, Y) <: Tuple{Vector, Int}
+end
+# a result that was cut off at 120 nested variables can miss a type
+let F(T) = AbstractVector{Union{Missing, S}} where S<:T,
+    X = Ref{Tuple{Vector{<:F(A)}, A, Vector{Union{Missing, B}}}} where {A, B<:F(Union{Missing, A})},
+    Y = Ref{Tuple{Vector{<:F(B)}, A, Vector{Union{Missing, B}}}} where {A, B<:F(A)},
+    W = Ref{Tuple{Vector{<:AbstractVector{Missing}}, Missing, Vector{Missing}}}
+    @test W <: typeintersect(X, Y) && W <: typeintersect(Y, X)
+end
 
 # PR #61915: `concrete_min` must treat a `Type{T}` (`TypeEq`) element as
 # contributing no fixed concrete type, so the covariant-tuple diagonal rule in
