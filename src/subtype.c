@@ -4544,8 +4544,10 @@ static int subtype_inner(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_p
             // Note: `x <: ∃y` performs a local ∀-∃ check between `x` and `yb->ub`.
             // We need to ensure that there's no ∃ typevar as otherwise that check
             // might cause false alarm due to the accumulated env change.
-            if (yb == NULL || !yb->existential || !has_existential_typevar(yb->ub, e))
-            {
+            // A variable that has to be concrete can only have one member at a time, though.
+            if (yb == NULL || !yb->existential || (!has_existential_typevar(yb->ub, e) &&
+                (e->intersection || vb_body_occurs_inv(yb) || !is_leaf_typevar(yb->var) ||
+                 !occurs_twice(yb->ua->body, yb->var)))) {
                 e->needed = needed;
                 return subtype_var(yvar, x, e, 1, param, yb, yinner);
             }
@@ -4573,8 +4575,13 @@ static int subtype_inner(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_p
                 return 1;
         }
         if (jl_is_unionall(x)) {
-            e->needed = needed;
-            return subtype_unionall(y, (jl_unionall_t*)x, e, 0, param);
+            // The value of an existential var in `y` can also be the whole type, not only its
+            // instances
+            int whole = has_typevar_member(y) && pick_union_decision(e);
+            if (!whole) {
+                e->needed = has_typevar_member(y) ? needed_after_decision(e, needed) : needed;
+                return subtype_unionall(y, (jl_unionall_t*)x, e, 0, param);
+            }
         }
         int ui = 1, depth = e->Runions.depth;
         if (jl_is_typevar(x)) {
@@ -4602,6 +4609,8 @@ static int subtype_inner(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_p
         }
         if (ui == 1) {
             y = pick_union_element(y, e);
+            if (jl_is_unionall(x) && !jl_is_typevar(y))
+                return 0; // the first attempt has compared the instances with this one
         }
         if (e->Runions.depth != depth)
             needed = needed_after_decision(e, needed);

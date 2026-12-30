@@ -4582,3 +4582,22 @@ end
 # `Pair{T,S}` needs `T <: String`, but this doesn't count for the choices that the `Vararg` makes for itself
 @test Tuple{Tuple{Vararg{Union{Char,Int}}},Pair{String,Union{Char,Int}}} <:
     (Tuple{Tuple{Vararg{Union{Missing,T}}},Union{Missing,Pair{T,S},Pair{S,T}}} where {S,T})
+
+# The value of a variable in a union can be a type with a `where`
+let f(::Vector{<:Union{Missing,T}}) where {T} = T, g(::Vector{Union{S,T}}, ::T) where {S,T} = 1
+    @test f(Union{Missing,Vector}[]) === Vector
+    @test g(Vector[], [1]) == 1
+end
+# Here, two variables are lower bounds of each other, but a check of these bounds has to end
+@test !(Tuple{Ref{Vector{Vector{<:W}} where W},Vector{Int}} <: (Tuple{Ref{Union{Vector{Vector{T}},S}},Vector{T}} where {T,S}))
+
+# A variable that has to be concrete can only have one member of a union at a time
+let CI = Union{Char,Int}
+    @test Tuple{Vector{Tuple{CI,CI}},CI} <: (Tuple{Vector{>:Tuple{S,S}},S} where S)
+    @test Tuple{Vector{Tuple{Any,Any}},CI} <: (Tuple{Vector{>:Tuple{S,S}},S} where S)
+end
+
+# `E` only occurs once for each member of `MI`, so it doesn't have to be concrete
+let MI = Union{Missing,Int}, f(::Vector{>:Vector{>:E}}, ::Vector{>:Tuple{Int,E}}) where {E} = 1
+    @test f(Vector{Vector{>:MI}}(), Vector{Tuple{Int,MI}}()) == 1
+end
