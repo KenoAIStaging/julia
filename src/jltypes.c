@@ -3753,6 +3753,29 @@ static jl_value_t *inst_tuple_w_(jl_value_t *t, jl_typeenv_t *env, jl_typestack_
     return t;
 }
 
+// Does the value of `v` matter in `t` outside of the elements of tuples?
+static int typevar_beyond_elements_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *v) JL_NOTSAFEPOINT
+{
+    if (t == (jl_value_t*)v)
+        return (pos & (JL_WALK_INVARIANT | JL_WALK_LB)) != 0;
+    if (jl_is_unionall(t) && ((jl_unionall_t*)t)->var == (jl_tvar_t*)v)
+        return -1; // shadowed
+    return jl_is_datatype(t) && !((jl_datatype_t*)t)->hasfreetypevars ? -1 : 0;
+}
+
+JL_TYPE_WALKER(typevar_beyond_elements, typevar_beyond_elements_visit)
+
+// The var of `ua` gets the bounds `lb` and `ub`. Would only this make it diagonal? `Tuple{A,A}
+// where A>:V` is `Tuple{Any,Any}`, whatever `V` is (issue #26453), but `Tuple{A,A} where A>:Int`
+// isn't. So with `Int` for `V`, `A` has to be replaced by its upper bound, which gives an equal
+// type if it only occurs in elements. Vars in the upper bound could become diagonal by that, so
+// then, `A` stays.
+static int becomes_diagonal(jl_unionall_t *ua, jl_value_t *lb, jl_value_t *ub) JL_NOTSAFEPOINT
+{
+    return lb != ua->var->lb && is_leaf_bound(lb) && !is_leaf_bound(ua->var->lb) && !jl_has_free_typevars(ub) &&
+        jl_has_typevar(ua->body, ua->var) && !typevar_beyond_elements(ua->body, 0, NULL, ua->var);
+}
+
 // `nothrow` means that when type checking fails, the type instantiation should
 // return `NULL` instead of immediately throwing an error. If `nothrow` == 2 then
 // we further assume that the imprecise instantiation for non invariant parameters
@@ -3794,7 +3817,8 @@ static jl_value_t *inst_type_w_(jl_value_t *t, jl_typeenv_t *env, jl_typestack_t
                     t = NULL;
             }
             else if (lb != ua->var->lb || var != ua->var->ub) {
-                var = (jl_value_t*)jl_new_typevar(ua->var->name, lb, var);
+                if (!becomes_diagonal(ua, lb, var))
+                    var = (jl_value_t*)jl_new_typevar(ua->var->name, lb, var);
             }
             else {
                 var = (jl_value_t*)ua->var;
