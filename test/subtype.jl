@@ -3987,3 +3987,11 @@ let V2(T) = Tuple{V,V} where V>:T, N = Ref{Tuple{Any,Any}}
     @test (Tuple{Ref{>:V2(T)},T} where T){Int} == Tuple{Ref{>:Tuple{Any,Any}},Int}
     @test (Tuple{Type{V2(T)},T} where T){Int} == Tuple{Type{Tuple{Any,Any}},Int}
 end
+
+# `V` is never diagonal in `Tuple{V,V} where V>:T` (#26453), so this is `Tuple{Any,Any}`
+let V2(T) = Tuple{V,V} where V>:T, D = Tuple{V,V} where V, N = Ref{Tuple{Any,Any}}
+    @test (Ref{V2(T)} where T) == N
+    @test !(Ref{D} <: (Ref{V2(T)} where T))
+    @test !(Ref{V2(Int)} <: (Ref{V2(T)} where T))
+    @test !(Tuple{Ref{Tuple{Union{Int,V},V} where V},Vector{Int}} <: (Tuple{Ref{V2(T)},Vector{T}} where T))
+end
