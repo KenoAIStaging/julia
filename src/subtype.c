@@ -122,6 +122,8 @@ typedef struct jl_varbinding_t {
     int8_t lb_required;  // a lower-bound contribution came from a covariant tuple
                          // element that is present in every concrete member of
                          // the current left-side branch
+    int8_t occurs_always; // 1 if an occurrence isn't only in the element type of a Vararg that can
+                         // be empty, so every value of the left type binds this var
     int8_t lb_spell;     // spelling authority (`jl_stenv_t.spell_channel`) of the
                          // contribution that supplied the current `lb` OBJECT.
                          // Among `==`-equal spellings the runtime binding takes
@@ -210,6 +212,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int intersection;         // true iff subtype is being called from intersection
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
     int ignore_lb_required;   // true while checking a variable's declared bound
+    int maybe_empty;          // is this within a Vararg on the left that can be empty?
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
                               // UnionAll var can only alias one already in `vars`;
                               // -1 until computed from `inputs` (see `may_capture_free_var`)
@@ -401,8 +404,9 @@ static int current_env_length(jl_stenv_t *e) JL_NOTSAFEPOINT
 }
 
 // Per-var saved env layout:
-// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned, concrete].
-#define JL_SAVEDENV_BYTES_PER_VAR 10
+// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell,
+// pinned, concrete, occurs_always].
+#define JL_SAVEDENV_BYTES_PER_VAR 11
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -416,7 +420,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[88]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -482,6 +486,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
         se->buf[j++] = v->concrete;
+        se->buf[j++] = v->occurs_always;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -576,6 +581,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
         v->concrete = se->buf[j++];
+        v->occurs_always = se->buf[j++];
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -1187,6 +1193,8 @@ static void record_var_occurrence(jl_varbinding_t *vb, jl_stenv_t *e, jl_param_p
         // saturate counters at 2; we don't need values bigger than that
         if (vb->occurs < 2)
             vb->occurs++;
+        if (!e->maybe_empty)
+            vb->occurs_always = 1;
         if (param == PARAM_INVARIANT && e->invdepth > vb->depth0) {
             if (vb->occurs_inv < 2)
                 vb->occurs_inv++;
@@ -1892,7 +1900,7 @@ static jl_value_t *eq_pinned_envout_marker(jl_unionall_t *u, jl_varbinding_t *vb
     if (jl_is_type(lb) && lb != jl_bottom_type && vb->lb_certainty < BOUND_EGAL &&
         !jl_has_free_typevars(lb)) {
         *new_tvar = (jl_value_t*)jl_new_typevar(u->var->name, lb, lb);
-        return wrap_tvar_env(*new_tvar, constrained || vb->lb_certainty == BOUND_EQ);
+        return wrap_tvar_env(*new_tvar, constrained || (vb->lb_certainty == BOUND_EQ && vb->occurs_always));
     }
     return NULL;
 }
@@ -2158,7 +2166,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         // however, is present in every concrete member even when the tuple tail
         // length is free, so a statically constraining right-side element at that
         // position records `lb_required` while matching that tuple element.
-        int eff_constrained = (vb.occurs_inv ||
+        // An element of a Vararg isn't in every member, either, if the length isn't known.
+        int eff_constrained = vb.occurs_always && (vb.occurs_inv ||
             (cov_count(&vb) && u->var->lb == jl_bottom_type &&
              (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
         jl_value_t *val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar,
@@ -2293,8 +2302,13 @@ static int subtype_tuple_varargs(
             // in Vararg{T1} <: Vararg{T2}, need to check subtype twice to
             // simulate the possibility of multiple arguments, which is needed
             // to implement the diagonal rule correctly.
-            if (!subtype(xp0, yp0, e, param)) return 0;
-            if (x_reps < 2 && !subtype(xp0, yp0, e, PARAM_COVARIANT)) return 0;
+            int maybe_empty = e->maybe_empty;
+            if (xp1 ? !jl_is_long(xl) : e->invdepth == 0)
+                e->maybe_empty = 1;
+            int sub = subtype(xp0, yp0, e, param) && (x_reps >= 2 || subtype(xp0, yp0, e, PARAM_COVARIANT));
+            e->maybe_empty = maybe_empty;
+            if (!sub)
+                return 0;
         }
     }
 constrain_length:
@@ -3678,6 +3692,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->intersection = 0;
     e->triangular = 0;
     e->ignore_lb_required = 0;
+    e->maybe_empty = 0;
     e->closed_inputs = 0;
     e->inputs[0] = e->inputs[1] = NULL;
     e->intersecting = NULL;
@@ -4172,6 +4187,7 @@ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e2.envout = e->envout;
     e2.envidx = e->envidx;
     e2.ignore_lb_required = e->ignore_lb_required;
+    e2.maybe_empty = e->maybe_empty;
     e2.closed_inputs = e->closed_inputs;
     e2.inputs[0] = e->inputs[0];
     e2.inputs[1] = e->inputs[1];
@@ -6517,6 +6533,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
         // required lower-bound evidence must hold for every merged branch
         if (!v->lb_required)
             me->buf[m+6] = 0;
+        if (!v->occurs_always)
+            me->buf[m+10] = 0;
         // the merged binding's spelling is only as authoritative as its
         // weakest contributor
         if (v->lb_spell < me->buf[m+7])

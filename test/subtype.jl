@@ -3961,3 +3961,19 @@ let unequal(a, b) = ccall(:jl_obviously_unequal, Cint, (Any, Any), a, b) != 0
     @test !unequal(Type{NTuple{N,Int} where N}, Type{Tuple{Vararg{Int}}})
     @test Type{NTuple{N,Int} where N} == Type{Tuple{Vararg{Int}}}
 end
+# The elements of a Vararg that can be empty don't define a static parameter
+const VarargOfFirst = Tuple{T,Vararg{T}} where T
+const RefNTuple = Ref{NTuple{N,T}} where {N,T}
+let f(::Tuple{S,Vararg{R}}) where {R,S} = @isdefined(R), g(r) = f(r[]::VarargOfFirst)
+    @test f((1,)) == g(Ref{Any}((1,))) == false
+    @test f((1, 2)) == g(Ref{Any}((1, 2))) == true
+end
+let f(::Ref{NTuple{N,T}}) where {N,T} = @isdefined(T), g(r) = f(r[]::RefNTuple)
+    @test f(Ref{Tuple{}}()) == g(Ref{Any}(Ref{Tuple{}}())) == false
+end
+let f(::Tuple{S,S,S,Vararg{R}}) where {R,S>:R} = @isdefined(R), g(r) = f(r[]::(NTuple{N,T} where {N,T}))
+    @test f((1, 1, 1)) == g(Ref{Any}((1, 1, 1))) == false
+end
+let f(::Tuple{T,Vararg{T}}) where {T} = Val(@isdefined(T)), g(r) = f(r[]::VarargOfFirst)
+    @test Base.infer_return_type(g, (Ref{Any},)) == Val{true}
+end
