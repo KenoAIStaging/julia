@@ -614,6 +614,10 @@ function test_old()
     @test Core.AnyType <: Type
     @test Type == Core.AnyType
     @test Vector{Type} === Vector{Core.AnyType}
+    # a `Union` with a `Type{T}` can be equal to `Type`, but also to a kind or to `Any`
+    @test Vector{Union{UnionAll, Type{T}} where T} === Vector{Type}
+    @test Vector{Union{UnionAll, Type{Array{T}}} where T} === Vector{UnionAll}
+    @test Vector{Union{T, Type{T}} where T} === Vector{Any}
     # bounded `Type{}`s are strict subtypes of `AnyType`, not equal to it
     @test (Type{T} where T<:Real) != Core.AnyType
     @test (Type{T} where T<:Real) <: Core.AnyType
@@ -4089,3 +4093,93 @@ struct XInvalidLower{A, B<:(Ref{>:Complex{A}})} end
 struct XInvalidUpper{A, B<:(Ref{<:Complex{A}})} end
 @test typeintersect(Tuple{Vector{A}, XInvalidLower{A,Ref{Any}}} where A, Tuple{Vector{String}, XInvalidLower}) === Union{}
 @test typeintersect(Tuple{Vector{A}, XInvalidUpper{A,Ref{Union{}}}} where A, Tuple{Vector{String}, XInvalidUpper}) === Union{}
+# The elements of a Vararg that can be empty don't define a static parameter
+const VarargOfFirst = Tuple{T,Vararg{T}} where T
+const RefNTuple = Ref{NTuple{N,T}} where {N,T}
+let f(::Tuple{S,Vararg{R}}) where {R,S} = @isdefined(R), g(r) = f(r[]::VarargOfFirst)
+    @test f((1,)) == g(Ref{Any}((1,))) == false
+    @test f((1, 2)) == g(Ref{Any}((1, 2))) == true
+end
+let f(::Ref{NTuple{N,T}}) where {N,T} = @isdefined(T), g(r) = f(r[]::RefNTuple)
+    @test f(Ref{Tuple{}}()) == g(Ref{Any}(Ref{Tuple{}}())) == false
+end
+let f(::Tuple{S,S,S,Vararg{R}}) where {R,S>:R} = @isdefined(R), g(r) = f(r[]::(NTuple{N,T} where {N,T}))
+    @test f((1, 1, 1)) == g(Ref{Any}((1, 1, 1))) == false
+end
+let f(::Tuple{T,Vararg{T}}) where {T} = Val(@isdefined(T)), g(r) = f(r[]::VarargOfFirst)
+    @test Base.infer_return_type(g, (Ref{Any},)) == Val{true}
+end
+
+# `V` isn't diagonal in `Tuple{V,V} where V>:T` (#26453), and must not become so when `T` gets a value
+struct NonDiagonalField{T}
+    x::Ref{Tuple{V,V} where V>:T}
+end
+let V2(T) = Tuple{V,V} where V>:T, N = Ref{Tuple{Any,Any}}
+    @test (Ref{V2(T)} where T){Int} == fieldtype(NonDiagonalField{Int}, :x) == N != Ref{V2(Int)}
+    @test (Tuple{Ref{>:V2(T)},T} where T){Int} == Tuple{Ref{>:Tuple{Any,Any}},Int}
+    @test (Tuple{Type{V2(T)},T} where T){Int} == Tuple{Type{Tuple{Any,Any}},Int}
+end
+
+# `V` is never diagonal in `Tuple{V,V} where V>:T` (#26453), so this is `Tuple{Any,Any}`
+let V2(T) = Tuple{V,V} where V>:T, D = Tuple{V,V} where V, N = Ref{Tuple{Any,Any}}
+    @test (Ref{V2(T)} where T) == N
+    @test !(Ref{D} <: (Ref{V2(T)} where T))
+    @test !(Ref{V2(Int)} <: (Ref{V2(T)} where T))
+    @test !(Tuple{Ref{Tuple{Union{Int,V},V} where V},Vector{Int}} <: (Tuple{Ref{V2(T)},Vector{T}} where T))
+end
+
+# `A` only has to be concrete because of `V`, so one concrete type is enough
+let D = Tuple{V,V} where V, CI = Union{Char,Int}
+    @test Tuple{Ref{D},Int} <: (Tuple{Ref{>:Tuple{A,A}},Union{Int,Ref{A}}} where A)
+    @test Ref{D} <: (Ref{>:Tuple{A,B}} where {A,B<:A})
+    @test Tuple{Ref{D},Ref{Int}} <: (Tuple{Ref{>:Tuple{B,B}},Ref{A}} where {A,B>:A})
+    @test Tuple{Ref{CI},Ref{D}} <: (Tuple{Ref{Union{Int,A}},Ref{>:Tuple{A,A}}} where A<:CI)
+    @test Tuple{Ref{Tuple{V,V} where V<:CI},Int} <: (Tuple{Ref{>:Tuple{A,A}},Union{Int,Ref{A}}} where A)
+    # not if it has to be concrete for each value
+    @test !((Tuple{Ref{D},Ref{V}} where V) <: (Tuple{Ref{>:Tuple{A,A}},Ref{A}} where A))
+    # nor if it has to be above each value of a variable from the left
+    @test !(Tuple{Ref{<:Real},Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A))
+    @test !(Tuple{Ref{Tuple{S,R}} where {S<:Real,R<:S},Ref{D}} <: (Tuple{Ref{<:Tuple{Any,A}},Ref{>:(Tuple{A,B} where B<:A)}} where A))
+    @test Tuple{Ref{<:Int},Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A)
+    # but `Vector{R}` is concrete for each value of `R`
+    @test Tuple{Ref{Vector{R}} where R<:Integer,Ref{D}} <: (Tuple{Ref{<:A},Ref{>:Tuple{A,A}}} where A)
+    # `V` is above several types, and one of them has to be above the others
+    @test Ref{D} <: (Ref{>:Tuple{A,B}} where {A,B})
+    @test Ref{D} <: (Ref{>:Tuple{Int,A}} where A)
+    @test !(Tuple{Ref{D},Ref{Any}} <: (Tuple{Ref{>:Tuple{Int,A}},Ref{A}} where A))
+end
+# `T = Nothing` isn't right for `(nothing, 1, nothing)`
+let env = intersection_env(Tuple{Union{Nothing,Integer},Integer,Nothing},
+                           Tuple{Union{S,T},Union{S,T},Union{S,T}} where {S,T})[2]
+    @test env[2] isa Core.SimpleVector
+end
+
+# `S` and `P` are only compared several times because of the bounds, which doesn't make them diagonal
+let CI = Union{Char,Int}
+    @test !((Tuple{S,T} where {T<:Union{Int32,String},S<:T}) <: (Tuple{R,R} where R<:Union{AbstractString,Integer}))
+    @test Tuple{Ref{CI},Ref{Tuple{CI,Any}}} <: (Tuple{Ref{<:P},Ref{>:(Tuple{A,A} where A<:P)}} where P)
+    # but an element in a lower bound counts
+    @test !(Tuple{Ref{CI},Ref{Tuple{CI,Any}}} <: (Tuple{Ref{<:P},Ref{>:Tuple{P,P}}} where P))
+end
+
+# `P` has to be above each `B<:Int`, so it has to be above `Int`
+@test Ref{<:(Tuple{A,A} where {B<:Int,A<:B})} <: (Ref{<:(Tuple{A,A} where {B<:P,A<:B})} where P)
+@test !(Tuple{Ref{<:(Tuple{A,A} where {B<:Real,A<:B})},Ref{Int}} <: (Tuple{Ref{<:(Tuple{A,A} where {B<:P,A<:B})},Ref{P}} where P))
+
+# `B` and `T` are upper bounds of each other, but a check of these bounds has to end
+let Q(T) = Union{Vector{T},AbstractVector}
+    @test Ref{Tuple{Union{Int,T},Q(T),Union{Int,T}} where T<:Union{Int,Nothing}} <: (Ref{Tuple{Union{Int,B},Q(B),Union{Int,A}}} where {A,B})
+end
+
+# A number can be the value of a variable whose upper bound is another one
+@test Tuple{Val{2},Pair{2,2}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T})
+@test !(Tuple{Val{2},Pair{2,3}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T}))
+
+# `T` has to be below `Matrix`, not below `Matrix{X}` for one `X`
+@test Tuple{Vector{Vector{<:Matrix}},Matrix{Int}} <: (Tuple{Vector{Vector{<:T}},T} where T)
+@test Vector{Vector{<:Vector}} <: (Vector{Vector{<:Union{S,T}}} where {S,T})
+# `A` can be `V` itself
+@test (Tuple{Ref{V},Ref{>:(Tuple{A} where A<:V)}} where V) <: (Tuple{Ref{S},Ref{>:Tuple{S}}} where S)
+# `L` can only be `Int`, so it's concrete
+@test (Ref{<:Tuple{L,L}} where {V<:Int,L<:V}) <: Ref{<:(Tuple{A,A} where A)}
+@test !(Ref{<:(Tuple{A,B} where {B<:Union{Int,Char},A<:B})} <: Ref{<:(Tuple{A,A} where A)})

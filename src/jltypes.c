@@ -2687,29 +2687,25 @@ static unsigned type_hash(jl_value_t *kj, int nofail) JL_NOTSAFEPOINT
     }
 }
 
-// return true if T isa TypeVar with no constraints (Union{}<:T<:Any), traced recursively
-static int typevar_admits_all(jl_value_t *T) JL_NOTSAFEPOINT
+// return true if T is Any, or a TypeVar with the upper bound Any, traced recursively
+static int type_ub_is_any(jl_value_t *T) JL_NOTSAFEPOINT
 {
-    if (!jl_is_typevar(T))
-        return 0;
-    while (jl_is_typevar(T) && ((jl_tvar_t*)T)->lb == jl_bottom_type)
+    while (jl_is_typevar(T))
         T = ((jl_tvar_t*)T)->ub;
     return T == (jl_value_t*)jl_any_type;
 }
 
-// hash of `TypeEq{T}`, similar to a normal datatype, with three exceptions
+// hash of `TypeEq{T}`, similar to a normal datatype, with two exceptions
 static unsigned typeeq_hash(jl_value_t *T, int nofail) JL_NOTSAFEPOINT
 {
     // `TypeEq{Union{}}` is hashed as `typeof(Union{})` by the callers, not here
     assert(T != jl_bottom_type);
-    // `TypeEq{T} where T == AnyType`
-    if (typevar_admits_all(T))
+    // `TypeEq{T} where T == AnyType`. Ignore lower bounds, as `type_hash` does for other variables:
+    // one that can be `Union{}` makes no difference (`TypeEq{T} where {S, T>:S} == AnyType`), and
+    // types that aren't equal may have the same hash. `T` may be `Any` itself, since
+    // `TypeEq{T} where T>:Any == TypeEq{Any}`.
+    if (type_ub_is_any(T))
         return type_hash((jl_value_t*)jl_anytype_type, nofail);
-
-    // `TypeEq{TypeEq{T}} == TypeEq` (for a free typevar `T`)
-    // There is a special case TODO in subtype.c to remove this case.
-    if (jl_is_typeeq(T) && typevar_admits_all(jl_typeeq_T(T)))
-        return type_hash((jl_value_t*)jl_typeeq_type, nofail);
     return typekey_hash(jl_type_typename, &T, 1, nofail);
 }
 
@@ -2884,10 +2880,20 @@ static jl_value_t *extract_wrapper(jl_value_t *t JL_PROPAGATES_ROOT) JL_NOTSAFEP
     t = jl_unwrap_unionall(t);
     if (jl_is_datatype(t))
         return ((jl_datatype_t*)t)->name->wrapper;
+    if (jl_is_typeeq(t)) {
+        // `Type{T}` and `Type{Union{S, T}}` can be equal to `Type`, but not e.g. `Type{Array{T}}`
+        jl_value_t *T = jl_typeeq_T(t);
+        return jl_is_typevar(T) || jl_is_uniontype(T) ? (jl_value_t*)jl_type_type : NULL;
+    }
     if (jl_is_uniontype(t)) {
         jl_value_t *n1 = extract_wrapper(((jl_uniontype_t*)t)->a);
-        if (n1 != NULL) return n1;
-        return extract_wrapper(((jl_uniontype_t*)t)->b);
+        jl_value_t *n2 = extract_wrapper(((jl_uniontype_t*)t)->b);
+        // prefer the largest one: `Any`, then `Type`
+        if (n1 == NULL || n2 == (jl_value_t*)jl_any_type)
+            return n2;
+        if (n2 == (jl_value_t*)jl_type_type && n1 != (jl_value_t*)jl_any_type)
+            return n2;
+        return n1;
     }
     if (jl_is_typevar(t))
         return extract_wrapper(((jl_tvar_t*)t)->ub);
@@ -3805,6 +3811,29 @@ static int inst_bounds(jl_value_t **lb, jl_value_t **ub, jl_typeenv_t *env, jl_t
     return 1;
 }
 
+// Does the value of `v` matter in `t` outside of the elements of tuples?
+static int typevar_beyond_elements_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *v) JL_NOTSAFEPOINT
+{
+    if (t == (jl_value_t*)v)
+        return (pos & (JL_WALK_INVARIANT | JL_WALK_LB)) != 0;
+    if (jl_is_unionall(t) && ((jl_unionall_t*)t)->var == (jl_tvar_t*)v)
+        return -1; // shadowed
+    return jl_is_datatype(t) && !((jl_datatype_t*)t)->hasfreetypevars ? -1 : 0;
+}
+
+JL_TYPE_WALKER(typevar_beyond_elements, typevar_beyond_elements_visit)
+
+// The var of `ua` gets the bounds `lb` and `ub`. Would only this make it diagonal? `Tuple{A,A}
+// where A>:V` is `Tuple{Any,Any}`, whatever `V` is (issue #26453), but `Tuple{A,A} where A>:Int`
+// isn't. So with `Int` for `V`, `A` has to be replaced by its upper bound, which gives an equal
+// type if it only occurs in elements. Vars in the upper bound could become diagonal by that, so
+// then, `A` stays.
+static int becomes_diagonal(jl_unionall_t *ua, jl_value_t *lb, jl_value_t *ub) JL_NOTSAFEPOINT
+{
+    return lb != ua->var->lb && is_leaf_bound(lb) && !is_leaf_bound(ua->var->lb) && !jl_has_free_typevars(ub) &&
+        jl_has_typevar(ua->body, ua->var) && !typevar_beyond_elements(ua->body, 0, NULL, ua->var);
+}
+
 // `nothrow` means that when type checking fails, the type instantiation should
 // return `NULL` instead of immediately throwing an error. If `nothrow` == 2 then
 // we further assume that the imprecise instantiation for non invariant parameters
@@ -3846,8 +3875,8 @@ static jl_value_t *inst_type_w_(jl_value_t *t, jl_typeenv_t *env, jl_typestack_t
             // If the upper bound was invalid, `Union{}` itself takes the place of the variable, and
             // the `where` is dropped below. But an unused `where` is kept there, so it needs a
             // variable. A valid bound can be `Union{}`, too, but `Tuple{T} where T<:Union{}` is a
-            // type.
-            else if (nothrow != 2 || valid != 2 || !jl_has_typevar(ua->body, ua->var))
+            // type. The same goes for the upper bound of a variable that must not become diagonal.
+            else if ((nothrow != 2 || valid != 2 || !jl_has_typevar(ua->body, ua->var)) && !becomes_diagonal(ua, lb, var))
                 var = (jl_value_t*)jl_new_typevar(ua->var->name, lb, var);
             jl_typeenv_t newenv = { ua->var, var, env };
             newbody = inst_type_w_(ua->body, &newenv, stack, check, nothrow);

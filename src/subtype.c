@@ -99,7 +99,8 @@ typedef struct jl_varbinding_t {
                         // diagonal iff it occurred >= 2 times in some single
                         // scope (the outer scope or any consistency check),
                         // rather than summed across consistency checks.
-    int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete
+    int8_t concrete;    // 1 if another variable has a constraint forcing this one to be concrete,
+                        // 2 if this one is existential, and so are all variables that force it
     int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
                         // max_offset < 0 if this variable occurs outside VarargNum.
     // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
@@ -122,6 +123,8 @@ typedef struct jl_varbinding_t {
     int8_t lb_required;  // a lower-bound contribution came from a covariant tuple
                          // element that is present in every concrete member of
                          // the current left-side branch
+    int8_t occurs_always; // 1 if an occurrence isn't only in the element type of a Vararg that can
+                         // be empty, so every value of the left type binds this var
     int8_t lb_spell;     // spelling authority (`jl_stenv_t.spell_channel`) of the
                          // contribution that supplied the current `lb` OBJECT.
                          // Among `==`-equal spellings the runtime binding takes
@@ -147,6 +150,9 @@ typedef struct jl_varbinding_t {
     // array of typevars that our bounds depend on, whose UnionAlls need to be
     // moved outside ours.
     jl_array_t *innervars;
+    // The types that `var_gt` and `var_lt` are comparing with `ub` and `lb`, or NULL. The caller
+    // roots them.
+    jl_value_t *checked[2];
     jl_unionall_t *ua;      // the UnionAll, for computing `body_occurs_inv` on demand
     struct jl_varbinding_t *prev;
 } jl_varbinding_t;
@@ -221,6 +227,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
     int intersection;         // true iff subtype is being called from intersection
     int triangular;           // when intersecting Ref{X} with Ref{<:Y}
     int ignore_lb_required;   // true while checking a variable's declared bound
+    int maybe_empty;          // is this within a Vararg on the left that can be empty?
     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
                               // UnionAll var can only alias one already in `vars`;
                               // -1 until computed from `inputs` (see `may_capture_free_var`)
@@ -417,8 +424,9 @@ static int current_env_length(jl_stenv_t *e) JL_NOTSAFEPOINT
 }
 
 // Per-var saved env layout:
-// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned, concrete].
-#define JL_SAVEDENV_BYTES_PER_VAR 10
+// [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell,
+// pinned, concrete, occurs_always].
+#define JL_SAVEDENV_BYTES_PER_VAR 11
 
 // Combined covariance count used for diagonal-rule decisions: the max of the
 // counter for the current consistency-check scope and the largest count
@@ -432,7 +440,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
 typedef struct {
     int8_t *buf;
     int rdepth;
-    int8_t _space[80]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+    int8_t _space[88]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
     jl_gcframe_t gcframe;
     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
 } jl_savedenv_t;
@@ -498,6 +506,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
         se->buf[j++] = v->lb_spell;
         se->buf[j++] = v->pinned;
         se->buf[j++] = v->concrete;
+        se->buf[j++] = v->occurs_always;
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -592,6 +601,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
         v->lb_spell = se->buf[j++];
         v->pinned = se->buf[j++];
         v->concrete = se->buf[j++];
+        v->occurs_always = se->buf[j++];
         v = v->prev;
     }
     assert(i == nroots); (void)nroots;
@@ -1306,6 +1316,8 @@ static void record_var_occurrence(jl_varbinding_t *vb, jl_stenv_t *e, jl_param_p
         // saturate counters at 2; we don't need values bigger than that
         if (vb->occurs < 2)
             vb->occurs++;
+        if (!e->maybe_empty)
+            vb->occurs_always = 1;
         if (param == PARAM_INVARIANT && e->invdepth > vb->depth0) {
             if (vb->occurs_inv < 2)
                 vb->occurs_inv++;
@@ -1455,6 +1467,13 @@ static int subtype_singleton_typevar(jl_value_t *a, jl_tvar_t *v) JL_NOTSAFEPOIN
     return 0;
 }
 
+// Is the comparison of `a` with the bound of a variable already unfinished, so that it has led back
+// to itself? An intersection gives up then.
+static int is_checked(jl_value_t *checked, jl_value_t *a, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    return checked != NULL && !e->intersection && obviously_egal(checked, a);
+}
+
 // check that type var `b` is <: `a`, and update b's upper bound.
 static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -1492,7 +1511,13 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
     record_var_pin(bb, a, e, param);
     if (bb->ub == a)
         return 1;
-    if (!((bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e)))
+    if (is_checked(bb->checked[1], a, e))
+        return 1; // see `var_gt`
+    jl_value_t *old_checked = bb->checked[1];
+    bb->checked[1] = a;
+    int lb_ok = (bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e);
+    bb->checked[1] = old_checked;
+    if (!lb_ok)
         return 0;
     // for this to work we need to compute issub(left,right) before issub(right,left),
     // since otherwise the issub(a, bb.ub) check in var_gt becomes vacuous.
@@ -1502,6 +1527,12 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         if (ub != (jl_value_t*)b && !reachable_var(ub, b, e))
             bb->ub = ub;
         JL_GC_POP();
+    }
+    else if (jl_is_typevar(bb->ub) && !jl_is_type(a) && !jl_is_typevar(a)) {
+        // `b` can only be `a` now, e.g. a number. The meet with a variable would be empty.
+        if (!subtype_ccheck(a, bb->ub, e))
+            return 0;
+        bb->ub = a;
     }
     else {
         // `simple_meet` resolves the greatest-lower-bound of `bb->ub` and `a`
@@ -1557,9 +1588,17 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return 1;
     }
     if (!(bb->ub == (jl_value_t*)jl_any_type && !jl_is_type(a) && !jl_is_typevar(a))) {
+        // Variables can be upper bounds of each other, so that this leads back here. If `a` has
+        // everything else that the unfinished check needs, it's below all of them. The same goes
+        // for lower bounds in `var_lt`.
+        if (is_checked(bb->checked[0], a, e))
+            return 1;
         int saved = e->ignore_lb_required;
+        jl_value_t *old_checked = bb->checked[0];
         e->ignore_lb_required = 1;
+        bb->checked[0] = a;
         int ub_ok = subtype_ccheck(a, bb->ub, e);
+        bb->checked[0] = old_checked;
         e->ignore_lb_required = saved;
         if (!ub_ok)
             return 0;
@@ -2028,7 +2067,7 @@ static jl_value_t *eq_pinned_envout_marker(jl_unionall_t *u, jl_varbinding_t *vb
     if (jl_is_type(lb) && lb != jl_bottom_type && vb->lb_certainty < BOUND_EGAL &&
         !jl_has_free_typevars(lb)) {
         *new_tvar = (jl_value_t*)jl_new_typevar(u->var->name, lb, lb);
-        return wrap_tvar_env(*new_tvar, constrained || vb->lb_certainty == BOUND_EQ);
+        return wrap_tvar_env(*new_tvar, constrained || (vb->lb_certainty == BOUND_EQ && vb->occurs_always));
     }
     return NULL;
 }
@@ -2118,6 +2157,61 @@ static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **
     return res;
 }
 
+// The only concrete type below `t`, or `Union{}` for `Union{}`, or NULL if there can be several.
+// For a universal variable, `t` is its upper bound.
+static jl_value_t *only_leaf_below(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    while (jl_is_typevar(t)) {
+        jl_varbinding_t *v = lookup(e, (jl_tvar_t*)t);
+        if (v != NULL && v->existential)
+            return NULL;
+        t = v != NULL ? v->ub : ((jl_tvar_t*)t)->ub;
+    }
+    if (jl_is_uniontype(t)) {
+        jl_value_t *a = only_leaf_below(((jl_uniontype_t*)t)->a, e);
+        return a == only_leaf_below(((jl_uniontype_t*)t)->b, e) ? a : NULL;
+    }
+    // `Vector{T}` is one concrete type for each value of `T`
+    if (jl_is_datatype(t) && jl_has_free_typevars(t) && !((jl_datatype_t*)t)->name->abstract && !jl_is_tuple_type(t) && !jl_is_namedtuple_type(t))
+        return t;
+    return is_leaf_bound(t) ? t : NULL;
+}
+
+// Which member of the union `t` can be above all others, if `t` has to be one concrete type? The
+// only one without variables, if there is one, otherwise an existential variable. Return NULL if
+// there is none: only `Union{}` is below all values of a universal variable.
+static jl_value_t *concrete_member(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    jl_value_t *type = NULL, *exists = NULL, *c;
+    int universal = 0;
+    for (int i = 0; (c = jl_nth_union_component(t, i)) != NULL; i++) {
+        if (jl_is_typevar(c)) {
+            jl_varbinding_t *v = lookup(e, (jl_tvar_t*)c);
+            if (v != NULL && v->existential)
+                exists = c;
+            else
+                universal = 1;
+        }
+        else if (type != NULL || !is_leaf_bound(c)) {
+            return NULL;
+        }
+        else {
+            type = c;
+        }
+    }
+    return type != NULL ? type : universal ? NULL : exists;
+}
+
+static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT;
+
+// Whether `v` is only a member of the union `t`, and doesn't occur in the other ones
+static int is_only_member(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+{
+    if (jl_is_uniontype(t))
+        return is_only_member(((jl_uniontype_t*)t)->a, v) && is_only_member(((jl_uniontype_t*)t)->b, v);
+    return t == (jl_value_t*)v || !jl_has_typevar(t, v);
+}
+
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     u = unalias_unionall(u, e);
@@ -2166,28 +2260,49 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
     //  ( Tuple{Int, Int}    <: Tuple{T, T} where T) but
     // !( Tuple{Int, String} <: Tuple{T, T} where T)
     // Then check concreteness by checking that the lower bound is not an abstract type.
-    int diagonal = cov_count(&vb) > 1 && !vb_body_occurs_inv(&vb);
+    // This only depends on how the variable is declared. If its lower bound has a variable, as in
+    // `Tuple{A, A} where A>:V`, `A` is never diagonal, whatever the value of `V` is.
+    int twice = cov_count(&vb) > 1 && !vb_body_occurs_inv(&vb), diagonal = twice && is_leaf_typevar(u->var);
+    // The checks of bounds count, too, but don't make a variable diagonal. This only matters if it
+    // isn't clear that it is concrete.
+    if (diagonal && (vb.concrete || !is_leaf_bound(vb.lb)))
+        diagonal = occurs_twice(u->body, u->var);
     // Widen Type{x} to typeof(x) for ordinary argument-slot occurrences and
     // diagonal constraints, but not invariant matches. This is only a local
     // view for checks and envout; keep `vb.lb` structurally precise.
-    int widen_lb = !vb.occurs_inv && (diagonal || (vb.occurs_cov == 1 && vb.cov_diag == 0));
+    int widen_lb = !vb.occurs_inv && (twice || (vb.occurs_cov == 1 && vb.cov_diag == 0));
     jl_value_t *widened_lb = widen_lb ? widen_Type_if_concrete(vb.lb, e, NULL, e->intersection) : vb.lb;
-    if (ans && (vb.concrete || (diagonal && is_leaf_typevar(u->var)))) {
+    if (ans && R && (vb.concrete || diagonal) && jl_is_uniontype(vb.lb) && jl_has_free_typevars(vb.lb)) {
+        // `V>:Union{Int,T}` can only be one concrete type if `T<:Int`, and `V>:Union{S,T}` if
+        // `T<:S`, or the other way round
+        jl_value_t *member = concrete_member(vb.lb, e);
+        int envidx = e->envidx;
+        e->envidx = e->envsz; // keep the values in `envout` from the body
+        if (member != NULL && local_forall_exists_subtype(vb.lb, member, e, PARAM_NONE, -1))
+            widened_lb = vb.lb = member;
+        e->envidx = envidx;
+    }
+    if (ans && (vb.concrete || diagonal)) {
         jl_value_t *concrete_lb = diagonal ? widened_lb : vb.lb;
-        if (vb.concrete && !diagonal && !is_leaf_bound(vb.ub)) {
+        if (vb.concrete == 1 && !diagonal && only_leaf_below(vb.ub, e) == NULL) {
             // a non-diagonal var can only be a subtype of a diagonal var if its
-            // upper bound is concrete.
+            // upper bound is concrete. If only existential vars require this of an
+            // existential one, one concrete type below its upper bound is enough.
             ans = 0;
         }
         else if (jl_is_typevar(vb.lb)) {
             jl_tvar_t *v = (jl_tvar_t*)vb.lb;
             jl_varbinding_t *vlb = lookup(e, v);
-            if (vlb && !e->intersection && !vlb->existential && vb_body_occurs_inv(vlb) && !is_leaf_bound(vlb->ub))
+            if (vlb == NULL && vb.concrete && only_leaf_below(vb.lb, e) == NULL)
+                ans = 0; // one concrete type can't be above all values of a variable that has ended
+            else if (vlb && !e->intersection && !vlb->existential && vb_body_occurs_inv(vlb) && only_leaf_below(vlb->ub, e) == NULL)
                 ans = 0;
-            else if (vlb)
+            else if (vlb && (!vlb->existential || !R || vb.concrete == 1))
                 vlb->concrete = 1;
+            else if (vlb && !vlb->concrete)
+                vlb->concrete = 2;
         }
-        else if (!is_leaf_bound(concrete_lb)) {
+        else if (only_leaf_below(concrete_lb, e) == NULL) {
             ans = 0;
         }
     }
@@ -2241,8 +2356,23 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                 // take the full range. However, the `∃` qualifier needs a single value, so unless `T` is similarly
                 // constrained, this is unsatisfiable.
                 if (vb.lb != vb.ub) {
-                    JL_GC_POP();
-                    return 0;
+                    // But if `T` is only a member of a bound, `S>:T` for all `T<:Real` means
+                    // `S>:Real`, and `S<:Union{Int,T}` means `S<:Int`. In an intersection, the
+                    // bounds could get larger forever.
+                    if (R || e->intersection || !is_only_member(btemp->lb, old_tvar) || !is_only_member(btemp->ub, old_tvar) ||
+                        jl_has_typevar(vb.lb, btemp->var) || jl_has_typevar(vb.ub, btemp->var)) {
+                        JL_GC_POP();
+                        return 0;
+                    }
+                    if (lb_has_var)
+                        btemp->lb = jl_substitute_var_nothrow(btemp->lb, old_tvar, vb.ub, 1);
+                    if (ub_has_var)
+                        btemp->ub = jl_substitute_var_nothrow(btemp->ub, old_tvar, vb.lb, 1);
+                    if (!subtype_ccheck(btemp->lb, btemp->ub, e)) {
+                        JL_GC_POP();
+                        return 0;
+                    }
+                    continue;
                 }
             }
             btemp->tainted_inner = 1;
@@ -2298,7 +2428,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
         // however, is present in every concrete member even when the tuple tail
         // length is free, so a statically constraining right-side element at that
         // position records `lb_required` while matching that tuple element.
-        int eff_constrained = (vb.occurs_inv ||
+        // An element of a Vararg isn't in every member, either, if the length isn't known.
+        int eff_constrained = vb.occurs_always && (vb.occurs_inv ||
             (cov_count(&vb) && u->var->lb == jl_bottom_type &&
              (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
         jl_value_t *val = subtype_unionall_envout_value(t, u, e, &vb, lb, &new_tvar,
@@ -2433,8 +2564,13 @@ static int subtype_tuple_varargs(
             // in Vararg{T1} <: Vararg{T2}, need to check subtype twice to
             // simulate the possibility of multiple arguments, which is needed
             // to implement the diagonal rule correctly.
-            if (!subtype(xp0, yp0, e, param)) return 0;
-            if (x_reps < 2 && !subtype(xp0, yp0, e, PARAM_COVARIANT)) return 0;
+            int maybe_empty = e->maybe_empty;
+            if (xp1 ? !jl_is_long(xl) : e->invdepth == 0)
+                e->maybe_empty = 1;
+            int sub = subtype(xp0, yp0, e, param) && (x_reps >= 2 || subtype(xp0, yp0, e, PARAM_COVARIANT));
+            e->maybe_empty = maybe_empty;
+            if (!sub)
+                return 0;
         }
     }
 constrain_length:
@@ -3302,11 +3438,14 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
         jl_varbinding_t *xb = lookup_binding(e, (jl_tvar_t*)x, &xinner);
         if (jl_is_unionall(y)) {
             jl_value_t *xub = xb == NULL ? (xinner ? ((jl_tvar_t *)x)->ub : x) : xb->ub;
-            if ((xb == NULL ? !xinner || !e->intersection : !xb->existential) && xub != y) {
+            if ((xb == NULL ? !xinner || !e->intersection : !xb->existential) && xub != y &&
+                (e->intersection || !jl_is_datatype(jl_unwrap_unionall(y)))) {
                 // We'd better unwrap `y::UnionAll` eagerly if `x` isa ∀-var.
                 // This makes sure the following cases work correct:
                 // 1) `∀T <: Union{∃S, SomeType{P}} where {P}`: `S == Any` ==> `S >: T`
                 // 2) `∀T <: Union{∀T, SomeType{P}} where {P}`:
+                // For a `where` around `SomeType{P}` alone, one `P` for all of `x` would be too
+                // much.
                 // note: if xub == y we'd better try `subtype_var` as `subtype_left_var`
                 // hit `==` based fast path.
                 return subtype_unionall(x, (jl_unionall_t*)y, e, 1, param);
@@ -3816,6 +3955,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t **env, int envsz)
     e->intersection = 0;
     e->triangular = 0;
     e->ignore_lb_required = 0;
+    e->maybe_empty = 0;
     e->closed_inputs = 0;
     e->inputs[0] = e->inputs[1] = NULL;
     e->intersecting = NULL;
@@ -4313,6 +4453,7 @@ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAF
     e2.envout = e->envout;
     e2.envidx = e->envidx;
     e2.ignore_lb_required = e->ignore_lb_required;
+    e2.maybe_empty = e->maybe_empty;
     e2.closed_inputs = e->closed_inputs;
     e2.inputs[0] = e->inputs[0];
     e2.inputs[1] = e->inputs[1];
@@ -5209,6 +5350,39 @@ static void break_circular_bounds(jl_ivarbinding_t *ib, size_t ind, jl_ivarbindi
         }
     }
     state[ind] = 2;
+}
+
+static void check_diagonal(jl_value_t *t, jl_varbinding_t *troot, jl_param_pos_t param);
+
+static int is_parameter_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
+{
+    if (t == (jl_value_t*)var)
+        return (pos & JL_WALK_PARAM) != 0;
+    return jl_is_known_closed(t) ? -1 : 0;
+}
+
+JL_TYPE_WALKER(is_parameter, is_parameter_visit)
+
+// Is `var` a parameter of a type in the lower bound of an inner variable, like `P` in
+// `Ref{>:Tuple{P,P}}`?
+static int is_in_lower_bound_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *var) JL_NOTSAFEPOINT
+{
+    if (jl_is_known_closed(t))
+        return -1;
+    return jl_is_unionall(t) && is_parameter(((jl_unionall_t*)t)->var->lb, 0, NULL, var);
+}
+
+JL_TYPE_WALKER(is_in_lower_bound, is_in_lower_bound_visit)
+
+// Can `var` be an element of a tuple in `t` more than once? `check_diagonal` doesn't look into
+// lower bounds.
+static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT
+{
+    jl_varbinding_t vb;
+    memset(&vb, 0, sizeof(vb));
+    vb.var = var;
+    check_diagonal(t, &vb, PARAM_NONE);
+    return cov_count(&vb) > 1 || is_in_lower_bound(t, 0, NULL, var);
 }
 
 // Whether a length can be between these bounds: they are Bottom and Any, or contain other variables
@@ -6798,6 +6972,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
         // required lower-bound evidence must hold for every merged branch
         if (!v->lb_required)
             me->buf[m+6] = 0;
+        if (!v->occurs_always)
+            me->buf[m+10] = 0;
         // the merged binding's spelling is only as authoritative as its
         // weakest contributor
         if (v->lb_spell < me->buf[m+7])
