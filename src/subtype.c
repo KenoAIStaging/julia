@@ -1400,6 +1400,12 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
             bb->ub = ub;
         JL_GC_POP();
     }
+    else if (jl_is_typevar(bb->ub) && !jl_is_type(a) && !jl_is_typevar(a)) {
+        // `b` can only be `a` now, e.g. a number. The meet with a variable would be empty.
+        if (!subtype_ccheck(a, bb->ub, e))
+            return 0;
+        bb->ub = a;
+    }
     else {
         // `simple_meet` resolves the greatest-lower-bound of `bb->ub` and `a`
         // precisely when one operand subsumes the other (or they are disjoint);

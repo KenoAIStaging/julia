@@ -4038,3 +4038,7 @@ end
 let Q(T) = Union{Vector{T},AbstractVector}
     @test Ref{Tuple{Union{Int,T},Q(T),Union{Int,T}} where T<:Union{Int,Nothing}} <: (Ref{Tuple{Union{Int,B},Q(B),Union{Int,A}}} where {A,B})
 end
+
+# A number can be the value of a variable whose upper bound is another one
+@test Tuple{Val{2},Pair{2,2}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T})
+@test !(Tuple{Val{2},Pair{2,3}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T}))
