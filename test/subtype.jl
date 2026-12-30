@@ -3965,3 +3965,64 @@ let V(T) = Tuple{Vararg{T}}, IS = Union{Int,String}, IN = Union{Int,Nothing}, SN
     @test !(Tuple{ISN,ISN,Vararg{ISN}} <: Union{Tuple{IS,IS,Vararg{IS}},Tuple{IN,IN,Vararg{IN}},Tuple{SN,SN,Vararg{SN}}})
     @test Tuple{Val{2},Ref{Union{V(IS),V(IN),V(SN)}}} <: Tuple{Val{N},Ref{>:Tuple{Vararg{ISN,N}}}} where N
 end
+
+# Which unions on the left have to be taken apart depends on the member that is picked on the right
+let IS = Union{Int,String}, IN = Union{Int,Nothing}, ISN = Union{Int,Nothing,String}
+    @test !(Tuple{IS,IS} <: Union{Tuple{Int,IS},Tuple{IS,String}})
+    @test Tuple{IS,IS} <: Union{Tuple{IS,Int},Tuple{Int,IS},Tuple{String,String}}
+    # `("a", "b", 1)` isn't on the right
+    @test !(NTuple{3,IS} <: Union{Tuple{Int,IS,IS},Tuple{IS,Int,IS},NTuple{3,String}})
+    # the same with a variable
+    @test !(NTuple{3,IS} <: Union{Tuple{Int,IS,IS},Tuple{IS,Int,IS},NTuple{3,T} where T})
+    @test !(Tuple{Vector{NTuple{3,IS}},Vector{String}} <: Tuple{Vector{<:Union{Tuple{Int,IS,IS},Tuple{IS,Int,IS},NTuple{3,T}}},Vector{T}} where T)
+    # two arguments of a `Vararg` can have different types
+    @test !(Tuple{Vararg{IS}} <: Union{Nothing,Tuple{Vararg{T}} where T})
+    # but `S` has one value
+    @test (Tuple{S,S} where {T<:IS,S<:T}) <: Union{Tuple{Int,Int},Tuple{String,String}}
+    # and that of another variable is independent
+    @test !((Tuple{S1,S2} where {T1<:IS,T2<:IS,S1<:T1,S2<:T2}) <: Union{Tuple{Int,Int},Tuple{String,String}})
+    # its value and the component of the union below the `where` are independent
+    @test !((Union{Tuple{S},Tuple{S,S}} where S<:IS) <: Union{Tuple{Int},Tuple{String,String}})
+    # `(1, nothing, "a")` needs all three arguments
+    @test !(Tuple{Vararg{ISN}} <: Union{(Tuple{Vararg{Union{X,T}}} where T for X in (Int,Nothing,String))...})
+    @test !(Tuple{Vararg{ISN}} <: Tuple{Vararg{Union{S,T}}} where {S,T})
+    # any number of arguments can be `Real`, not only one for each variable
+    @test !(Tuple{Vararg{Union{Nothing,Real}}} <: Union{Nothing,Tuple{Vararg{Union{Nothing,S,T}}}} where {S,T})
+    # each comparison of `Vector` has a new variable for the element type
+    @test !(Tuple{Vararg{Union{Nothing,Vector}}} <: Union{Nothing,Tuple{Vararg{Union{Nothing,T}}} where T})
+    @test Tuple{Ref{Vector},Vararg{Union{Nothing,Vector}}} <: Union{Nothing,Tuple{Ref{T},Vararg{Union{Nothing,T}}} where T}
+    # `S = String`, `V = Char`, `T = Int`
+    let B = Union{Char,Int,String}
+        @test Tuple{Vararg{Union{Char,Int,Ref{Char},Ref{String}}}} <: Union{Nothing,Tuple{Vararg{Union{Ref{S},Ref{V},T,V}}} where {S<:B,T<:B,V<:B}}
+    end
+    # tuples of unknown length can have different lengths
+    @test !(Tuple{Vararg{Union{Int,Tuple{Vararg{Int}}}}} <: (Tuple{Vararg{Union{Int,NTuple{N,Int}}}} where N))
+    # each component gives another value of `T`, so it isn't known
+    @test only(intersection_env(Union{Vector{Int},Vector{Char}}, Vector)[2]) isa Core.SimpleVector
+    # `N` has no value if all elements are `Int`, also if the call is compiled for this union
+    let f(::Union{Nothing,NTuple{3,Union{Int,NTuple{N,Int}}}}) where {N} = @isdefined(N), g(r) = f(r[]::NTuple{3,Union{Int,NTuple{2,Int}}})
+        @test !g(Ref{Any}((1, 2, 3)))
+        @test g(Ref{Any}((1, 2, (1, 2))))
+    end
+    # `T` has no value without a second argument
+    let TV = Vector{Ref{A} where A<:Tuple{Vararg{Union{Char,Int}}}},
+        f(::Union{S,T}, ::(Ref{A} where A<:Tuple{Vararg{Union{Int,S}}})...) where {S,T} = @isdefined(T), g(r) = f(1, r[]::TV...)
+        @test !g(Ref{Any}(TV()))
+    end
+    # `Vector` and `Array` have the same concrete type
+    @test Vector{Tuple{Type{Vector},Type{Array}}} <: Vector{<:Tuple{T,T}} where T
+    # `S` has to be concrete, but `T` doesn't
+    @test Tuple{Vector,Vector{Tuple{Vararg{Union{Missing,Real}}}}} <: Tuple{Vector{<:S},Vector{<:(Tuple{Vararg{Union{Q,S,T}}} where Q<:Union{Missing,T})}} where {S,T>:S}
+    # more unions than there is space for without an allocation
+    @test Tuple{(IS for i in 1:8)...,Tuple{S,S} where S<:IS} <: Union{Nothing,Tuple{(ISN for i in 1:8)...,Tuple{Any,Any}}}
+    # don't try all combinations of components
+    @test Tuple{(isodd(i) ? IS : IN for i in 1:40)...} <: Union{Nothing,Tuple{Vararg{ISN}}}
+    @test NTuple{40,ISN} <: Union{NTuple{40,IS},(Tuple{(i == k ? Nothing : ISN for i in 1:40)...} for k in 1:40)...}
+    @test !(NTuple{40,ISN} <: Union{Nothing,Tuple{Vararg{Union{S,T}}}} where {S,T})
+    @test !(NTuple{40,Union{Nothing,Vector,Matrix}} <: Union{Nothing,Tuple{Vararg{Union{S,T}}}} where {S,T})
+    @test Tuple{Vector{NTuple{40,IS}},Vector{Int}} <: Tuple{Vector{<:Union{Tuple{T},NTuple{40,ISN}}},Vector{T}} where T
+    @test !(Vector{Tuple{(IS for i in 1:40)...,Nothing}} <: Vector{<:Union{Nothing,Tuple{(Union{S,T} for i in 1:40)...,S}}} where {S,T})
+    let V20 = Union{(Val{i} for i in 1:20)...}, B = Union{Val,ISN}
+        @test !(Tuple{Vararg{Union{V20,Ref{Int},Ref{Nothing},Ref{String}}}} <: Union{Nothing,Tuple{Vararg{Union{S,T,Ref{S},Ref{T}}}}} where {S<:B,T<:B})
+    end
+end
