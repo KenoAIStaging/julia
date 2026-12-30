@@ -4033,3 +4033,8 @@ end
 # `P` has to be above each `B<:Int`, so it has to be above `Int`
 @test Ref{<:(Tuple{A,A} where {B<:Int,A<:B})} <: (Ref{<:(Tuple{A,A} where {B<:P,A<:B})} where P)
 @test !(Tuple{Ref{<:(Tuple{A,A} where {B<:Real,A<:B})},Ref{Int}} <: (Tuple{Ref{<:(Tuple{A,A} where {B<:P,A<:B})},Ref{P}} where P))
+
+# `B` and `T` are upper bounds of each other, but a check of these bounds has to end
+let Q(T) = Union{Vector{T},AbstractVector}
+    @test Ref{Tuple{Union{Int,T},Q(T),Union{Int,T}} where T<:Union{Int,Nothing}} <: (Ref{Tuple{Union{Int,B},Q(B),Union{Int,A}}} where {A,B})
+end

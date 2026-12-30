@@ -150,6 +150,9 @@ typedef struct jl_varbinding_t {
     // array of typevars that our bounds depend on, whose UnionAlls need to be
     // moved outside ours.
     jl_array_t *innervars;
+    // The types that `var_gt` and `var_lt` are comparing with `ub` and `lb`, or NULL. The caller
+    // roots them.
+    jl_value_t *checked[2];
     jl_unionall_t *ua;      // the UnionAll, for computing `body_occurs_inv` on demand
     struct jl_varbinding_t *prev;
 } jl_varbinding_t;
@@ -1345,6 +1348,13 @@ static int subtype_singleton_typevar(jl_value_t *a, jl_tvar_t *v) JL_NOTSAFEPOIN
     return 0;
 }
 
+// Is the comparison of `a` with the bound of a variable already unfinished, so that it has led back
+// to itself? An intersection gives up then.
+static int is_checked(jl_value_t *checked, jl_value_t *a, jl_stenv_t *e) JL_NOTSAFEPOINT
+{
+    return checked != NULL && !e->intersection && obviously_egal(checked, a);
+}
+
 // check that type var `b` is <: `a`, and update b's upper bound.
 static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t param, jl_varbinding_t *bb, int innervar) JL_CANSAFEPOINT
 {
@@ -1373,7 +1383,13 @@ static int var_lt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
     record_var_pin(bb, a, e, param);
     if (bb->ub == a)
         return 1;
-    if (!((bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e)))
+    if (is_checked(bb->checked[1], a, e))
+        return 1; // see `var_gt`
+    jl_value_t *old_checked = bb->checked[1];
+    bb->checked[1] = a;
+    int lb_ok = (bb->lb == jl_bottom_type && !jl_is_type(a) && !jl_is_typevar(a)) || subtype_ccheck(bb->lb, a, e);
+    bb->checked[1] = old_checked;
+    if (!lb_ok)
         return 0;
     // for this to work we need to compute issub(left,right) before issub(right,left),
     // since otherwise the issub(a, bb.ub) check in var_gt becomes vacuous.
@@ -1430,9 +1446,17 @@ static int var_gt(jl_tvar_t *b, jl_value_t *a, jl_stenv_t *e, jl_param_pos_t par
         return 1;
     }
     if (!(bb->ub == (jl_value_t*)jl_any_type && !jl_is_type(a) && !jl_is_typevar(a))) {
+        // Variables can be upper bounds of each other, so that this leads back here. If `a` has
+        // everything else that the unfinished check needs, it's below all of them. The same goes
+        // for lower bounds in `var_lt`.
+        if (is_checked(bb->checked[0], a, e))
+            return 1;
         int saved = e->ignore_lb_required;
+        jl_value_t *old_checked = bb->checked[0];
         e->ignore_lb_required = 1;
+        bb->checked[0] = a;
         int ub_ok = subtype_ccheck(a, bb->ub, e);
+        bb->checked[0] = old_checked;
         e->ignore_lb_required = saved;
         if (!ub_ok)
             return 0;
