@@ -3298,11 +3298,14 @@ static int subtype(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, jl_param_pos_t p
         jl_varbinding_t *xb = lookup_binding(e, (jl_tvar_t*)x, &xinner);
         if (jl_is_unionall(y)) {
             jl_value_t *xub = xb == NULL ? (xinner ? ((jl_tvar_t *)x)->ub : x) : xb->ub;
-            if ((xb == NULL ? !xinner || !e->intersection : !xb->existential) && xub != y) {
+            if ((xb == NULL ? !xinner || !e->intersection : !xb->existential) && xub != y &&
+                (e->intersection || !jl_is_datatype(jl_unwrap_unionall(y)))) {
                 // We'd better unwrap `y::UnionAll` eagerly if `x` isa ∀-var.
                 // This makes sure the following cases work correct:
                 // 1) `∀T <: Union{∃S, SomeType{P}} where {P}`: `S == Any` ==> `S >: T`
                 // 2) `∀T <: Union{∀T, SomeType{P}} where {P}`:
+                // For a `where` around `SomeType{P}` alone, one `P` for all of `x` would be too
+                // much.
                 // note: if xub == y we'd better try `subtype_var` as `subtype_left_var`
                 // hit `==` based fast path.
                 return subtype_unionall(x, (jl_unionall_t*)y, e, 1, param);

@@ -4042,3 +4042,12 @@ end
 # A number can be the value of a variable whose upper bound is another one
 @test Tuple{Val{2},Pair{2,2}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T})
 @test !(Tuple{Val{2},Pair{2,3}} <: (Tuple{Val{S},Pair{S,T}} where {T,S<:T}))
+
+# `T` has to be below `Matrix`, not below `Matrix{X}` for one `X`
+@test Tuple{Vector{Vector{<:Matrix}},Matrix{Int}} <: (Tuple{Vector{Vector{<:T}},T} where T)
+@test Vector{Vector{<:Vector}} <: (Vector{Vector{<:Union{S,T}}} where {S,T})
+# `A` can be `V` itself
+@test (Tuple{Ref{V},Ref{>:(Tuple{A} where A<:V)}} where V) <: (Tuple{Ref{S},Ref{>:Tuple{S}}} where S)
+# `L` can only be `Int`, so it's concrete
+@test (Ref{<:Tuple{L,L}} where {V<:Int,L<:V}) <: Ref{<:(Tuple{A,A} where A)}
+@test !(Ref{<:(Tuple{A,B} where {B<:Union{Int,Char},A<:B})} <: Ref{<:(Tuple{A,A} where A)})
