@@ -2038,6 +2038,14 @@ static jl_value_t *concrete_member(jl_value_t *t, jl_stenv_t *e) JL_NOTSAFEPOINT
 
 static int occurs_twice(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOINT;
 
+// Whether `v` is only a member of the union `t`, and doesn't occur in the other ones
+static int is_only_member(jl_value_t *t, jl_tvar_t *v) JL_NOTSAFEPOINT
+{
+    if (jl_is_uniontype(t))
+        return is_only_member(((jl_uniontype_t*)t)->a, v) && is_only_member(((jl_uniontype_t*)t)->b, v);
+    return t == (jl_value_t*)v || !jl_has_typevar(t, v);
+}
+
 static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
 {
     u = unalias_unionall(u, e);
@@ -2178,8 +2186,23 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                 // take the full range. However, the `∃` qualifier needs a single value, so unless `T` is similarly
                 // constrained, this is unsatisfiable.
                 if (vb.lb != vb.ub) {
-                    JL_GC_POP();
-                    return 0;
+                    // But if `T` is only a member of a bound, `S>:T` for all `T<:Real` means
+                    // `S>:Real`, and `S<:Union{Int,T}` means `S<:Int`. In an intersection, the
+                    // bounds could get larger forever.
+                    if (R || e->intersection || !is_only_member(btemp->lb, old_tvar) || !is_only_member(btemp->ub, old_tvar) ||
+                        jl_has_typevar(vb.lb, btemp->var) || jl_has_typevar(vb.ub, btemp->var)) {
+                        JL_GC_POP();
+                        return 0;
+                    }
+                    if (lb_has_var)
+                        btemp->lb = jl_substitute_var_nothrow(btemp->lb, old_tvar, vb.ub, 1);
+                    if (ub_has_var)
+                        btemp->ub = jl_substitute_var_nothrow(btemp->ub, old_tvar, vb.lb, 1);
+                    if (!subtype_ccheck(btemp->lb, btemp->ub, e)) {
+                        JL_GC_POP();
+                        return 0;
+                    }
+                    continue;
                 }
             }
             btemp->tainted_inner = 1;
