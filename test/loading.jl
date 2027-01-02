@@ -2055,6 +2055,22 @@ end
                 @test occursin("Pkg.resolve()", err.msg) == former
                 @test occursin("Pkg.instantiate()", err.msg) == !former
             end
+            # the search ends at the manifest with the tree hash, whatever a later one records
+            later = mkdir(joinpath(dir, "later"))
+            cp(joinpath(dir, "Project.toml"), joinpath(later, "Project.toml"))
+            write(joinpath(later, "Manifest.toml"), """
+                manifest_format = "2.0"
+                [[deps.NotAStdlib]]
+                uuid = "$uuid"
+                """)
+            push!(LOAD_PATH, later)
+            @test_throws "Run `Pkg.instantiate()`" Base.require(pkg)
+            # it also ends where the package was identified, and the manifests after that are not read
+            rm(manifest_file)
+            @test_throws "records it as a standard library" Base.require(pkg)
+            @test_throws "Run `Pkg.instantiate()`" Base.require(@__MODULE__, :NotAStdlib)
+            write(joinpath(later, "Manifest.toml"), "not a manifest")
+            @test_throws "Run `Pkg.instantiate()`" Base.require(@__MODULE__, :NotAStdlib)
         finally
             copy!(LOAD_PATH, old_load_path)
         end
