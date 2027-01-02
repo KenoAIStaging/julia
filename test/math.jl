@@ -499,6 +499,24 @@ end
     end
 end
 
+@testset "expm1 accuracy for $T" for (T, bits) in
+        ((Float32, 0x00000000:0x00000fff:0xffffffff), (Float16, 0x0000:0xffff))
+    maxerr = 0.0
+    for b in bits
+        x = reinterpret(T, b)
+        y, yb = expm1(x), expm1(Float64(x))
+        if isfinite(T(yb))
+            maxerr = max(maxerr, abs(y - yb)/eps(T(yb)))
+        elseif !isequal(y, T(yb)) # overflow, or NaN
+            maxerr = Inf
+        end
+    end
+    @test maxerr <= 0.51
+    @test expm1(T(-0.0)) === T(-0.0)
+    @test expm1(T(Inf)) === T(Inf)
+    @test expm1(T(-Inf)) === T(-1.0)
+end
+
 @testset "exp tables" begin
     for j in 0:255
         hi, lo = Base.Math.table_unpack(Float64, Int32(j))
