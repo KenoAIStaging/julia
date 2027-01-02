@@ -1443,6 +1443,16 @@ timesofar("datamove")
     for idx in Any[0x03, 5, 21:42, 7:6, :, 10:407, 64:70, 65:127, 315:384, Base.OneTo(111)]
         @test count(m[idx]) == count(view(m, idx))
     end
+    for idx in Any[(1:2, 3), (:, 3), (:, 2:3), (4:25, 25), (:, :), (3, 3), (5:4, 2), (:, 3:2), (2:3, :),
+                   (Base.IdentityUnitRange(5:160),), (Base.IdentityUnitRange(5:20), 7),
+                   (UInt(3):UInt(99),), (big(3):big(99),)]
+        v = view(m, idx...)
+        @test count(v) === sum(v) === count(b for b in v)
+    end
+    # the result doesn't wrap around in the type of `init`
+    @test count(view(trues(300), 1:300), init=0x03) === 303
+    @test count(view(trues(300), 2:1), init=0x03) === 3
+    @test count(view(trues(300), 2:300), init=UInt(3)) === UInt(302)
 end
 
 timesofar("find")
