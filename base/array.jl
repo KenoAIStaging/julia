@@ -602,7 +602,7 @@ julia> A # both A[1] and A[2] are the very same vector
 function fill end
 
 fill(v, dims::DimOrInd...) = fill(v, dims)
-fill(v, dims::NTuple{N, Union{Integer, AbstractOneTo}}) where {N} = fill(v, to_shape(dims))
+fill(v, dims::NTuple{N, Union{Integer, OneTo}}) where {N} = fill(v, map(to_dim, dims))
 fill(v, dims::NTuple{N, Integer}) where {N} = (a=Array{typeof(v),N}(undef, dims); fill!(a, v); a)
 fill(v, dims::NTuple{N, DimOrInd}) where {N} = (a=similar(Array{typeof(v),N}, dims); fill!(a, v); a)
 fill(v, dims::Tuple{}) = (a=Array{typeof(v),0}(undef, dims); fill!(a, v); a)
