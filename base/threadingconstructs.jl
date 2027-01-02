@@ -849,23 +849,6 @@ isolates the asynchronous code from later changes to the _variable_, but note
 that interpolation does not [`copy`](@ref) the variable's value and therefore
 mutations to `x` will still be visible in the interpolated value.
 
-# Examples
-```jldoctest
-julia> x = ["original"]
-       barrier = Threads.Event()
-       t = Threads.@spawn begin
-           wait(barrier) # Wait for change in x
-           println(" x = ", x)
-           println("\\\$x = ", \$x)
-       end
-       push!(x, "modified")
-       x = ["reassigned"]
-       notify(barrier)
-       wait(t)
- x = ["reassigned"]
-\$x = ["original", "modified"]
-```
-
 !!! note
     The thread that the task runs on may change if the task yields, therefore `threadid()` should not
     be treated as constant for a task. See [`Task Migration`](@ref man-task-migration), and the broader
@@ -893,6 +876,27 @@ Hello from 1
 Hello from 1
 Hello from 3
 Hello from 4
+```
+
+An interpolated variable is isolated from reassignment, but not from mutation of its value:
+```jldoctest
+julia> x = ["original"];
+
+julia> barrier = Threads.Event();
+
+julia> t = Threads.@spawn begin
+           wait(barrier) # Wait for change in x
+           (x, \$x)
+       end;
+
+julia> push!(x, "modified");
+
+julia> x = ["reassigned"];
+
+julia> notify(barrier);
+
+julia> fetch(t)
+(["reassigned"], ["original", "modified"])
 ```
 """
 macro spawn(args...)

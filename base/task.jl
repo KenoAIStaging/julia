@@ -963,19 +963,23 @@ mutations to `x` will still be visible in the interpolated value.
 
 # Examples
 ```jldoctest
-julia> x = ["original"]
-       barrier = Threads.Event()
-       t = @async begin
+julia> x = ["original"];
+
+julia> barrier = Threads.Event();
+
+julia> t = @async begin
            wait(barrier) # Wait for change in x
-           println(" x = ", x)
-           println("\\\$x = ", \$x)
-       end
-       push!(x, "modified")
-       x = ["reassigned"]
-       notify(barrier)
-       wait(t)
- x = ["reassigned"]
-\$x = ["original", "modified"]
+           (x, \$x)
+       end;
+
+julia> push!(x, "modified");
+
+julia> x = ["reassigned"];
+
+julia> notify(barrier);
+
+julia> fetch(t)
+(["reassigned"], ["original", "modified"])
 ```
 
 !!! warning
