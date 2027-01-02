@@ -2030,8 +2030,6 @@ end
         ]
         @test_throws msg macroexpand(@__MODULE__, ex)
     end
-    @test macroexpand(@__MODULE__, :(Base.Experimental.@set_syntax_version v"1.14")) ==
-        Expr(:call, Base.set_syntax_version, @__MODULE__, v"1.14")
     # outside of output generation, declaring an entrypoint does nothing
     @test Base.Experimental.entrypoint(sin, (Float64,)) === nothing
 

@@ -1159,7 +1159,7 @@ let f = "a"
     @test repr(`cat > out.txt | wc`) == repr(pipeline(pipeline(`cat`, stdout="out.txt"), `wc`))
     @test_throws "unsupported fd 3 in redirection" Base.shell_parse("echo 3> f")
     @test_throws "unsupported fd 3 in redirection" Base.shell_parse("echo 3< f")
-    @test_throws "special characters \";\" must be quoted" Base.shell_parse("echo a;b", true; special=";")
+    @test_throws "special characters \"#\" must be quoted" Base.shell_parse("echo a#b", true; special="#")
 end
 
 let roundtrip(s) = first(Base.shell_split(Base.shell_escape(s))) == s

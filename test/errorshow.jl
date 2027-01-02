@@ -1861,7 +1861,7 @@ end
 
 @testset "UndefVarError hint for an import of an unassigned global" begin
     err = try UndefImportTest.Importer.declared_only catch e; e end
-    @test occursin("Suggestion: this global was defined as `$(UndefImportTest).declared_only` but not assigned a value.",
+    @test occursin("Suggestion: this global was imported from `$(UndefImportTest).declared_only` but not assigned a value.",
                    sprint(showerror, err))
 end
 

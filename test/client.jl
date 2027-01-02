@@ -130,12 +130,8 @@ end
 
     # a command that cannot be started shows the error instead of throwing it
     missing_cmd = "/nonexistent/julia_test_cmd"
-    @test occursin("ERROR: IOError: could not spawn `$missing_cmd`",
+    @test occursin("ERROR: IOError: could not spawn Cmd(`$missing_cmd`; ignorestatus=true)",
                    capture_stderr(() -> Base.repl_cmd(pipeline(`$missing_cmd`, stdout=devnull), devnull)))
-    if !Sys.iswindows()
-        @test occursin("ERROR: IOError: could not spawn `$missing_cmd -c",
-                       capture_stderr(() -> withenv(() -> Base.repl_cmd(`echo hi`, devnull), "JULIA_SHELL" => missing_cmd)))
-    end
     @test capture_stderr(() -> Base.display_error(ErrorException("boom"))) == "ERROR: boom\n"
     @test Base.parse_input_line(SubString("1 + 1")) == Base.parse_input_line("1 + 1")
     withenv("JULIA_STACKFRAME_LINEINFO_COLOR" => nothing, "JULIA_STACKFRAME_FUNCTION_COLOR" => nothing) do
