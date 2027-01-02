@@ -2334,10 +2334,9 @@ static void update_max_args(jl_value_t *type)
     size_t na = jl_nparams(type);
     if (jl_va_tuple_kind((jl_datatype_t*)type) == JL_VARARG_UNBOUND)
         na--;
-    // methods of different tables are added under different locks
-    int32_t old = jl_atomic_load_relaxed(&tn->max_args);
-    while ((int32_t)na > old && !jl_atomic_cmpswap_relaxed(&tn->max_args, &old, (int32_t)na))
-        ;
+    // update occurs inside world_counter_lock, whichever table the method is added to
+    if (na > jl_atomic_load_relaxed(&tn->max_args))
+        jl_atomic_store_relaxed(&tn->max_args, na);
 }
 
 jl_array_t *_jl_debug_method_invalidation JL_GLOBALLY_ROOTED = NULL;
