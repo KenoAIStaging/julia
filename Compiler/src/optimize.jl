@@ -1982,7 +1982,16 @@ function statement_or_branch_cost(@nospecialize(stmt), line::Int, src::Union{Cod
     return thiscost
 end
 
+# A function with more statements than this for each unit of the cost threshold is not inlined
+const MAX_INLINE_STMTS_PER_COST = 10
+
 function inline_cost_model(ir::IRCode, params::OptimizationParams, cost_threshold::Int)
+    # Many statements are free, such as field loads, forward branches and calls that throw, but
+    # they still make the caller larger. Without a limit on their number, the size of functions
+    # that consist of them and call each other grows exponentially with the depth of the calls.
+    if length(ir.stmts) > times_saturate(MAX_INLINE_STMTS_PER_COST, cost_threshold)
+        return MAX_INLINE_COST
+    end
     bodycost = 0
     for i = 1:length(ir.stmts)
         stmt = ir[SSAValue(i)][:stmt]

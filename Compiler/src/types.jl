@@ -444,6 +444,8 @@ Parameters that control optimizer operation.
 ---
 - `opt_params.inline_cost_threshold::Int = 100`\\
   Specifies the number of CPU cycles beyond which it's not worth inlining.
+  A method with more than ten times as many statements is not inlined either, even if most
+  of them are free.
 ---
 - `opt_params.inline_nonleaf_penalty::Int = 1000`\\
   Specifies the penalty cost for a dynamic dispatch.

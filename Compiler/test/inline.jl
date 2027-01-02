@@ -2691,4 +2691,38 @@ let ir = first(only(Base.code_ircode(llvmcall_add_one, (Int32,))))
     @test cost == Compiler.T_IFUNC_COST[Int(reinterpret(Int32, Core.Intrinsics.llvmcall)) + 1]
 end
 
+# statements that cost nothing don't make a function of any size inlineable
+mutable struct FreeStmts; b::Bool; x::Int; end
+@eval early_returns100(s::FreeStmts) = ($((:(s.b && return s.x) for _ = 1:100)...); 0)
+@eval early_returns1000(s::FreeStmts) = ($((:(s.b && return s.x) for _ = 1:1000)...); 0)
+let src = code_typed1((FreeStmts,)) do s
+        (early_returns100(s), early_returns100(s))
+    end
+    @test count(isinvoke(:early_returns100), src.code) == 0
+end
+let src = code_typed1((FreeStmts,)) do s
+        (early_returns1000(s), early_returns1000(s))
+    end
+    @test count(isinvoke(:early_returns1000), src.code) == 2
+end
+let src = code_typed1((FreeStmts,)) do s
+        @inline early_returns1000(s)
+    end
+    @test count(isinvoke(:early_returns1000), src.code) == 0
+end
+let src = code_typed1((FreeStmts,); interp=MaxInlineThreshold()) do s
+        early_returns1000(s)
+    end
+    @test count(isinvoke(:early_returns1000), src.code) == 0
+end
+# each of these calls the one before twice
+nested_free0(s::FreeStmts) = s.b ? s.x : 0
+for i = 1:12
+    f, g = Symbol(:nested_free, i), Symbol(:nested_free, i-1)
+    @eval $f(s::FreeStmts) = s.b ? $g(s) : $g(s)
+end
+let sizes = [length(code_typed1(getglobal(@__MODULE__, Symbol(:nested_free, i)), (FreeStmts,)).code) for i = 1:12]
+    @test maximum(sizes) < 5000
+end
+
 end # module inline_tests

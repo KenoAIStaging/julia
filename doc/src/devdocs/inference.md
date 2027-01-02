@@ -91,6 +91,11 @@ that this is not a "first-principles" estimate of the raw cost of
 dynamic dispatch, but a mere heuristic indicating that dynamic
 dispatch is extremely expensive.
 
+Statements that take almost no time, such as loads of fields and
+forward branches, have a cost of 0. To limit the size of the code, a
+function is not inlined if the number of its statements is more than ten
+times the cost threshold, whatever they cost.
+
 Each statement gets analyzed for its total cost in a function called
 `statement_cost`. You can display the cost associated with each statement
 as follows:
