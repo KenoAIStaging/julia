@@ -85,10 +85,8 @@ void JuliaPassContext::initAll(Module &M)
 
 llvm::Value *JuliaPassContext::getPGCstack(llvm::Function &F) const
 {
-    // A function that receives its pgcstack as an argument may still call the getter,
-    // e.g. after an `llvmcall` that uses it got inlined. LowerPTLS replaces such a call
-    // with the argument. Until then it must not be taken for the pgcstack of the function:
-    // the GC frame is pushed after that value, and the call can come after safepoints.
+    // A function that receives its pgcstack as an argument may still call the getter.
+    // LowerPTLS replaces such a call with the argument. Prefer the argument.
     for (auto &arg : F.args()) {
         AttributeSet attrs = F.getAttributes().getParamAttrs(arg.getArgNo());
         if (attrs.hasAttribute("gcstack")) {
