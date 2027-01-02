@@ -118,7 +118,9 @@ This page focuses on the steps needed to define unconventional indexing.
 ### Custom `AbstractUnitRange` types
 
 If you're writing a non-1 indexed array type, you will want to specialize `axes` so it returns
-a `UnitRange`, or (perhaps better) a custom `AbstractUnitRange`. The advantage of a custom type
+a `Base.IdentityUnitRange`, or (perhaps better) a custom `AbstractUnitRange`. Each axis `r` must be
+its own axis, that is, `axes(r, 1) == r`. A `UnitRange` such as `0:3` isn't, because its own indices
+start at 1, but `Base.IdentityUnitRange(0:3)` is. The advantage of a custom type
 is that it "signals" the allocation type for functions like `similar`. If we're writing an array
 type for which indexing will start at 0, we likely want to begin by creating a new `AbstractUnitRange`,
 `ZeroRange`, where `ZeroRange(n)` is equivalent to `0:n-1`.
