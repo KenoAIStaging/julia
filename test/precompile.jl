@@ -2270,8 +2270,10 @@ precompile_test_harness("custom MethodTable cache after loading") do load_path
         """
         module OverlayCacheBase
         f(x) = 0
+        Base.Experimental.@MethodTable(mt0)
         Base.Experimental.@MethodTable(mt1)
         Base.Experimental.@MethodTable(mt2)
+        Base.Experimental.@overlay mt0 f(x::Real) = 1
         Base.Experimental.@overlay mt1 f(x::Real) = 1
         Base.Experimental.@overlay mt2 f(x::Real) = 1
         end
@@ -2279,8 +2281,10 @@ precompile_test_harness("custom MethodTable cache after loading") do load_path
     write(joinpath(load_path, "OverlayCacheExt.jl"),
         """
         module OverlayCacheExt
-        import OverlayCacheBase: f, mt1, mt2
+        import OverlayCacheBase: f, mt0, mt1, mt2
         f(x::Real) = 0
+        # two tables whose methods have the same signature object are updated separately
+        Base.Experimental.@overlay mt0 f(x::Float64) = 2
         Base.Experimental.@overlay mt1 f(x::Float64) = 2
         Base.Experimental.@overlay mt2 f(x::AbstractFloat) = 2
         end
@@ -2292,14 +2296,15 @@ precompile_test_harness("custom MethodTable cache after loading") do load_path
     lookup(mt, world=Base.get_world_counter()) =
         only(Base._methods_by_ftype(Tuple{typeof(M.f), Float64}, mt, -1, world)).method.sig
     world = Base.get_world_counter()
-    for mt in (M.mt1, M.mt2, nothing)
+    for mt in (M.mt0, M.mt1, M.mt2, nothing)
         @test invokelatest(lookup, mt) == Tuple{typeof(M.f), mt === nothing ? Any : Real}
     end
     @eval using OverlayCacheExt
+    @test invokelatest(lookup, M.mt0) == Tuple{typeof(M.f), Float64}
     @test invokelatest(lookup, M.mt1) == Tuple{typeof(M.f), Float64}
     @test invokelatest(lookup, M.mt2) == Tuple{typeof(M.f), AbstractFloat}
     @test invokelatest(lookup, nothing) == Tuple{typeof(M.f), Real}
-    for mt in (M.mt1, M.mt2)
+    for mt in (M.mt0, M.mt1, M.mt2)
         @test invokelatest(lookup, mt, world) == Tuple{typeof(M.f), Real}
     end
 end
