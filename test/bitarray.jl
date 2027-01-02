@@ -228,6 +228,15 @@ timesofar("promotions")
         overflow_dim = Int(typemax(UInt) ÷ 3 + 1)
         @test_throws ArgumentError reshape(trues(2), 3, overflow_dim)
 
+        # The result shares the chunks, and only the array itself is allocated.
+        b1 = bitrand(64)
+        b2 = reshape(b1, 8, 8)
+        @test b2.chunks === b1.chunks
+        @test vec(b2).chunks === b1.chunks
+        reshape_allocations(b) = @allocations reshape(b, 8, 8)
+        reshape_allocations(b1)
+        @test reshape_allocations(b1) <= 1
+
         b1 = bitrand(v1)
         @test_throws BoundsError resize!(b1, -1; first=true)
         b2 = copy(b1)
