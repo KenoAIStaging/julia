@@ -3,13 +3,13 @@
     "dataLicense": "CC0-1.0",
     "SPDXID": "SPDXRef-DOCUMENT",
     "name": "julia-spdx",
-    "documentNamespace": "https://julialang.org/spdxdocs/julia-spdx-7765de4f-caf7-4a15-978e-ac57e0b1f69e",
+    "documentNamespace": "https://julialang.org/spdxdocs/julia-spdx-1a5a3ce1-f2a4-4c4b-8ac7-8c35d7b3c0a4",
     "creationInfo": {
         "creators": [
             "Organization:  julialang.org  ()",
             "Person:  Simon Avery  ()"
         ],
-        "created": "2027-01-02T07:24:10Z"
+        "created": "2027-01-02T07:31:36Z"
     },
     "packages": [
         {
@@ -58,11 +58,12 @@
             "downloadLocation": "git+https://github.com/JuliaWeb/LibCURL.jl.git",
             "filesAnalyzed": false,
             "homepage": "https://julialang.org",
-            "sourceInfo": "The git hash of the version in use can be found in the file stdlib/libCURL.version",
+            "sourceInfo": "The git hash of the version in use can be found in the file stdlib/LibCURL.version",
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2013: JuliaWeb contributors",
-            "summary": "Julia wrapper for libCURL"
+            "summary": "Julia wrapper for libCURL",
+            "versionInfo": "1.0.0"
         },
         {
             "name": "Downloads.jl",
@@ -204,7 +205,8 @@
             "licenseConcluded": "LicenseRef-GPL-2.0-only-with-libgit2-exception",
             "licenseDeclared": "LicenseRef-GPL-2.0-only-with-libgit2-exception",
             "copyrightText": "libgit2 is Copyright (C) the libgit2 contributors, unless otherwise stated. See the AUTHORS file for details.",
-            "summary": "A cross-platform, linkable library implementation of Git that you can use in your application."
+            "summary": "A cross-platform, linkable library implementation of Git that you can use in your application.",
+            "versionInfo": "1.9.8"
         },
         {
             "name": "curl",
@@ -321,7 +323,8 @@
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2021: Elliot Saba, Viral B. Shah, Julia Computing.",
-            "summary": "Using PLT trampolines to provide a BLAS and LAPACK demuxing library."
+            "summary": "Using PLT trampolines to provide a BLAS and LAPACK demuxing library.",
+            "versionInfo": "5.16.0"
         },
         {
             "name": "NGHTTP2",
@@ -329,7 +332,7 @@
             "downloadLocation": "git+https://github.com/nghttp2/nghttp2.git",
             "filesAnalyzed": false,
             "homepage": "https://nghttp2.org",
-            "sourceInfo": "The version in use can be found in the file deps/Version.make",
+            "sourceInfo": "The version in use can be found in the file deps/nghttp2.version",
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa\nCopyright (c) 2012, 2014, 2015, 2016 nghttp2 contributors",
@@ -359,7 +362,8 @@
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2006 - 2014, Armin Biere, Johannes Kepler University.",
-            "summary": "PicoSAT is a SAT solver for boolean satisfiability problems in conjunctive normal form."
+            "summary": "PicoSAT is a SAT solver for boolean satisfiability problems in conjunctive normal form.",
+            "versionInfo": "965"
         },
         {
             "name": "libunwind",
@@ -371,7 +375,8 @@
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2002 Hewlett-Packard Co.",
-            "summary": "The primary goal of this project is to define a portable and efficient C programming interface (API) to determine the call-chain of a program."
+            "summary": "The primary goal of this project is to define a portable and efficient C programming interface (API) to determine the call-chain of a program.",
+            "versionInfo": "1.8.4"
         },
         {
             "name": "libuv",
@@ -387,7 +392,7 @@
             "copyrightText": "Copyright (c) 2015-present libuv project contributors",
             "summary": "libuv is a multi-platform support library with a focus on asynchronous I/O. It was primarily developed for use by Node.js, but it's also used by Luvit, Julia, pyuv, and others.",
             "comment": "The Julia project has forked libuv and maintains their own repository of the code",
-            "versionInfo": "2"
+            "versionInfo": "1.53.1-dev"
         },
         {
             "name": "llvm",
@@ -415,7 +420,8 @@
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright © 2014-2019 by Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, and other contributors listed in the git history.",
-            "summary": "utf8proc is a small, clean C library that provides Unicode normalization, case-folding, and other operations for data in the UTF-8 encoding."
+            "summary": "utf8proc is a small, clean C library that provides Unicode normalization, case-folding, and other operations for data in the UTF-8 encoding.",
+            "versionInfo": "2.12.0"
         },
         {
             "name": "LibTracyClient",
@@ -442,7 +448,8 @@
             "licenseDeclared": "BSD-3-Clause AND GPL-2.0-only",
             "copyrightText": "Copyright (c) 2019 Intel Corporation",
             "summary": "The Instrumentation and Tracing Technology (ITT) API enables your application to generate and control the collection of trace data during its execution across different Intel tools.",
-            "comment": "ITTAPI is an optional dependency that is not built by default"
+            "comment": "ITTAPI is an optional dependency that is not built by default",
+            "versionInfo": "3.24.0"
         },
         {
             "name": "7-Zip",
@@ -454,7 +461,8 @@
             "licenseConcluded": "LGPL-3.0-or-later",
             "licenseDeclared": "LGPL-3.0-or-later AND BSD-3",
             "copyrightText": "Copyright (C) 1999-2021 Igor Pavlov",
-            "summary": "7-Zip is a file archiver with a high compression ratio."
+            "summary": "7-Zip is a file archiver with a high compression ratio.",
+            "versionInfo": "26.07"
         },
         {
             "name": "zlib",
@@ -502,6 +510,7 @@
             "downloadLocation": "https://www.agner.org/optimize/objconv.zip",
             "filesAnalyzed": false,
             "homepage": "https://www.agner.org/optimize/#objconv",
+            "sourceInfo": "The version in use can be found in the file deps/objconv.version",
             "licenseConcluded": "GPL-3.0-or-later",
             "licenseDeclared": "GPL-3.0-or-later",
             "copyrightText": "By Agner Fog © 2018",
@@ -515,7 +524,7 @@
             "downloadLocation": "git+https://github.com/vtjnash/libwhich.git",
             "filesAnalyzed": false,
             "homepage": "https://github.com/vtjnash/libwhich",
-            "sourceInfo": "The git hash of the version in use can be found in the file stdlib/libwhich.version",
+            "sourceInfo": "The git hash of the version in use can be found in the file deps/libwhich.version",
             "licenseConcluded": "MIT",
             "licenseDeclared": "MIT",
             "copyrightText": "Copyright (c) 2017 Jameson Nash",
