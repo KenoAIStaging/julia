@@ -464,12 +464,9 @@ end
 end
 
 function Base.parse(::Type{DateTime}, s::AbstractString, df::typeof(ISODateTimeFormat))
-    # Read text with every field at full width at fixed offsets. Below 24 bytes it has at
-    # most three fraction digits, which is all this method accepts.
-    if s isa Union{String, SubString{String}} && ncodeunits(s) <= 23
-        dt = parsefixed(DateTime, codeunits(s), ncodeunits(s), df)
-        dt isa DateTime && return dt
-    end
+    # Read text with every field at full width at fixed offsets
+    dt = parsefixed(DateTime, s, df)
+    dt isa DateTime && return dt
     return parse_isodatetime(s)
 end
 
