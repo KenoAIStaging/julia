@@ -188,8 +188,7 @@ seekstart(s::IO) = seek(s,0)
     seekend(s, n=0)
 
 Seek a stream to `n` bytes relative to its end. With the default `n == 0`,
-the stream is positioned at its end (equivalent to the legacy
-single-argument form `seekend(s)`).
+the stream is positioned at its end.
 
 `n` may be negative to position the stream that many bytes before the end.
 Behavior at the boundaries depends on the underlying stream: file-backed
@@ -197,6 +196,19 @@ streams permit positioning past end-of-file (POSIX `lseek`/`SEEK_END`
 semantics), while in-memory buffers clamp the resulting position to the
 buffer's writable range. A non-seekable in-memory buffer rejects calls
 with `n != 0` by throwing an `ArgumentError`.
+
+!!! compat "Julia 1.15"
+    The argument `n` requires at least Julia 1.15.
+
+# Examples
+```jldoctest
+julia> io = IOBuffer("JuliaLang is a GitHub organization");
+
+julia> seekend(io, -12);
+
+julia> read(io, String)
+"organization"
+```
 """
 function seekend(s::IOStream)
     err = @_lock_ios s ccall(:ios_seek_end, Int64, (Ptr{Cvoid},), s.ios) != 0
