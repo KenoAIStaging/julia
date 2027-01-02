@@ -825,9 +825,9 @@ end
             @test length(zero(T):typemin(T):one(T)) == 0
             @test_throws OverflowError checked_length(-one(T):typemax(T)-one(T))
             @test_throws OverflowError checked_length(-one(T):one(T):typemax(T)-one(T))
-            @test_throws InexactError checked_length(zero(T):typemin(T):typemin(T)) == 2 # this can be improved
-            @test_throws InexactError checked_length(one(T):typemin(T):typemin(T)) == 2 # this can  be improved
-            @test_throws InexactError checked_length(typemax(T):typemin(T):typemin(T)) == 2 # this can  be improved
+            @test checked_length(zero(T):typemin(T):typemin(T)) == 2
+            @test checked_length(one(T):typemin(T):typemin(T)) == 2
+            @test checked_length(typemax(T):typemin(T):typemin(T)) == 2
         end
     end
 end
@@ -3005,6 +3005,10 @@ end
         @test_throws OverflowError vcat(r)
         @test_throws OverflowError vcat(r, r)
     end
+    # the negative of this step overflows, the length doesn't
+    @test collect(1000:Int8(-128):0) == vcat(1000:Int8(-128):0) == 1000:-128:0
+    @test collect(UInt(1000):Int8(-128):UInt(0)) == 1000:-128:0
+    @test collect(5:typemin(Int):typemin(Int)) == [5, typemin(Int) + 5]
     # the length isn't checked for other types, as they don't have `checked_sub`
     @test collect('a':'c') == vcat('a':'c') == ['a', 'b', 'c']
     @test collect(1//2:1//2:3//2) == vcat(1//2:1//2:3//2) == [1//2, 1//1, 3//2]

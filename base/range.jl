@@ -848,7 +848,8 @@ let bigints = Union{Int, UInt, Int64, UInt64, Int128, UInt128},
             a = convert(ET, div(unsigned(diff), s))
         elseif s < -1
             diff = start -% stop
-            a = convert(ET, div(unsigned(diff), -s))
+            # negate the quotient, not `s`, as `-s` overflows for `typemin`
+            a = convert(ET, -div(unsigned(diff), s))
         elseif s > 0
             a = convert(ET, div(checked_sub(stop, start), s))
         else
