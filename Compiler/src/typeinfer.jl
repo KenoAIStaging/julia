@@ -2429,10 +2429,12 @@ function mark_dominators!(likely::Vector{Bool}, domtree::DomTree, targets::Vecto
     return likely
 end
 
-# Whether `edge` is a CodeInstance of another owner. The JIT can only compile native code when
-# it is first called (see `emit_deferred_trampolines`): the runtime has no way to ask another
-# owner for code, so calling such a CodeInstance fails unless it was compiled with its caller.
-is_foreign_codeinst(@nospecialize edge) = edge isa CodeInstance && edge.owner !== nothing
+# Whether `edge` is a CodeInstance of another owner, or one with an `ABIOverride`. The JIT can
+# only compile plain native code when it is first called (see `emit_deferred_trampolines`): the
+# runtime has no way to ask another owner for code, or for that of another signature, so calling
+# such a CodeInstance fails unless it was compiled with its caller.
+is_foreign_codeinst(@nospecialize edge) =
+    edge isa CodeInstance && (edge.owner !== nothing || edge.def isa ABIOverride)
 
 # collect a list of all code that is needed along with CodeInstance to codegen it fully
 # (with `likely_to_run`, only the callees of `:invoke` statements that are likely to run, so
@@ -2591,6 +2593,12 @@ function add_codeinsts_to_jit!(interp::AbstractInterpreter, ci, source_mode::UIn
         end
         src = ci_get_source(interp, callee)
         if !isa(src, CodeInfo)
+            if callee.def isa ABIOverride
+                # inferring the method doesn't give the code of this one, so calling it throws
+                # an error unless it gets some by other means
+                markinspected!(workqueue, callee)
+                continue
+            end
             newcallee = typeinf_ext(workqueue.interp, callee.def, source_mode) # always SOURCE_MODE_ABI
             if newcallee isa CodeInstance
                 callee === ci && (ci = newcallee) # ci stopped meeting the requirements after typeinf_ext last checked, try again with newcallee

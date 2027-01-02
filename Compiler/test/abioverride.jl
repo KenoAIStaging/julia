@@ -199,3 +199,54 @@ let caller_src = only(code_typed(mycaller2, (Vector,)))[1]
                               owner=SecondArgConstOverride(6), add_to_jit=true)
     @test_throws ErrorException invoke(mycaller2, caller_ci, [1, 2, 3])
 end
+
+# A call through the trampoline for an override CodeInstance that had no code when its
+# caller was linked must use the code, and the ABI, of that CodeInstance once it has some
+@noinline latecallee(x::Int, y::Int) = x + y
+latecaller(x::Int) = latecallee(x, 1)
+
+let caller_src = only(code_typed(latecaller, (Int,)))[1]
+    # Specialize `latecallee` on the constant 5 for the second argument
+    callee_src = only(code_typed(latecallee, (Int, Int)))[1]
+    add = callee_src.code[1]
+    @assert is_known_call(add, Core.Intrinsics.add_int, callee_src) && add.args[3] == Core.Argument(3)
+    add.args[3] = 5
+    resize!(callee_src.slotnames, 2)
+    resize!(callee_src.slotflags, 2)
+    callee_src.nargs = 2
+    callee_ci = make_codeinst(callee_src.parent, callee_src; abi=Tuple{typeof(latecallee), Int})
+
+    invokeidx = findfirst(x -> isexpr(x, :invoke), caller_src.code)
+    @assert invokeidx !== nothing
+    caller_src.code[invokeidx] = Expr(:invoke, callee_ci, latecallee, Core.Argument(2))
+    caller_ci = make_codeinst(caller_src.parent, caller_src;
+                              owner=SecondArgConstOverride(7), add_to_jit=true)
+    @test_throws "Failed to invoke or compile external codeinst" invoke(latecaller, caller_ci, 1)
+    ccall(:jl_add_codeinsts_to_jit, Cvoid, (Any, Any), Any[callee_ci], Any[callee_src])
+    @test invoke(latecaller, caller_ci, 1) == 6
+end
+
+# Nor may native code leave such a call to be compiled when it first runs, as it does for calls
+# to plain native code: the override is compiled along with its caller, if it has source
+@noinline coldcallee(x::Int, y::Int) = x + y
+
+let src = only(code_typed(coldcallee, (Int, Int)))[1]
+    nosrc_ci = make_codeinst(src.parent, src; abi=Tuple{typeof(coldcallee), Int})
+    @eval coldcaller_nosrc(x::Int, c::Bool) = c ? invoke(coldcallee, $nosrc_ci, x) : 0
+    @test precompile(coldcaller_nosrc, (Int, Bool))
+    @test coldcaller_nosrc(1, false) == 0
+    @test_throws "Failed to invoke or compile external codeinst" coldcaller_nosrc(1, true)
+
+    # Specialize `coldcallee` on the constant 5 for the second argument
+    add = src.code[1]
+    @assert is_known_call(add, Core.Intrinsics.add_int, src) && add.args[3] == Core.Argument(3)
+    add.args[3] = 5
+    resize!(src.slotnames, 2)
+    resize!(src.slotflags, 2)
+    src.nargs = 2
+    src_ci = make_codeinst(src.parent, src; abi=Tuple{typeof(coldcallee), Int})
+    @atomic :release src_ci.inferred = src
+    @eval coldcaller(x::Int, c::Bool) = c ? invoke(coldcallee, $src_ci, x) : 0
+    @test coldcaller(1, false) == 0
+    @test coldcaller(1, true) == 6
+end
