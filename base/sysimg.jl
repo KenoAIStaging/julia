@@ -145,10 +145,11 @@ end
 @eval Base BUILDROOT = ""
 
 println("Generating sysimage code...")
-let pre_output_time = time_ns()
-    Base.postoutput() do
+# in Base, to avoid leaving the type of this closure in Main
+@eval Base let pre_output_time = time_ns()
+    postoutput() do
         output_time = time_ns() - pre_output_time
-        print(Core.stdout, "Output ────── "); Base.time_print(Core.stdout, output_time); println(Core.stdout)
+        print(Core.stdout, "Output ────── "); time_print(Core.stdout, output_time; digits=3); println(Core.stdout)
     end
 end
 

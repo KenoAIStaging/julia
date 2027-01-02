@@ -453,7 +453,7 @@ if JLOptions().outputo != C_NULL || JLOptions().outputbc != C_NULL
             pre_output_time[] == 0 && return nothing
             output_time = time_ns() - pre_output_time[]
             @ccall jl_printf(Core.io_pointer(Core.stdout)::Ptr{Cvoid},
-                             "Output ────── %10.6f seconds\n"::Ptr{UInt8};
+                             "Output ────── %10.3f seconds\n"::Ptr{UInt8};
                              (output_time / 1e9)::Cdouble)::Cint
             return nothing
         end
