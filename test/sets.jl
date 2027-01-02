@@ -1017,6 +1017,10 @@ end
         s3 = Set{Float32}([1f0])
         @test replace!(x -> 0.1, s3; count=0) == s3
         @test replace(x -> 0.1, s3; count=0) == s3
+
+        # IdDict and IdSet accept only keys of their own type, so replacements are converted first
+        @test replace!(p -> 2 => 2, IdDict{Float32, Int}(1f0 => 1)) == IdDict{Float32, Int}(2f0 => 2)
+        @test replace!(x -> 2, IdSet{Float32}([1f0])) == IdSet{Float32}([2f0])
     end
 end
 

@@ -915,7 +915,7 @@ function _replace!(new::Callable, res::Union{AbstractDict,AbstractSet},
     count == 0 && return res
     c = 0
     # collect replacements first: A may be res, and a new value may equal a later old one
-    repl = Pair{eltype(A),Any}[]
+    repl = Pair{eltype(A),eltype(res)}[]
     for x in A
         y = new(x)
         if x !== y
