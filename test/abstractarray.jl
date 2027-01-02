@@ -304,7 +304,7 @@ Base.axes(r::OffsetCartesianRange) = (Base.IdentityUnitRange((1:length(r)) .+ r.
     for (m, n) in [(4, 6), (4, 4), (6,4)]
         C = CartesianIndices((m, n))
         for k in -7:7
-            dlen = length = max(0, k <= 0 ? min(m+k, n) : min(m, n-k))
+            dlen = max(0, k <= 0 ? min(m+k, n) : min(m, n-k))
             dind = StepRangeLen(CartesianIndex(1+max(0,-k),1+max(0,k)), CartesianIndex(1,1), dlen)
             @test C[dind] === dind
             @test C[dind[1:2:end]] === dind[1:2:end]
