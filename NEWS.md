@@ -134,6 +134,9 @@ Standard library changes
 
 #### Dates
 
+* A `Dates.CompoundPeriod`, such as `Year(1) + Day(1)`, can now be multiplied and divided by a real
+  number, and multiplied with an array of them, as a single `Period` can ([#36525]).
+
 #### InteractiveUtils
 
 #### JuliaSyntaxHighlighting
