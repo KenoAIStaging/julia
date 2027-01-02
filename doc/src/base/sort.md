@@ -181,13 +181,17 @@ This function's behavior on custom `Ordering`s must satisfy all the conditions o
 See [`sort!`](@ref) for details and examples of valid and invalid `lt` functions.
 
 ```@docs
+Base.Order
 Base.Order.Ordering
 Base.Order.lt
 Base.Order.ord
+Base.Order.ForwardOrdering
 Base.Order.Forward
 Base.Order.ReverseOrdering
 Base.Order.Reverse
+Base.Order.DirectOrdering
 Base.Order.By
 Base.Order.Lt
 Base.Order.Perm
+Base.Order.ordtype
 ```
