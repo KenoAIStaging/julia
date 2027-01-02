@@ -78,6 +78,20 @@
         @test err isa ErrorException && startswith(err.msg, "syntax: ")
     end
 
+    @testset "`eval` of a line number" begin
+        lnn = LineNumberNode(1, :foo)
+        with_lowering(true) do
+            @test Core.eval(test_mod, lnn) === nothing
+            @test Core.eval(test_mod, JuliaLowering.expr_to_est(lnn)) === nothing
+            @test Base.include_string(Returns(lnn), test_mod, "1") === nothing
+            @test (@eval test_mod $lnn) === nothing
+            # not a statement
+            @test Core.eval(test_mod, QuoteNode(lnn)) === lnn
+            @test Core.eval(test_mod, Expr(:call, identity, lnn)) === lnn
+        end
+        @test JuliaLowering.eval(test_mod, lnn) === nothing
+    end
+
     @testset "(AI) `include_string` with `mapexpr`" begin
         seen = Any[]
         local test_mod = Module(:MapexprSeen)

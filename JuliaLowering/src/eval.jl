@@ -118,7 +118,12 @@ function lower_step(iter::LoweringIterator, mod::Module, world::UInt,
     end
 
     k = head(ex)
-    if k !== :toplevel && k !== :module
+    if k === :value && ex.value isa LineNumberNode
+        # A lone line number (`expr_to_est` drops those in `:block` and
+        # `:toplevel`) only marks a location, and has no value
+        coverage_visit_line(mod, ex)
+        return Core.svec(:value, nothing)
+    elseif k !== :toplevel && k !== :module
         ex = rebase_layers(ex, mod)
         ex = expand_forms_1(ex, world, true)
         k = head(ex)
