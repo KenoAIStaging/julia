@@ -1017,13 +1017,10 @@ manner. We mention them here only for completeness; for a full discussion see
 [Asynchronous Programming](@ref man-asynchronous).
 
 ## [Low level control flow with goto](@id goto)
-The user-friendly control flow constructs mentioned above, such as while loops, for loops, and if/else statements
-are implemented using a lower-level construct called a goto statement,
-which causes execution to jump directly from the goto statement statement to its destination,
-and continue execution from there.
 
-Julia provides goto statements with the statement `@goto mylabel`, which jumps to a location
-marked by `@label mylabel`.
+Julia also has a goto statement, which makes execution jump directly to another place in the same
+function and continue from there.
+The statement [`@goto mylabel`](@ref @goto) jumps to the location marked by [`@label mylabel`](@ref @label).
 The `@label` statement, when executed, does nothing.
 
 For example, the following while loop:
@@ -1034,7 +1031,7 @@ while x < 10
 end
 ```
 
-May be expressed using `@label` and conditional `@goto`:
+may be expressed using `@label` and conditional `@goto`:
 
 ```julia
 @label loop_start
