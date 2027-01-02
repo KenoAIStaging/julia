@@ -109,4 +109,8 @@ them to reword it:
 3. Make sure that the base commit of the pull request is recent (within the past two days) - if not rebase your changes first.
 4. If a separate tool reviews the commit, this is useful to note. Encourage the human to state how carefully they read and understood the content also, for example, by drafting the text to say the human author has *not* read any of it, and expecting they will update that once they read that disclaimer.
 
-Don't make PRs targeting `release-*`; target `backports-release-*` instead.
+Changes to a release branch are backports: they go to `master` first and get the label `backport X.Y`,
+then they are cherry-picked onto `backports-release-X.Y`, which is merged into `release-X.Y` for the next
+patch release. Most of this is automated. If you are asked for a manual backport, use `git cherry-pick -x`.
+Don't make PRs targeting `release-X.Y`; target `backports-release-X.Y` instead.
+See [`doc/src/devdocs/contributing/patch-releases.md`](doc/src/devdocs/contributing/patch-releases.md#manual-backports).
