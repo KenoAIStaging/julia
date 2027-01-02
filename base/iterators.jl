@@ -1820,19 +1820,19 @@ julia> map(fifth_element, ("Willis", "Jovovich", "Oldman"))
 nth(n::Integer) = Base.Fix2(nth, n)
 
 """
-    unfold(f, initialstate, [eltype])
+    unfold(f, initialstate; [eltype])
 
 Iterable object that generates values from an initial state and a transition
 function `f(state)`. The function must follow the same rules as `iterate`.
 It returns either `(newvalue, newstate)` or `nothing`, in which case the
 sequence ends.
 
-The optional parameter `eltype` can specify the type of the generated values.
+The optional keyword argument `eltype` can specify the type of the generated values.
 
 See also: [`iterate`](@ref), [the iteration interface](@ref man-interface-iteration)
 
-!!! compat "Julia 1.9"
-    This function was added in Julia 1.9.
+!!! compat "Julia 1.15"
+    This function requires at least Julia 1.15.
 
 # Examples
 
@@ -1845,9 +1845,9 @@ julia> reduce(hcat, Iterators.take(fib, 7))
 1×7 Matrix{Int64}:
  1  1  2  3  5  8  13
 
-julia> frac(c, z=0.0im) = Iterators.unfold((c, z), eltype=ComplexF64) do (c, z)
+julia> frac(c, z=0.0im) = Iterators.unfold(z; eltype=ComplexF64) do z
            if real(z * z') < 4
-               z, (c, z^2 + c)
+               z, z^2 + c
            else
                nothing
            end
@@ -1868,9 +1868,12 @@ julia> [count(Returns(true), frac(-0.835-0.2321im, (k+j*im)/6)) for j in -4:4, k
 
 # Extended help
 
-The interface for `f` is very similar to the interface required by `iterate`, but `unfold` is simpler to use because it does not require you to define a type. You can use this to your advantage when prototyping or writing one-off iterators.
+The interface for `f` is very similar to the interface required by `iterate`, but `unfold`
+is simpler to use because it does not require you to define a type. You can use this to your
+advantage when prototyping or writing one-off iterators.
 
-You may want to define an iterator type instead either for readability, for defining `IteratorSize`, or to dispatch on the type of your iterator.
+You may want to define an iterator type instead either for readability, for defining
+`IteratorSize`, or to dispatch on the type of your iterator.
 
 `unfold` is related to a `while` loop because:
 ```julia
@@ -1887,9 +1890,11 @@ while true
     push!(acc, element)
 end
 ```
-But the `unfold` version may produce a more strictly typed vector and can be easily modified to return a lazy collection by removing `collect()`.
+But the `unfold` version may produce a more strictly typed vector and can be easily modified
+to return a lazy collection by removing `collect()`.
 
-In Haskell and some other functional programming environments, this function is known as `unfoldr`.
+In Haskell and some other functional programming environments, this function is known as
+`unfoldr`.
 """
 unfold(f, initialstate; eltype::Union{Type, Nothing}=nothing) =
     Unfold{eltype, typeof(f), typeof(initialstate)}(f, initialstate)
