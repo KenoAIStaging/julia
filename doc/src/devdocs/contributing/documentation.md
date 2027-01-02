@@ -13,7 +13,8 @@ from Julia's root directory. This will rebuild the Julia system image, then inst
 > **Note**
 >
 > When making changes to any of Julia's documentation it is recommended that you run `make docs` to check that your changes are valid and do not produce any errors before opening a pull request.
-> If not already on your system, the `make` command can be installed using [GNUWin32](https://gnuwin32.sourceforge.net/packages/make.htm) on Windows and [Xcode Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/) on Mac.
+>
+> `make docs` needs an environment in which Julia can be built, including the `make` command. If you do not have one yet, see the instructions for [Windows](../build/windows.md) (MSYS2 or Cygwin) and [macOS](../build/macos.md) (Xcode command line tools), or the tools listed in [Building Julia](../build/build.md).
 
 Below are outlined the three most common types of documentation changes and the steps required to perform them. Please note that the following instructions do not cover the full range of features provided by Documenter.jl. Refer to [Documenter's documentation](https://juliadocs.github.io/Documenter.jl/stable) if you encounter anything that is not covered by the sections below.
 
