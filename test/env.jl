@@ -54,6 +54,21 @@ end
     end
 end
 
+@testset "withenv restores only the variables that were passed to it" begin
+    # issue #28283
+    passed, other = randstring(25), randstring(25)
+    try
+        withenv(passed => "1") do
+            ENV[passed] = "2"
+            ENV[other] = "3"
+        end
+        @test !haskey(ENV, passed)
+        @test ENV[other] == "3"
+    finally
+        delete!(ENV, other)
+    end
+end
+
 @testset "non-existent keys" begin
     key = randstring(25)
     @test !haskey(ENV,key)
