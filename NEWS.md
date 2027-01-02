@@ -129,7 +129,7 @@ New library features
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
 * `resize!` now supports N-dimensional `Array`s, preserving the elements in their linear
   (column-major) order. The new size can be given as a tuple, `resize!(A, (6, 6))`, or as
-  varargs, `resize!(A, 6, 6)`.
+  varargs, `resize!(A, 6, 6)` ([#62821]).
 
 Standard library changes
 ------------------------

@@ -1631,16 +1631,17 @@ resize!(A::Array, d1::Integer, drest::Integer...) = resize!(A, (d1, drest...))
 Resize the `N`-dimensional array `a` to size `dims`. The elements are preserved in their
 linear (column-major) order: the element at linear index `i` keeps linear index `i`, as if
 `vec(a)` was resized and then reshaped. If the new array is larger, the new elements are
-not guaranteed to be initialized. The number of dimensions must not change.
+not guaranteed to be initialized. The number of dimensions must not change. The `first`
+keyword argument is supported only for a `Vector` whose new length is given as an integer.
 
 Note that when a dimension other than the last one is changed, elements end up at
 different Cartesian indices: for example, the columns of a matrix are not preserved when
 the first dimension is changed. If only the last dimension is changed, `a[I]` is preserved
 for every index `I` that is valid for both the old and the new size.
 
-!!! compat "Julia 1.14"
+!!! compat "Julia 1.15"
     `resize!` for `N`-dimensional arrays, as well as the tuple form for vectors,
-    requires Julia 1.14.
+    requires Julia 1.15.
 
 # Examples
 ```jldoctest
