@@ -2432,3 +2432,15 @@ end
     @test +w !== w
     @test +[[1, 2]] == [[1, 2]]
 end
+
+@testset "2-arg size and axes do not depend on the IteratorSize of an array" begin
+    struct InfiniteIteratorVector <: AbstractVector{Int} end
+    Base.size(::InfiniteIteratorVector) = (typemax(Int),)
+    Base.getindex(::InfiniteIteratorVector, i::Int) = i
+    Base.IteratorSize(::Type{InfiniteIteratorVector}) = Base.IsInfinite()
+    v = InfiniteIteratorVector()
+    @test size(v, 1) === typemax(Int)
+    @test size(v, 2) === 1
+    @test axes(v, 1) === Base.OneTo(typemax(Int))
+    @test axes(v, 2) === Base.OneTo(1)
+end

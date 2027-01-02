@@ -50,14 +50,16 @@ julia> size(A, 5)
 1
 ```
 """
-function size(A, d)
-    @inline
-    _size(IteratorSize(A), size(A), d)
-end
+size(A, d) = _size(IteratorSize(A), size(A), d)
 function _size(::HasShape, s::Tuple, d::Integer)
-    @inline
     d_Int = Int(d)::Int
     d_Int <= length(s) ? s[d_Int] : 1
+end
+# An array always has a shape, even if its `IteratorSize` is not `HasShape` (e.g. `IsInfinite`)
+function size(t::AbstractArray, dim)
+    d = Int(dim)::Int
+    s = size(t)
+    d <= length(s) ? s[d] : 1
 end
 
 """
@@ -98,14 +100,14 @@ ix[2:end]          # will work for eg Vector, but may fail in general
 ix[(begin+1):end]  # works for generalized indexes
 ```
 """
-function axes(A, d)
-   @inline
-   _axes(IteratorSize(A), axes(A), d)
-end
+axes(A, d) = _axes(IteratorSize(A), axes(A), d)
 function _axes(::HasShape, ax::Tuple, d::Integer)
-    @inline
     d_Int = Int(d)::Int
     d_Int <= length(ax) ? ax[d_Int] : OneTo(1)
+end
+function axes(A::AbstractArray{T,N}, d) where {T,N}
+    @inline
+    d::Integer <= N ? axes(A)[d] : OneTo(1)
 end
 
 """
