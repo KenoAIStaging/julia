@@ -1,6 +1,7 @@
-FROM mcr.microsoft.com/devcontainers/cpp:1-debian
+FROM mcr.microsoft.com/devcontainers/cpp:3-debian
 
 RUN <<EOT
+set -e
 apt-get update
 # Install required build tools and external libraries
 apt-get --yes install --no-install-recommends \
