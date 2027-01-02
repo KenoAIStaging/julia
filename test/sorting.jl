@@ -1189,9 +1189,9 @@ end
 
     uint_order = Order.ord(isless, a -> a.u, false)
 
-    Sort.uint_map(a::A60184, ::typeof(uint_order)) = a.u
-    Sort.uint_unmap(::Type{A60184}, u::UInt, ::typeof(uint_order)) = A60184(u)
-    Sort.UIntMappable(::Type{A60184}, ::typeof(uint_order)) = UInt
+    Base.Sort.uint_map(a::A60184, ::typeof(uint_order)) = a.u
+    Base.Sort.uint_unmap(::Type{A60184}, u::UInt, ::typeof(uint_order)) = A60184(u)
+    Base.Sort.UIntMappable(::Type{A60184}, ::typeof(uint_order)) = UInt
 
     v = map(A60184, rand(UInt, 3));
     @test sort(v; order = uint_order) == A60184.(sort([a.u for a in v]))
