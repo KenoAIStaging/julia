@@ -1237,10 +1237,17 @@ end
 function _eachentry_open!(it::DirEntryIterator)
     it.uvdir == C_NULL || return
     it.closed && throw(ArgumentError("DirEntryIterator has already been consumed"))
+    dir = it.dir
+    if Sys.iswindows() && ncodeunits(dir) == 2 && endswith(dir, ':')
+        # "C:" is the current directory of the drive, but libuv would list "C:\*", its root
+        dir *= "."
+    end
     dir_out = Ref{Ptr{Cvoid}}(C_NULL)
-    err = ccall(:jl_uv_fs_opendir, Cint,
+    # On Windows, libuv doesn't reject an empty path
+    err = isempty(dir) ? Base.UV_ENOENT :
+          ccall(:jl_uv_fs_opendir, Cint,
                 (Cstring, Ptr{Ptr{Cvoid}}),
-                it.dir, dir_out)
+                dir, dir_out)
     if err < 0
         it.closed = true
         uv_error("$(it.caller)($(repr(it.dir)))", err)

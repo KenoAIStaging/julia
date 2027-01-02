@@ -2258,7 +2258,17 @@ end
             @test readdir(b) ≛ names
             @test readdir(b, join=true) ≛ [joinpath(b, x) for x in names]
         end
+        if Sys.iswindows()
+            # A drive without a path means its current directory, not its root
+            drive = splitdrive(d)[1]
+            if length(drive) == 2
+                cd(d) do
+                    @test readdir(drive) ≛ names
+                end
+            end
+        end
     end
+    @test_throws Base._UVError("readdir(\"\")", Base.UV_ENOENT) readdir("")
     if !Sys.iswindows()
         mktempdir() do dir
             cd(dir) do
