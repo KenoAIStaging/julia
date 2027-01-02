@@ -1180,6 +1180,9 @@ uninferable_kwtest(x; y=1) = 2x+y
 # Issue #59114
 # @inferred with do expressions
 @test @inferred(map([1,2]) do x x end) == [1, 2]
+# Anything that isn't a call is still rejected
+@test_throws "@inferred requires a call expression" @macroexpand @inferred x
+@test_throws "@inferred requires a call expression" @macroexpand @inferred 1
 
 @test_throws ErrorException @testset "$(error())" for i in 1:10
 end

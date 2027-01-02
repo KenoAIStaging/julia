@@ -66,10 +66,9 @@ function get_typeof(@nospecialize ex)
     return :(Core.Typeof($ex))
 end
 
-"""
-Normalize `f(args...) do ... end` calls to `f(do_anonymous_function, args...)`
-"""
-function normalize_do_expr(ex::Expr)
+# Normalize `f(args...) do ... end` calls to `f(do_anonymous_function, args...)`.
+# Anything else is returned unchanged. Also used by `Test.@inferred`.
+function normalize_do_expr(@nospecialize ex)
     if isexpr(ex, :do) && isexpr(get(ex.args, 1, nothing), :call)
         if length(ex.args) != 2
             return Expr(:call, :error, "ill-formed do call")
