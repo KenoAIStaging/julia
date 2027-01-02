@@ -851,6 +851,11 @@ end
     @test Base.checked_den(Int8(4), Int32(8)) == Base.checked_den(Int32(4), Int32(8))
 end
 
+@testset "divgcd infers each result separately" begin
+    @test @inferred((first ∘ splat(Base.divgcd) ∘ first)(Tuple{Int, Integer}[(4, 6)])) === 2
+    @test @inferred((last ∘ splat(Base.divgcd) ∘ first)(Tuple{Integer, Int}[(4, 6)])) === 3
+end
+
 @testset "Rational{T} with non-concrete T (issue #41222)" begin
     @test @inferred(Rational{Integer}(2,3)) isa Rational{Integer}
     @test @inferred(Rational{Unsigned}(2,3)) isa Rational{Unsigned}
