@@ -28,9 +28,9 @@ Language changes
   linkage, except in code compiled into a system image. Other definitions now throw an error;
   they could previously crash Julia with a duplicate symbol ([#66330]).
 * The `device`, `inode` and `rdev` fields of `StatStruct` are now `UInt64` rather than `UInt`, and
-  hold the full values reported by the OS. Previously they were truncated to 32 bits, so distinct
-  files could compare as the same file in `samefile`. On 64-bit platforms the field types are
-  unchanged, since `UInt === UInt64`.
+  hold the full values reported by the OS. Previously they were truncated to 32 bits on all
+  platforms, so distinct files could compare as the same file in `samefile`. On 64-bit platforms
+  the field types are unchanged, since `UInt === UInt64` ([#63927]).
 
 Compiler/Runtime improvements
 -----------------------------

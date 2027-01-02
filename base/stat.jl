@@ -54,6 +54,10 @@ The following fields of this struct are considered public API:
 | mtime   | `Float64`                       | Unix timestamp of when the file was last modified                  |
 | ctime   | `Float64`                       | Unix timestamp of when the file's metadata was changed             |
 
+!!! compat "Julia 1.15"
+    Before Julia 1.15, `device`, `inode` and `rdev` were of type `UInt`, and held only the low
+    32 bits of the values reported by the operating system.
+
 See also [`stat`](@ref).
 """
 struct StatStruct
@@ -233,6 +237,10 @@ The fields of the structure are:
 | blocks  | `Int64`                         | The number of 512-byte blocks allocated                            |
 | mtime   | `Float64`                       | Unix timestamp of when the file was last modified                  |
 | ctime   | `Float64`                       | Unix timestamp of when the file's metadata was changed             |
+
+!!! compat "Julia 1.15"
+    Before Julia 1.15, `device`, `inode` and `rdev` were of type `UInt`, and held only the low
+    32 bits of the values reported by the operating system.
 """
 stat(path) = (path2 = joinpath(path); path2 isa typeof(path) ? error("stat not implemented for $(typeof(path))") : stat(path2))
 stat(path...) = stat(joinpath(path...))
