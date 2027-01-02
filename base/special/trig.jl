@@ -864,8 +864,8 @@ Compute ``\\arcsin(x)/\\pi``, the inverse sine of `x` in half-turns, more accura
 
 Throw a [`DomainError`](@ref) if `abs(x) > 1`, return a `T(NaN)` if `isnan(x)`.
 
-!!! compat "Julia 1.14"
-    This function requires at least Julia 1.14.
+!!! compat "Julia 1.15"
+    This function requires at least Julia 1.15.
 
 See also [`sinpi`](@ref), [`asind`](@ref), [`acospi`](@ref), [`atanpi`](@ref).
 
@@ -906,8 +906,8 @@ Compute ``\\arccos(x)/\\pi``, the inverse cosine of `x` in half-turns, more accu
 
 Throw a [`DomainError`](@ref) if `abs(x) > 1`, return a `T(NaN)` if `isnan(x)`.
 
-!!! compat "Julia 1.14"
-    This function requires at least Julia 1.14.
+!!! compat "Julia 1.15"
+    This function requires at least Julia 1.15.
 
 See also [`cospi`](@ref), [`acosd`](@ref), [`asinpi`](@ref), [`atanpi`](@ref).
 
@@ -957,8 +957,8 @@ distinguishing the two sides of the branch cut.
 
 Return a `NaN` if `isnan(y)` or `isnan(x)`.
 
-!!! compat "Julia 1.14"
-    This function requires at least Julia 1.14.
+!!! compat "Julia 1.15"
+    This function requires at least Julia 1.15.
 
 See also [`tanpi`](@ref), [`atand`](@ref), [`asinpi`](@ref), [`acospi`](@ref).
 
