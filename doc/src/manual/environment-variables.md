@@ -655,8 +655,13 @@ event listener for just-in-time (JIT) profiling.
 
 ### [`ENABLE_GDBLISTENER`](@id ENABLE_GDBLISTENER)
 
-If set to anything besides `0` enables GDB registration of Julia code on release builds.
-On debug builds of Julia this is always enabled. Recommended to use with `-g 2`.
+If set to anything besides `0`, Julia registers the code that it compiles at run time with GDB.
+This is the default on debug builds of Julia and when Julia runs under
+[`rr`](https://rr-project.org/); set the variable to `0` to disable it.
+Recommended to use with `-g 2`.
+
+!!! compat "Julia 1.15"
+    Registration by default under `rr` requires Julia 1.15 or later.
 
 
 ### [`JULIA_LLVM_ARGS`](@id JULIA_LLVM_ARGS)

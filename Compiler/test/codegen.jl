@@ -79,6 +79,25 @@ outer_scope(x) = inner_scope(x)
     end
 end
 
+# JIT code is registered with GDB by default in debug builds and under `rr`
+if Sys.islinux()
+    @testset "GDB registration of JIT code" begin
+        code = """
+            using Libdl
+            f(x) = x + 1
+            f(1)
+            # the field `first_entry` of GDB's `struct jit_descriptor`
+            descriptor = dlsym(dlopen(String(Base.libllvm_path())), :__jit_debug_descriptor)
+            print(unsafe_load(Ptr{Ptr{Cvoid}}(descriptor + 8 + sizeof(Ptr))) != C_NULL)
+            """
+        cmd = `$(Base.julia_cmd()) --startup-file=no -e $code`
+        registered(listener) = readchomp(addenv(cmd, "ENABLE_GDBLISTENER" => listener))
+        default = is_debug_build || ccall(:jl_running_under_rr, Cint, (Cint,), 0) != 0
+        @test registered(nothing) == string(default)
+        @test registered(default ? "0" : "1") == string(!default)
+    end
+end
+
 # Regression tests for #51658 and #48801.
 @testset "ReinterpretArray vectorization" begin
     zigzag_bytes(n) = (n >> one(n)) ⊻ -(n & one(n))
