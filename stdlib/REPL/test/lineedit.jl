@@ -633,6 +633,51 @@ end
         edit_move(s)
         @test !LineEdit.is_region_active(s)
     end
+
+    # moving to the start or end of the line or of the input
+    for (move, start_or_end) in [LineEdit.move_line_start => 5, LineEdit.move_line_end => 9,
+            LineEdit.move_input_start => 0, LineEdit.move_input_end => 14]
+        s = new_state()
+        edit_insert(s, "abcd\nefgh\nijkl")
+        seek(buffer(s), 7)
+        s.current_action = :unknown
+        LineEdit.edit_shift_move(s, move)
+        @test position(s) == start_or_end
+        @test LineEdit.region(s) == (min(7, start_or_end)=>max(7, start_or_end))
+        @test LineEdit.region_active(s) === :shift
+        # the next shift-move extends the region
+        s.current_action = :unknown
+        LineEdit.edit_shift_move(s, LineEdit.move_input_end)
+        @test LineEdit.region(s) == (7=>14)
+        @test LineEdit.region_active(s) === :shift
+    end
+end
+
+@testset "moving to the start or end of the line with an active region" begin
+    for (move, reg) in [LineEdit.move_line_start => (5=>7), LineEdit.move_line_end => (7=>9)]
+        s = new_state()
+        edit_insert(s, "abcd\nefgh\nijkl")
+        seek(buffer(s), 7)
+        # a region activated with ^Space^Space stays active, as for the other movements
+        for key_repeats in 0:1
+            s.current_action = :unknown
+            s.key_repeats = key_repeats
+            setmark(s)
+        end
+        @test LineEdit.region_active(s) === :mark
+        s.current_action = :unknown
+        s.key_repeats = 0
+        move(s)
+        @test LineEdit.region(s) == reg
+        @test LineEdit.region_active(s) === :mark
+        # but one activated by a shift-move is deactivated
+        s.current_action = :unknown
+        LineEdit.edit_shift_move(s, LineEdit.edit_move_left)
+        @test LineEdit.region_active(s) === :shift
+        s.current_action = :unknown
+        move(s)
+        @test !LineEdit.is_region_active(s)
+    end
 end
 
 @testset "tab/backspace alignment feature" begin
