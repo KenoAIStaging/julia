@@ -208,7 +208,9 @@ invert(a::BigInt, b::BigInt) = (ret=BigInt(); invert!(ret, a, b); ret)
 # x += a*b
 addmul!(x::BigInt, a::BigInt, b::BigInt) = (@ccall gc_safe=true libgmp.__gmpz_addmul(x::mpz_t, a::mpz_t, b::mpz_t)::Cvoid; x)
 function Base.fma(a::BigInt, b::BigInt, c::BigInt)
-    res = set(c)
+    # the size that `mpz_addmul` asks for, so that it doesn't allocate the limbs again
+    nbits = BITS_PER_LIMB*(1 + max(abs(a.size) + abs(b.size), abs(c.size)))
+    res = set!(BigInt(; nbits), c)
     addmul!(res, a, b)
     res
 end
