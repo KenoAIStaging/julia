@@ -392,7 +392,8 @@ in_sysimage(pkgid::PkgId) = pkgid in _sysimage_modules
 if is_primary_base_module
 
 # Profiling helper
-# triggers printing the report and (optionally) saving a heap snapshot after a SIGINFO/SIGUSR1 profile request
+# triggers printing the report, the backtraces of all live tasks (unless disabled) and (optionally)
+# saving a heap snapshot after a SIGINFO/SIGUSR1 profile request
 # Needs to be in Base because Profile is no longer loaded on boot
 function profile_printing_listener(cond::AsyncCondition)
     profile = nothing
@@ -403,7 +404,7 @@ function profile_printing_listener(cond::AsyncCondition)
             if get_bool_env("JULIA_PROFILE_PEEK_TASK_BACKTRACES", true) === true
                 print(stderr, "Printing Julia task backtraces...\n")
                 flush(stderr)
-                ccall(:jl_print_task_backtraces, Cvoid, ())
+                ccall(:jl_print_task_backtraces, Cvoid, (Cint,), false)
             end
             if get_bool_env("JULIA_PROFILE_PEEK_HEAP_SNAPSHOT", false) === true
                 println(stderr, "Saving heap snapshot...")
