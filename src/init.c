@@ -630,6 +630,12 @@ char *jl_abspath(const char *in, size_t len) JL_NOTSAFEPOINT
     // the drive is kept as it is, and what follows it rewritten in place
     drive = path_drive_len(path, n);
     size_t root = drive + 1;
+    if (drive < n && !ispathsep(path[drive])) {
+        // `\\?\C:name`: insert the separator first, as the loop only ever shortens the path
+        memmove(path + root, path + drive, n - drive);
+        path[drive] = PATHSEPSTRING[0];
+        n++;
+    }
     size_t i = drive, o = root;
     int isdir = 1;
     while (i < n) {
