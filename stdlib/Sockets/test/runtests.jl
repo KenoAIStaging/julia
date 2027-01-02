@@ -171,6 +171,15 @@ sockets_watchdog_timer = Timer(_ -> killjob("KILLING BY SOCKETS TEST WATCHDOG\n"
     @test_throws ArgumentError parse(IPv4, "192.0xFFFFFFFFF")
     @test_throws ArgumentError parse(IPv4, "192.")
     @test_throws ArgumentError parse(IPv4, "256.256.256.256")
+    # too few fields, and no "::" that stands for the missing ones
+    @testset "$(repr(s))" for s in ("1", "1:2:3", "1:2:3:4:5:6:7", "1.2.3.4", "1:2:3:4:5:1.2.3.4")
+        @test_throws "too few fields in IPv6 address" parse(IPv6, s)
+    end
+    @test_throws "too few fields in IPv6 address" parse(IPAddr, "1:2:3")
+    @test parse(IPv6, "1:2:3::") == IPv6(1, 2, 3, 0, 0, 0, 0, 0)
+    @test parse(IPv6, "1:2:3::7:8") == IPv6(1, 2, 3, 0, 0, 0, 7, 8)
+    @test parse(IPv6, "::1.2.3.4") == IPv6(0x01020304)
+    @test parse(IPv6, "1:2:3:4:5:6:1.2.3.4") == IPv6(1, 2, 3, 4, 5, 6, 0x0102, 0x0304)
     # too many fields
     @test_throws ArgumentError parse(IPv6, "256:256:256:256:256:256:256:256:256:256:256:256")
     @test_throws "too many fields in IPv6 address" parse(IPv6, "1:2:3:4:5:6:7:8:9")

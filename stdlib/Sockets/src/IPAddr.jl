@@ -221,6 +221,9 @@ end
 function parseipv6fields(fields,num_fields)
     if length(fields) > num_fields
         throw(ArgumentError("too many fields in IPv6 address"))
+    elseif length(fields) < num_fields && !any(isempty, fields)
+        # only a "::", which gives an empty field, can stand for missing groups
+        throw(ArgumentError("too few fields in IPv6 address"))
     end
     cf = 7
     ret = UInt128(0)
