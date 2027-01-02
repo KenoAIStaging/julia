@@ -80,7 +80,6 @@ true
 
 Note that `Ref` is an abstract base type, with the resulting performance considerations.
 See also [`Base.RefValue`](@ref).
-
 """
 Ref
 

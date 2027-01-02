@@ -28,6 +28,7 @@ Base.systemerror
 Base.windowserror
 Core.Ptr
 Core.Ref
+Base.RefValue
 Base.isassigned(::Base.RefValue)
 Base.Cchar
 Base.Cuchar
