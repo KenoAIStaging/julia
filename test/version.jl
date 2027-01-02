@@ -381,6 +381,7 @@ end
               "1.2.3+24710850437479937082376077275780011980", "1.2.3+a.24710850437479937082376077275780011980",
               )
          @test tryparse(VersionNumber, v) === nothing
+         @test_throws ArgumentError parse(VersionNumber, v)
     end
     @test tryparse(VersionNumber, "4294967295") === v"4294967295.0.0"
     @test tryparse(VersionNumber, "1.4294967295") === v"1.4294967295.0"
