@@ -2998,6 +2998,9 @@ this does not change where `to` imports it from. With `flags` set to
 `Base.JL_MODULE_IMPORT_ALLOW_CYCLE`, it does. The two imports then form a cycle,
 in which the binding is undefined.
 
+With `Base.JL_MODULE_IMPORT_DISCARD` in `flags`, this only gives the warnings that
+such an import can cause, and creates no binding in `to`.
+
 With only the first three arguments, creates a binding for the module `from`
 with name `asname` in `to`.
 """

@@ -1041,6 +1041,8 @@ static const uint8_t JL_MODULE_USING_REEXPORT = 0x1;
 // Let the latest import determine the source even if that is itself imported from the destination, which
 // makes them a cycle. Otherwise, an existing import that has another source keeps it.
 static const uint8_t JL_MODULE_IMPORT_ALLOW_CYCLE = 0x1;
+// Give the usual warnings about the source, but don't bind anything in the destination (for `as _`)
+static const uint8_t JL_MODULE_IMPORT_DISCARD = 0x2;
 
 struct JL_GC_TRACKED_TYPE _jl_globalref_t {
     JL_DATA_TYPE

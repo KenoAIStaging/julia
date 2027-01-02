@@ -2864,6 +2864,33 @@ import .TestImportAs.Mod2 as M2
 @test !@isdefined(Mod2)
 @test M2 === TestImportAs.Mod2
 
+# `as _` loads the package, but binds nothing, so it can be used more than once in a module
+module TestImportAsUnderscore
+using Test
+import Base: @kwdef as @_ # the name of a macro is not write-only
+module Mod
+const x = 1
+const y = 2
+end
+end
+@testset "import ... as _" begin
+    M = TestImportAsUnderscore
+    @test isdefined(M, Symbol("@_"))
+    for ex in (:(import Random as _), :(import Test as _), :(import Base.Threads as _), :(import .Mod as _),
+               :(import .Mod: x as _, y as _), :(using .Mod: x as _, y as _), :(using .Mod: Mod as _),
+               :(import Random as __), :(import Test as __), :(using .Mod: x as __))
+        @test_nowarn Core.eval(M, ex)
+    end
+    @test !isdefined(M, :_)
+    @test !isdefined(M, :__)
+    @test isempty(intersect(names(M; all=true, imported=true), (:_, :__, :x, :y, :Random, :Threads)))
+    # The path is still checked
+    @test_throws ArgumentError Core.eval(M, :(import NonexistentPackage as _))
+    @test_throws UndefVarError Core.eval(M, :(import .Nonexistent.x as _))
+    @test_throws ErrorException Core.eval(M, :(import .Mod: @x as _))
+    @test_warn "Imported binding Mod.z was undeclared" Core.eval(M, :(using .Mod: z as _))
+end
+
 # 57702: nearby bindings shouldn't cause us to closure-convert in import/using
 module OddImports
 using Test

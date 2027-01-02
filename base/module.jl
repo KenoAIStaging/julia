@@ -79,6 +79,16 @@ function check_macro_rename(from::Symbol, to::Symbol, keyword::String)
     end
 end
 
+# Names that consist only of underscores are write-only: what is assigned to them gets discarded.
+function is_all_underscores(name::Symbol)
+    p = unsafe_convert(Ptr{UInt8}, name)
+    i = 1
+    while unsafe_load(p, i) === 0x5f # '_'
+        i += 1
+    end
+    return i > 1 && unsafe_load(p, i) === 0x00
+end
+
 """
     _eval_import(imported::Bool, to::Module, from::Union{Expr, Nothing}, paths::Expr...)
 
@@ -114,12 +124,14 @@ function _eval_import(imported::Bool, to::Module, from::Union{Expr, Nothing}, pa
             fail()
         end
         m, name = eval_import_path(to, from, path, keyword)
+        # `as _` evaluates the path, which loads the package, but binds nothing
+        discard = asname !== nothing && is_all_underscores(asname)
 
         if name !== nothing
             asname = asname === nothing ? name : asname
             check_macro_rename(name, asname, keyword)
-            Core._import(to, m, asname, name, imported, flags)
-        else
+            Core._import(to, m, asname, name, imported, discard ? flags | JL_MODULE_IMPORT_DISCARD : flags)
+        elseif !discard
             Core._import(to, m, asname === nothing ? nameof(m) : asname)
         end
     end

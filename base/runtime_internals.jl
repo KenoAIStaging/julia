@@ -274,6 +274,7 @@ const BINDING_FLAG_ANY_IMPLICIT_EDGES = 0x8
 
 const JL_MODULE_USING_REEXPORT = 0x1
 const JL_MODULE_IMPORT_ALLOW_CYCLE = 0x1
+const JL_MODULE_IMPORT_DISCARD = 0x2
 
 is_defined_const_binding(kind::UInt8) = (kind == PARTITION_KIND_CONST || kind == PARTITION_KIND_CONST_IMPORT || kind == PARTITION_KIND_IMPLICIT_CONST || kind == PARTITION_KIND_BACKDATED_CONST)
 is_some_const_binding(kind::UInt8) = (is_defined_const_binding(kind) || kind == PARTITION_KIND_UNDEF_CONST)

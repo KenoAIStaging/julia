@@ -1558,6 +1558,10 @@ JL_DLLEXPORT void jl_module_import(jl_module_t *to, jl_module_t *from, jl_sym_t 
     jl_binding_partition_t *bpart = jl_get_binding_partition(b, world);
     if (jl_import_skipped(b, bpart, world))
         return;
+    if (flags & JL_MODULE_IMPORT_DISCARD) {
+        jl_import_warnings(to, from, asname, s, b, bpart, world);
+        return;
+    }
     jl_binding_t *bto = jl_get_module_binding(to, asname, 1);
     if (bto == b) {
         // importing a binding on top of itself. harmless.
