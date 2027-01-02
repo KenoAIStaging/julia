@@ -873,6 +873,11 @@ julia> Base.shell_escape("echo", "this", "&&", "that")
 shell_escape(args::AbstractString...; special::AbstractString="") =
     sprint((io, args...) -> print_shell_escaped(io, args..., special=special), args...)
 
+# Words that a POSIX shell parses as syntax in command position, unless they are quoted:
+# the reserved words of POSIX, and those that it allows shells to reserve in addition.
+const posix_shell_reserved_words = ("case", "do", "done", "elif", "else", "esac", "fi", "for",
+                                    "if", "in", "then", "until", "while",
+                                    "function", "select", "time")
 
 function print_shell_escaped_posixly(io::IO, args::AbstractString...)
     first = true
@@ -907,8 +912,7 @@ function print_shell_escaped_posixly(io::IO, args::AbstractString...)
                     break
                 end
             end
-            if isword && !(first && arg in ("case", "do", "done", "elif", "else", "esac", "fi", "for",
-                                            "if", "in", "then", "until", "while", "function", "select", "time"))
+            if isword && !(first && arg in posix_shell_reserved_words)
                 have_single && (arg = replace(arg, '\'' => "\\'"))
                 have_double && (arg = replace(arg, '"' => "\\\""))
                 print(io, arg)

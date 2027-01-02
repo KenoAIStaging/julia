@@ -1208,6 +1208,21 @@ let s, c, r
         rm(file)
     end
 
+    # A file named like a reserved word of the shell needs no quotes, since Julia parses the command
+    mktempdir() do path
+        cd(path) do
+            touch("select")
+            c, r = test_scomplete("cat sel")
+            @test c == ["select"]
+            @test r == 5:7
+            touch("select file")
+            c, r = test_scomplete("cat sel")
+            @test sort(c) == ["'select file'", "select"]
+            c, r = test_complete("`cat sel")
+            @test sort(c) == ["'select file'", "select"]
+        end
+    end
+
     # Tests homedir expansion
     mktempdir() do tmphome
         withenv("HOME" => tmphome, "USERPROFILE" => tmphome) do

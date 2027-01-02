@@ -319,6 +319,8 @@ complete_keyval!(suggestions::Vector{Completion}, s::String) =
     complete_from_list!(suggestions, KeyvalCompletion, sorted_keyvals, s)
 
 function do_cmd_escape(s; escape_backticks::Bool=false)
+    # The completed word is parsed by Julia, where the reserved words of a shell aren't special.
+    s in Base.posix_shell_reserved_words && return s
     s = Base.shell_escape_posixly(s)
     escape_backticks && (s = Base.escape_raw_string(s, '`'))
     return s
