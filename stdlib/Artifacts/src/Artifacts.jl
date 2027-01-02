@@ -664,6 +664,9 @@ access a single file/directory within an artifact.  Example:
 
     ffmpeg_path = artifact"FFMPEG/bin/ffmpeg"
 
+These path names must stay within the artifact: a `..` component, or a drive on Windows,
+is an error.
+
 !!! compat "Julia 1.3"
     This macro requires at least Julia 1.3.
 

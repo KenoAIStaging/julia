@@ -227,6 +227,8 @@ have special meanings:
   and patch components of the Julia version number. For example, if you are
   running Julia 1.2 then `@v#.#` expands to `@v1.2` and will look for an
   environment by that name, typically at `~/.julia/environments/v1.2`.
+  A name that is an absolute path or has a `..` component is ignored with a
+  warning, since it could lead out of the `environments` subdirectory.
 
 The fully expanded value of `LOAD_PATH` that is searched for projects and packages
 can be seen by calling the `Base.load_path()` function.
