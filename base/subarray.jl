@@ -226,15 +226,17 @@ julia> view(2:5, 2:3) # returns a range as type is immutable
 ```
 """
 function view(A::AbstractArray, I::Vararg{Any,M}) where {M}
-    @_propagate_inbounds_meta
+    @inline
     J = map(i->unalias(A,i), to_indices(A, I))
     @boundscheck checkbounds(A, J...)
     J′ = rm_singleton_indices(ntuple(Returns(true), Val(ndims(A))), J...)
-    unsafe_view(_maybe_reshape_parent(A, index_ndims(J′...)), J′...)
+    R = _maybe_reshape_parent(A, index_ndims(J′...))
+    # the bounds were checked above, so the `getindex` of a range doesn't have to do it again
+    @inbounds unsafe_view(R, J′...)
 end
 
 # Ranges implement getindex to return recomputed ranges; use that for views, too (when possible)
-# we specialize on unsafe_view to ensure that conversions from Colons or CartesainIndices have already taken place
+# we specialize on unsafe_view to ensure that conversions from Colons or CartesianIndices have already taken place
 function unsafe_view(r1::AbstractUnitRange, r2::AbstractUnitRange{<:Integer})
     @_propagate_inbounds_meta
     getindex(r1, r2)

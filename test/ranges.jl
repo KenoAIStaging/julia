@@ -1968,6 +1968,16 @@ end
     @test view(1:2:9, :) === 1:2:9
 
     @test view(1:10, CartesianIndices((1:5,))) === 1:5
+    @test view(1:10, :, 1) === 1:10
+    @test view(reshape(1:10, 2, 5), :) === 1:10
+    @test view(reshape(1:10, 2, 5), 3:2:9) === 3:2:9
+
+    @test_throws BoundsError view(1:10, 2:12)
+    @test_throws BoundsError view(1:10, 0:2:4)
+    @test_throws BoundsError view(1:2:9, 2:6)
+    @test_throws BoundsError view(1:10, CartesianIndices((2:12,)))
+    @test_throws BoundsError view(1:10, :, 2)
+    @test_throws BoundsError view(reshape(1:10, 2, 5), 2:12)
 
     # Ensure we don't hit a fallback `view` if there's a better `getindex` implementation
     vmt = collect(methods(Base.unsafe_view, Tuple{AbstractRange, AbstractRange}))
@@ -1975,7 +1985,7 @@ end
         tt = Base.tuple_type_tail(m.sig)
         tt == Tuple{AbstractArray,Vararg{Any,N}} where N && continue
         vm = findfirst(sig->tt <: Base.tuple_type_tail(sig.sig), vmt)
-        @test vmt[vm].sig != Tuple{typeof(view),AbstractArray,Vararg{Any,N}} where N
+        @test vmt[vm].sig != Tuple{typeof(Base.unsafe_view),AbstractArray,Vararg{Base.ViewIndex,N}} where N
     end
 
     struct MyRange{T,A<:AbstractRange{T}} <: AbstractRange{T}
