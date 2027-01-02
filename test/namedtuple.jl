@@ -171,7 +171,14 @@ end
 @test mergewith(+, (a=1, b=2), (a=10,)) == (a=11, b=2)
 @test mergewith((a,b) -> error(), NamedTuple(), NamedTuple()) == NamedTuple()
 @testset "mergewith" begin
-    a, b = (a=1, b=2.0), (c="c", b=3)
+    a, b, c = (a=1, b=2.0), (c="c", b=3), (b=4, a=0x05, d=:d)
+    # the left value is the first argument of `combine`, and the fields are in the order of `merge`
+    @test @inferred(mergewith(-, a, b)) === (a=1, b=-1.0, c="c")
+    @test @inferred(mergewith(-, a, b, c)) === (a=-4, b=-5.0, c="c", d=:d)
+    @test @inferred(mergewith(-, a, b, c, a)) === (a=-5, b=-7.0, c="c", d=:d)
+    @test @inferred(mergewith(-, a)) === a
+    @test @inferred(mergewith(-)(a, b)) === (a=1, b=-1.0, c="c")
+    @test mergewith(-, a, (;)) === mergewith(-, (;), a) === a
     # the version that is used when the generator can't run
     for (x, y) in ((a, b), (b, a), (a, a), (a, (;)), ((;), a), ((;), (;)))
         @test Base.mergewith_fallback(tuple, x, y, keys(x), keys(y)) === mergewith(tuple, x, y)

@@ -123,6 +123,8 @@ New library features
 * `pipeline(cmd; stdout=x, stderr=x)`, with the same object or path string for both, now opens `x`
   once and shares it between both streams, as in ``` `cmd >x 2>&1` ```. Before, the streams
   could overwrite each other's output, and a not-yet-open `PipeEndpoint` received only one of them.
+* `mergewith(combine, a::NamedTuple, bs::NamedTuple...)` merges named tuples, and combines the
+  values of fields that occur in more than one of them with `combine` ([#53558]).
 * `Base.enumerate(itr; from=1)` now accepts an optional starting point `from` for the enumeration.
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,

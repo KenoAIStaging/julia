@@ -333,6 +333,8 @@ contains that field. Fields present in only the rightmost named tuple of a pair 
 A fallback is implemented for when only a single named tuple is supplied,
 with signature `merge(a::NamedTuple)`.
 
+See also [`mergewith`](@ref) for custom handling of values with the same name.
+
 !!! compat "Julia 1.1"
     Merging 3 or more `NamedTuple` requires at least Julia 1.1.
 
@@ -398,6 +400,25 @@ function merge(a::NamedTuple, itr)
     merge(a, NamedTuple{(names...,)}((vals...,)))
 end
 
+"""
+    mergewith(combine, a::NamedTuple, bs::NamedTuple...)
+
+Construct a new named tuple by merging the given named tuples from left to right, like
+[`merge`](@ref), with the same order of fields. The values of a field that is present in both named
+tuples of a pair are combined with `combine(x, y)`, where `x` is the value from the left one.
+
+!!! compat "Julia 1.15"
+    The methods of `mergewith` for `NamedTuple` require at least Julia 1.15.
+
+# Examples
+```jldoctest
+julia> mergewith(+, (a=1, b=2), (b=3, c=4))
+(a = 1, b = 5, c = 4)
+
+julia> mergewith(-, (a=1, b=2), (b=3, c=4), (a=5, c=6))
+(a = -4, b = -1, c = -2)
+```
+"""
 function mergewith(combine, a::NamedTuple{an}, b::NamedTuple{bn}) where {an, bn}
     if @generated
         names = merge_names(an, bn)
@@ -415,6 +436,11 @@ function mergewith(combine, a::NamedTuple{an}, b::NamedTuple{bn}) where {an, bn}
         mergewith_fallback(combine, a, b, an, bn)
     end
 end
+
+mergewith(combine::F, a::NamedTuple, b::NamedTuple, cs::NamedTuple...) where {F} =
+    mergewith(combine, mergewith(combine, a, b), cs...)
+
+mergewith(combine, a::NamedTuple) = a
 
 keys(nt::NamedTuple{names}) where {names} = names::Tuple{Vararg{Symbol}}
 values(nt::NamedTuple) = Tuple(nt)
