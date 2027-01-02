@@ -1211,6 +1211,22 @@ redirect_stdio(stderr=devnull) do
 end
 @test_throws "Suggestion: this global was imported from `Base.imported_undefined_binding_60227` but not assigned a value." Core.eval(ImportedUndef, :imported_undefined_binding_60227)
 
+@testset "UndefVarError hints for string and command macros" begin
+    undef_macro_str(ex) = sprint(showerror, (@test_throws UndefVarError macroexpand(@__MODULE__, ex)).value)
+    for (ex, form, name) in ((:(undef57529"x"), "string macro form `undef57529\"\"`", "@undef57529_str"),
+                             (:(undef57529"x"flag), "string macro form `undef57529\"\"`", "@undef57529_str"),
+                             (:(Base.undef57529"x"), "string macro form `undef57529\"\"`", "@undef57529_str"),
+                             (:(πundef!"x"), "string macro form `πundef!\"\"`", "@πundef!_str"),
+                             (:(undef57529`x`), "command macro form undef57529``", "@undef57529_cmd"))
+        @test occursin("\nSuggestion: You may be using the $form, for which the necessary `$name` macro is not defined.",
+                       undef_macro_str(ex))
+    end
+    for ex in (:(@undef57529), :(@undef57529_string), :(@_str), :(@str))
+        @test !occursin("macro form", undef_macro_str(ex))
+    end
+    @test !occursin("macro form", sprint(showerror, UndefVarError(:undef57529_str, @__MODULE__)))
+end
+
 # Module for UndefVarError world age testing
 module TestWorldAgeUndef end
 

@@ -188,14 +188,6 @@ function showerror(io::IO, ex::UndefVarError)
     end
     Experimental.show_error_hints(io, ex)
 end
-function _UndefVarError_str_macro_hint(io::IO, ex::UndefVarError)
-    var = ex.var
-    m = match(r"@([a-zA-Z_][a-zA-Z0-9_]*)_str\b", string(var))
-    if m !== nothing && length(m.captures) == 1
-        print(io, "\nSuggestion: You may be using the string macro form `", m.captures[1], "\"\"`, for which the expected `$(var)` macro is not defined.")
-    end
-end
-Base.Experimental.register_error_hint(_UndefVarError_str_macro_hint, UndefVarError)
 
 function showerror(io::IO, ex::InexactError)
     print(io, "InexactError: ", ex.func, '(')
@@ -1670,6 +1662,7 @@ function UndefVarError_hint(io::IO, ex::UndefVarError)
     else
         scope = undef
     end
+    _UndefVarError_str_macro_hint(io, var)
     if scope !== Base
         warned = _UndefVarError_warnfor(io, [Base], var)
 
@@ -1682,6 +1675,20 @@ function UndefVarError_hint(io::IO, ex::UndefVarError)
         end
 
         warned || _UndefVarError_warnfor(io, [Core, Main], var)
+    end
+    return nothing
+end
+
+# foo"" and foo`` call the macros `@foo_str` and `@foo_cmd`, which the user may not know
+function _UndefVarError_str_macro_hint(io::IO, var::Symbol)
+    str = string(var)
+    startswith(str, '@') || return
+    name = chop(str; head=1, tail=4)
+    isempty(name) && return
+    if endswith(str, "_str")
+        print(io, "\nSuggestion: You may be using the string macro form `", name, "\"\"`, for which the necessary `", var, "` macro is not defined.")
+    elseif endswith(str, "_cmd")
+        print(io, "\nSuggestion: You may be using the command macro form ", name, "``, for which the necessary `", var, "` macro is not defined.")
     end
     return nothing
 end
