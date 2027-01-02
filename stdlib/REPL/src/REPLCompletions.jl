@@ -1295,9 +1295,6 @@ function find_prefix_call(cur::CursorNode)
     else
         # Check that we are beyond the function name.
         is_call(n) && cur.index > children_nt(n)[1].index || return nothing, nothing
-        if kind(n) == K"dotcall" && length(children_nt(n)) == 1
-            return nothing, nothing
-        end
         n, :positional
     end
 end
@@ -1319,12 +1316,11 @@ function node_prefix(node::CursorNode, context_module::Module)
         return Expr(n)
     end
 
-    # expr.() => expr (e.g. `Printf.|()`)
-    if kind(p) == K"dotcall"
+    # expr.|() => expr, also for operators (expr.|+1)
+    if kind(p) == K"dotcall" && kind(node) == K"."
         n = children_nt(p)[1]
-        if kind(node) == K"." || kind(node) == K"(" || (kind(node) == K"tuple" && isempty(children_nt(node)))
-            return kind(n) == K"Identifier" ? n.val : Expr(n)
-        end
+        # The dot of a prefix operator (.|+1) has nothing before it
+        return n.index < node.index ? Expr(n) : nothing
     end
 
     if kind(p) == K"importpath"

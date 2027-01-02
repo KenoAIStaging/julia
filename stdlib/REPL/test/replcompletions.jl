@@ -278,6 +278,22 @@ let s = "CompletionFoo.()"
     @test r === paren:prevind(s, paren)
 end
 
+# After the dot of a broadcast, complete the names of what stands before it
+for s in ("CompletionFoo.|(1)", "CompletionFoo.|+1", "sin(CompletionFoo.|())")
+    c, r = test_complete_pos(s)
+    @test "bar" in c
+    @test !("Main" in c)
+    @test isempty(r)
+end
+
+# After the parenthesis, complete the methods
+for s in ("CompletionFoo.test3.(|", "CompletionFoo.test3.(|)")
+    c, r, res = test_complete_pos(s)
+    @test !res
+    @test length(c) == length(methods(Main.CompletionFoo.test3))
+    @test r == 1:19
+end
+
 let s = "Main.CompletionFoo.f"
     c, r = test_complete(s)
     @test "foo" in c
