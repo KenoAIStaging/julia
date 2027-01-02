@@ -594,15 +594,13 @@ Stacktrace:
 ```
 """
 macro kwdef(expr)
-    if isexpr(expr, :struct)
-        fieldsblock = expr.args[3]
-        # Handle top-level @atomic fields
-        for (i, item) in pairs(fieldsblock.args)
-            fieldsblock.args[i] = kwdef_restructure_atomic_default(item)
-        end
+    # Expand @static etc., one level at a time, to get at the @atomic fields inside before
+    # these are expanded. This expands the whole struct and not field by field, so that
+    # macros in the expansion of another one are looked up in the module of that macro.
+    while kwdef_restructure_atomic_defaults!(expr)
+        expr = macroexpand(__module__, expr; recursive=false, legacyscope=false)
     end
-
-    expr_orig = macroexpand(__module__, expr; recursive=false, legacyscope=false) # to expand @static
+    expr_orig = macroexpand(__module__, expr; legacyscope=false)
     expr = Meta.unescape(expr_orig)
     isexpr(expr, :struct) || error("Invalid usage of @kwdef")
     _, T, fieldsblock = expr.args
@@ -667,6 +665,19 @@ function kwdef_restructure_atomic_default(ex)
     return ex
 end
 
+# Do this for all fields in `ex`, which is modified. Return whether there are still macro
+# calls in place of fields, as they can expand to more such fields.
+function kwdef_restructure_atomic_defaults!(ex)
+    isexpr(ex, :macrocall) && return true
+    isexpr(ex, (:struct, :block, :escape, :var"hygienic-scope")) || return false
+    unexpanded = false
+    for (i, item) in pairs(ex.args)
+        item = ex.args[i] = kwdef_restructure_atomic_default(item)
+        unexpanded |= kwdef_restructure_atomic_defaults!(item)
+    end
+    return unexpanded
+end
+
 # @kwdef helper function
 # mutates arguments inplace
 function extract_names_and_defvals_from_kwdef_fieldblock!(block, names, defvals)
@@ -691,11 +702,6 @@ function extract_names_and_defvals_from_kwdef_fieldblock!(block, names, defvals)
 end
 
 function def_name_defval_from_kwdef_fielddef(kwdef)
-    # Normalize @atomic macrocalls with defaults before processing, so the :(=) branch
-    # handles the default extraction. This covers unexpanded @atomic macrocalls from
-    # inside @static blocks that were not expanded due to recursive=false.
-    kwdef = kwdef_restructure_atomic_default(kwdef)
-
     if kwdef isa Symbol
         return kwdef, kwdef, nothing
     elseif isexpr(kwdef, :(::))
@@ -708,9 +714,6 @@ function def_name_defval_from_kwdef_fielddef(kwdef)
     elseif kwdef isa Expr && kwdef.head in (:const, :atomic)
         def, name, defval = @something(def_name_defval_from_kwdef_fielddef(kwdef.args[1]), return nothing)
         return Expr(kwdef.head, def), name, defval
-    elseif isexpr(kwdef, :macrocall) && kwdef.args[1] === Symbol("@atomic")
-        def, name, defval = @something(def_name_defval_from_kwdef_fielddef(kwdef.args[end]), return nothing)
-        return Expr(:macrocall, kwdef.args[1:end-1]..., def), name, defval
     elseif kwdef isa Expr && kwdef.head in (:escape, :var"hygienic-scope")
         def, name, defval = @something(def_name_defval_from_kwdef_fielddef(kwdef.args[1]), return nothing)
         return (Expr(kwdef.head, def, kwdef.args[2:end]...),

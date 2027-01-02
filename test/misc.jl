@@ -1441,6 +1441,15 @@ end
     @static if false
         @atomic k::Int = 3
     end
+    @atomic l = 1
+    begin
+        @static if true
+            @static if true
+                @atomic m::Int = 1
+                n::Int = 1
+            end
+        end
+    end
 end
 
 @testset "const and @atomic fields in @kwdef" begin
@@ -1466,6 +1475,9 @@ end
         @test @atomic(x.i) == 1
         @test @atomic(x.j) == 1
         @test :k ∉ fieldnames(Test_kwdef_const_atomic)
+        @test @atomic(x.l) == 1
+        @test @atomic(x.m) == 1
+        @test x.n == 1
         @test_throws ConcurrencyViolationError x.i = 1
         @atomic x.i = 42
         @test @atomic(x.i) == 42
@@ -1526,6 +1538,29 @@ module KwdefWithEsc
             end
         end
     end
+    macro define_atomic_struct()
+        quote
+            @kwdef mutable struct $(esc(:AtomicStruct))
+                @atomic a::Int1 = val1
+                $(esc(:(@atomic b::Bool1 = val2)))
+                @static if true
+                    @atomic c = val1
+                end
+                $(esc(quote
+                    @static if true
+                        @atomic d = val2
+                    end
+                end))
+                @atomic $(esc(:e))::$(esc(:Bool1)) = $(esc(:val2))
+            end
+        end
+    end
+    macro atomic_field(name)
+        :(@atomic_field_with_default $(esc(name)) val1)
+    end
+    macro atomic_field_with_default(name, default)
+        :(@atomic $(esc(name))::Int1 = $(esc(default)))
+    end
 end
 
 module KwdefWithEsc_TestModule
@@ -1533,6 +1568,11 @@ module KwdefWithEsc_TestModule
     const Bool1 = Bool
     const val2 = true
     KwdefWithEsc.@define_struct()
+    KwdefWithEsc.@define_atomic_struct()
+    @kwdef mutable struct AtomicStruct2
+        KwdefWithEsc.@atomic_field a
+        b = val2
+    end
 end
 @test isdefined(KwdefWithEsc_TestModule, :Struct)
 @test fieldnames(KwdefWithEsc_TestModule.Struct) ==
@@ -1542,6 +1582,17 @@ end
      Int, Any, Any, Int, Int)
 @test KwdefWithEsc_TestModule.Struct(
     ; a='a',c=0,e='e',g=true,j=true,l=true,p='p',s=0) isa KwdefWithEsc_TestModule.Struct
+@testset "@atomic fields with default values in @kwdef and other macros" begin
+    x = KwdefWithEsc_TestModule.AtomicStruct()
+    @test fieldnames(typeof(x)) == (:a, :b, :c, :d, :e)
+    @test fieldtypes(typeof(x)) == (Int, Bool, Any, Any, Bool)
+    @test all(i -> Base.isfieldatomic(typeof(x), i), 1:5)
+    @test (@atomic(x.a), @atomic(x.b), @atomic(x.c), @atomic(x.d), @atomic(x.e)) ===
+        (42, true, 42, true, true)
+    x = KwdefWithEsc_TestModule.AtomicStruct2()
+    @test Base.isfieldatomic(typeof(x), :a)
+    @test (@atomic(x.a), x.b) === (42, true)
+end
 
 @testset "exports of modules" begin
     @testset "$mod" for (_, mod) in Base.loaded_modules
