@@ -371,6 +371,11 @@ end
                     "wrong number of arguments in `.` expression")
 @test_loweringerror(Expr(:., :a, :b, :c, :d),
                     "wrong number of arguments in `.` expression")
+# `Meta.lower` uses JuliaLowering, so ask flisp directly: it used to loop forever
+for ex in (Expr(:.), Expr(:., :a, :b, :c), Expr(:., :a, :b, :c, :d), :(f($(Expr(:., :a, :b, :c)))))
+    @test Base.fl_lower(@__MODULE__, ex, Base.get_world_counter(), false, LineNumberNode(0, :none))[1] ==
+        Expr(:error, "wrong number of arguments in `.` expression")
+end
 
 # issue #15830
 @test_loweringerror(Meta.parse("foo(y = (global x)) = y"), "misplaced \"global\" declaration")
