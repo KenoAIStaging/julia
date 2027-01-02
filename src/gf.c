@@ -5121,7 +5121,7 @@ jl_value_t *jl_invoke_target(jl_value_t *F, jl_value_t **args, uint32_t nargs, j
     }
     if (invoke)
         return invoke(F, args, nargs, codeinst);
-    if (codeinst->owner != jl_nothing || jl_is_abioverride(codeinst->def)) {
+    if (!jl_is_native_codeinst(codeinst)) {
         // the generic fallback below may not implement this codeinst's
         // semantics or calling convention, so it must not be used here
         jl_error("Failed to invoke or compile external codeinst");

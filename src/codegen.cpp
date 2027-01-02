@@ -6559,9 +6559,8 @@ static jl_cgval_t emit_invoke(jl_codectx_t &ctx, const jl_cgval_t &lival, ArrayR
             // only valid if both the invoke target and this function carry the plain
             // native semantics and calling convention of `mi` (a foreign `owner` or an
             // `ABIOverride` implies different code or a different signature)
-            jl_code_instance_t *target = (jl_code_instance_t*)ci;
-            self_call = (ci == nullptr || (target->owner == jl_nothing && !jl_is_abioverride(target->def))) &&
-                        (ctx.codeinst == nullptr || (ctx.codeinst->owner == jl_nothing && !jl_is_abioverride(ctx.codeinst->def)));
+            self_call = (ci == nullptr || jl_is_native_codeinst((jl_code_instance_t*)ci)) &&
+                        (ctx.codeinst == nullptr || jl_is_native_codeinst(ctx.codeinst));
         }
         if (self_call) {
             // handle self-recursion specially
@@ -6600,7 +6599,7 @@ static jl_cgval_t emit_invoke(jl_codectx_t &ctx, const jl_cgval_t &lival, ArrayR
                     if (needsparams) {
                         // `jl_invoke` may substitute different code for the method instance,
                         // so the call must go through the codeinst itself (see `emit_tojlinvoke`)
-                        Value *r = codeinst->owner != jl_nothing || jl_is_abioverride(codeinst->def)
+                        Value *r = !jl_is_native_codeinst(codeinst)
                             ? emit_jlcall(ctx, jlinvoketarget_func, track_pjlvalue(ctx, literal_pointer_val(ctx, ci)), argv, nargs, julia_call2)
                             : emit_jlcall(ctx, jlinvoke_func, track_pjlvalue(ctx, literal_pointer_val(ctx, (jl_value_t*)mi)), argv, nargs, julia_call2);
                         result = mark_julia_type(ctx, r, true, rt);
@@ -8231,7 +8230,7 @@ static Function *emit_tojlinvoke(jl_code_instance_t *codeinst, Value *theFunc, j
     if (theFunc) {
         theFarg = literal_pointer_val(ctx, (jl_value_t*)codeinst);
     }
-    else if (codeinst->owner != jl_nothing || jl_is_abioverride(codeinst->def)) {
+    else if (!jl_is_native_codeinst(codeinst)) {
         // `jl_invoke` may substitute different code for the method instance (a
         // foreign `owner` implies different semantics; an `ABIOverride` a
         // different signature), so the call must go through the codeinst itself
