@@ -1711,5 +1711,8 @@ in unfavorable cases, you can easily end up making the performance of your code 
  In particular, you would never want to write actual code as illustrated above. For more information
 about the proper (and improper) uses of `Val`, please read [the more extensive discussion in the performance tips](@ref man-performance-value-type).
 
-[^1]: "Small" is defined by the `max_union_splitting` configuration, which currently defaults to 4.
+[^1]: What is "small" depends on the call: the product of the numbers of types in the `Union`s of its
+    arguments, with the largest counted as 2, may be at most `max_union_splitting`, which currently
+    defaults to 4. So one argument can be a `Union` of any number of types, even next to another one
+    of two types, but two `Union`s of three or more types each, or three of any size, are too many.
 [^2]: A few popular languages have singleton types, including Haskell, Scala and Ruby.
