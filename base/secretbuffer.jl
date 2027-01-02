@@ -171,7 +171,7 @@ end
 
 seek(io::SecretBuffer, n::Integer) = (io.ptr = max(min(n+1, io.size+1), 1); io)
 seekend(io::SecretBuffer) = seek(io, io.size+1)
-seekend(io::SecretBuffer, n::Integer) = seek(io, io.size + n)
+seekend(io::SecretBuffer, n::Integer) = seek(io, io.size + min(n, 0)) # a positive `n` could overflow
 skip(io::SecretBuffer, n::Integer) = seek(io, position(io) + n)
 
 bytesavailable(io::SecretBuffer) = io.size - io.ptr + 1

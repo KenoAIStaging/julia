@@ -133,6 +133,8 @@ using Test, Random
         @test read(sb, String) == "lo"
         @test seekend(sb, 2) === sb
         @test position(sb) == sb.size
+        @test position(seekend(sb, typemin(Int))) == 0
+        @test position(seekend(sb, typemax(Int))) == sb.size
         shred!(sb)
     end
     @testset "position" begin
