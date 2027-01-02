@@ -84,6 +84,8 @@ function rst(io::IO, md::Admonition)
     s = sprint(rst, md.content)
     title = md.title == uppercasefirst(md.category) ? "" : md.title
     println(io, ".. ", md.category, "::", isempty(title) ? "" : " $title")
+    # without a blank line the title and the content would be one paragraph
+    isempty(title) || println(io)
     for line in split(rstrip(s), "\n")
         println(io, isempty(line) ? "" : "   ", line)
     end

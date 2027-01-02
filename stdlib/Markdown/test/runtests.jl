@@ -674,6 +674,11 @@ end
         "a\\\nb"                         => "a\nb\n",
         "| a | b |\n|---|--:|\n| 1 | 22 |\n| x | y |\n" =>
             "+-----+-----+\n| a   |   b |\n+=====+=====+\n| 1   |  22 |\n+-----+-----+\n| x   |   y |\n+-----+-----+\n",
+        # the title of an admonition is a paragraph of its own
+        "!!! note \"Title\"\n    ```julia\n    x = 1\n    ```" =>
+            ".. note:: Title\n\n   .. code-block:: julia\n\n       x = 1\n\n",
+        "!!! note \"Title\"\n    body"  => ".. note:: Title\n\n   body\n\n",
+        "!!! note\n    body"            => ".. note::\n   body\n\n",
         )
         @test Markdown.rst(Markdown.parse(input)) == output
     end
@@ -1057,7 +1062,7 @@ end
             .. note::
             \n\n
             .. warning:: custom title
-            \n\n
+            \n\n\n
             Bar
             ===
             \n
@@ -1149,6 +1154,7 @@ end
 
 
             .. warning:: custom title
+
                * foo
                * bar
                * baz
