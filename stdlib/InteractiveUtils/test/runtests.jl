@@ -994,7 +994,7 @@ Sys.iswindows() || @testset "editor and pager commands" begin
                 (["emacs -nw", "emacs -Q --no-window-system", "emacsclient -nw", "emacsclient -t",
                   "emacsclient --tty", "emacsclient -a '' -t", "emacsclient -c -nw"], true, ["+3:4", p]),
                 (["gedit"], false, ["+3:4", p]),
-                (["micro", "kak"], true, ["+3", p]),
+                (["micro", "kak"], true, ["+3:4", p]),
                 (["hx", "helix"], true, ["$p:3:4"]),
                 (["textmate", "mate", "kate"], false, [p, "-l", "3"]),
                 (["subl", "subl -w", "atom", "pycharm", "bbedit"], false, ["$p:3"]),
@@ -1005,6 +1005,9 @@ Sys.iswindows() || @testset "editor and pager commands" begin
             @test edited(p, 3, 4; editor) == ([Base.shell_split(editor)..., args...], wait)
         end
         @test edited(p, 3, 4; editor="open") == (Sys.isapple() ? ["open", "-t", p] : ["open", p], false)
+        for editor in ("micro", "kak")
+            @test edited(p, 3, 0; editor) == ([editor, "+3", p], true)
+        end
 
         for (editor, wait) in (("vim", true), ("gvim", false))
             @test edited(p, 0, 0; editor) == ([editor, p], wait)
