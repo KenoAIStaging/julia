@@ -4,8 +4,8 @@ module Libdl
 @doc """
     Libdl
 
-Module providing low-level dynamic-linking facilities, such as the [`libdl`](@ref)
-function, equivalent to the Unix libdl library.
+Module providing low-level dynamic-linking facilities, such as [`dlopen`](@ref)
+and [`dlsym`](@ref), equivalent to the Unix libdl library.
 """ Libdl
 
 import Base: DL_LOAD_PATH, isdebugbuild

@@ -50,8 +50,8 @@ export # not exported by Base
     Base.Sort.Algorithm
 
 An `abstract` type representing a sorting algorithm, which can be passed to functions
-like [`sort`](@ref) and [`sort!`](@ref) to indicate the algorithm to be used.  Subtypes
-of `Algorithm` include, for example, [`PartialQuickSort`](@ref) and [`MergeSort`](@ref).
+like [`sort`](@ref) and [`sort!`](@ref) to indicate the algorithm to be used.  The available
+algorithms include, for example, [`PartialQuickSort`](@ref) and [`MergeSort`](@ref).
 """
 abstract type Algorithm end
 
