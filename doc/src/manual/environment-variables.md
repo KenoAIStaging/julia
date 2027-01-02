@@ -621,8 +621,13 @@ See [Triggered During Execution](@ref).
 
 ### [`JULIA_PROFILE_PEEK_TASK_BACKTRACES`](@id JULIA_PROFILE_PEEK_TASK_BACKTRACES)
 
-Disable printing of task backtraces via the profiling peek mechanism. Set to `0` to disable.
+Print the backtraces of all live tasks via the profiling peek mechanism. The default is `1`. Set to `0` to
+disable. Printing can take long if there are many tasks or the system image is very large, and garbage
+collection has to wait for it, so that other threads may stall in the meantime.
 See [Triggered During Execution](@ref).
+
+!!! compat "Julia 1.15"
+    The backtraces are only printed on Julia 1.15 and above.
 
 ### [`JULIA_TIMING_SUBSYSTEMS`](@id JULIA_TIMING_SUBSYSTEMS)
 

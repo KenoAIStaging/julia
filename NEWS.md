@@ -148,6 +148,11 @@ Standard library changes
 
 #### Profile
 
+* The profile triggered by sending `SIGUSR1` (on Linux) or `SIGINFO` (on macOS and BSD) to a running
+  Julia process is now followed by the backtraces of all live tasks, which show where a process that
+  hangs is waiting. Set the environment variable `JULIA_PROFILE_PEEK_TASK_BACKTRACES=0` to disable
+  this ([#56043]).
+
 #### Random
 
 #### REPL
