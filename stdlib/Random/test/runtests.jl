@@ -1245,6 +1245,28 @@ end
         rand!(r, view(B, 3:497))
         @test !any(B[1:2]) && !any(B[498:end]) && count(B) > 150
     end
+    # start from random bits, to notice any that end up in the wrong place
+    for n in (1, 64, 65, 300), lo in unique(clamp.((1, 2, 63, 64, 65), 1, n)),
+            hi in unique(clamp.((lo, lo + 1, 64, 65, 128, n), lo, n))
+        B = bitrand(rng, n)
+        C = copy(B)
+        seen0, seen1 = falses(n), falses(n)
+        for _ in 1:64
+            rand!(rng, view(B, lo:hi))
+            seen0 .|= .!B
+            seen1 .|= B
+        end
+        @test all(seen0[lo:hi]) && all(seen1[lo:hi])  # every bit of the view is random
+        @test B[1:lo-1] == C[1:lo-1] && B[hi+1:end] == C[hi+1:end]
+        @test B.chunks[end] & ~Base._msk_end(B) == 0  # unused bits of the last chunk
+    end
+    # a view of a single element
+    B = bitrand(rng, 100)
+    C = copy(B)
+    V = view(B, 70)
+    @test rand!(rng, V) === V
+    @test Set(rand!(rng, V)[] for _ in 1:64) == Set((false, true))
+    @test B[1:69] == C[1:69] && B[71:end] == C[71:end]
 end
 
 @testset "`shuffle(::NTuple)`" begin
