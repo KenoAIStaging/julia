@@ -1570,11 +1570,21 @@ end
     @test cmp(y, x) == -1
     @test !isless(x, y)
     @test isless(y, x)
+    @test !(x < y)
+    @test y < x
 
     y2 = OffsetVector([1, 2, 3], 0)
     @test cmp(x, y2) == 0
     @test !isless(x, y2)
     @test !isless(y2, x)
+    @test !(x < y2)
+    @test !(y2 < x)
+
+    # empty vectors are equal, and so not less than each other, whatever their indices are
+    e, e2 = Int[], OffsetVector(Int[], -1)
+    @test e == e2
+    @test !(e < e2)
+    @test !(e2 < e)
 end
 
 @testset "sort on arrays" begin
@@ -3634,6 +3644,10 @@ end
     @test isless([], [missing])
     @test isless([1], [2, missing])
     @test isless([1, missing], [2, missing])
+
+    @test !([1.0] < [NaN])
+    @test !([NaN] < [1.0])
+    @test isless([1.0], [NaN])
 end
 
 @testset "eltype of zero for arrays (issue #41348)" begin

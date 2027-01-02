@@ -3155,8 +3155,37 @@ end
     <(A::AbstractVector, B::AbstractVector)
 
 Compare `A` and `B` in lexicographic order by applying `<` to their elements.
+Like [`isless`](@ref), this first compares the starting indices of the vectors, unless both
+are empty.
+
+Elements are equal if [`==`](@ref) says so. Unlike with `isless`, `-0.0` and `0.0` are
+therefore equal, no number is less than `NaN`, and the result is `missing` if a comparison
+with [`missing`](@ref) decides it.
+
+!!! compat "Julia 1.15"
+    Before Julia 1.15, `<` for vectors was the same as `isless`.
+
+# Examples
+```jldoctest
+julia> [1, 2] < [1, 3]
+true
+
+julia> [-0.0] < [0.0], isless([-0.0], [0.0])
+(false, true)
+
+julia> [1, missing] < [1, 2]
+missing
+
+julia> [1, missing] < [2, missing]
+true
+```
 """
 function <(A::AbstractVector, B::AbstractVector)
+    ai1, bi1 = firstindex(A), firstindex(B)
+    if ai1 != bi1
+        # two empty vectors are `==` whatever their indices are
+        return ai1 < bi1 && !(isempty(A) && isempty(B))
+    end
     for (a, b) in zip(A, B)
         eq = a == b
         if ismissing(eq)
