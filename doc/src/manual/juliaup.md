@@ -1,4 +1,4 @@
-# [Juliaup and the Julia version manager](@id man-juliaup)
+# [Juliaup, the Julia version manager](@id man-juliaup)
 
 Juliaup is the recommended way to install and manage Julia. It is a small,
 cross-platform tool that installs and manages Julia versions for you and
@@ -71,7 +71,7 @@ release with varying degrees of specificity:
   major series.
 
 Each of these channels can be combined with a platform suffix to request a
-specific architecture: `~x64`, `~x86`, or `~aarch64`. For example, `1.10~x86`
+specific architecture: `~x64`, `~x86`, `~aarch64`, or `~riscv64`. For example, `1.10~x86`
 installs the 32-bit build of the latest `1.10` patch release.
 
 ### The default channel
@@ -428,7 +428,7 @@ generate the script yourself, for example:
 juliaup completions fish > ~/.config/fish/completions/juliaup.fish
 ```
 
-Supported shells are `bash`, `zsh`, `fish`, `elvish`, `powershell`, and
+Supported shells are `bash`, `zsh`, `fish`, `elvish`, `power-shell`, and
 `nushell`.
 
 ## Using a different download server
@@ -455,12 +455,13 @@ All three URLs must use `https`. Plain `http` is accepted only for loopback host
 (`localhost`, `127.0.0.1`, or `::1`), for example when testing against a mirror
 running on the same machine.
 
+Juliaup reads which nightly builds exist from the file `bin/nightlies.json` on
+`JULIAUP_SERVER`, so a mirror must provide that file to support the nightly
+channels. `JULIAUP_NIGHTLY_SERVER` then redirects the download of the builds
+themselves.
+
 !!! note
-    The `nightly` and `pr{number}` channels require the nightly server to provide
-    `etag` headers in its HTTP responses so that Juliaup can track builds. When
-    `JULIAUP_SERVER` is left at its default, Juliaup assumes this is the case.
-    When `JULIAUP_SERVER` is set to any other value, Juliaup sends a `HEAD`
-    request to the nightly server (the default one, or the one given by
-    `JULIAUP_NIGHTLY_SERVER`) and checks for an `etag` header. If none is
-    present, the `nightly` and `pr{number}` channels are refused, although
-    regular versioned releases continue to work.
+    Juliaup tracks the builds of the `nightly`, `x.y-nightly`, and `pr{number}`
+    channels by the `etag` header of the HTTP response to the download. Installing
+    one of these channels fails if the server does not send that header. Regular
+    versioned releases do not need it.
