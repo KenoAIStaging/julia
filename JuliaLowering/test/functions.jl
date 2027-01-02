@@ -1601,6 +1601,23 @@ end
     @test xy(0,0) == (1,9,9,9,2,0,0)
 end
 
+@testset "keyword named like a type in a declaration" begin
+    test_mod = Module()
+    JL.include_string(test_mod, raw"""
+    struct T end
+    struct P{X} end
+    kw_same_name(; T::T) = T
+    kw_same_name_later(; x::T, y=1, T) = (x, T)
+    kw_same_name_parameter(; T::P{T}) = T
+    """)
+    @test (@invokelatest test_mod.kw_same_name(T=test_mod.T())) === test_mod.T()
+    @test_throws TypeError @invokelatest test_mod.kw_same_name(T=1)
+    @test (@invokelatest test_mod.kw_same_name_later(x=test_mod.T(), T=2)) === (test_mod.T(), 2)
+    @test (@invokelatest test_mod.kw_same_name_parameter(T=test_mod.P{test_mod.T}())) === test_mod.P{test_mod.T}()
+    # the names are still there for reflection
+    @test Base.kwarg_decl(only(methods(test_mod.kw_same_name_later))) == [:x, :y, :T]
+end
+
 @testset "sparam in keyword default" begin
     # The keyword default is evaluated in the body method, which carries all
     # of the function's static parameters

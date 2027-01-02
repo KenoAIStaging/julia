@@ -2890,8 +2890,9 @@ function keywords_method_def_expr(ctx, src, mtable, sparams, argl, body, rett, o
         kwcall_body = if use_ssa_kw_temps
             for n in kw_names
                 # If not using slots for the keyword argument values, still
-                # declare them for reflection purposes
-                push!(kw_assigns, @ast ctx n [:local setmeta(n, :is_internal, true)])
+                # declare them for reflection purposes.  These are new names, as
+                # the declared types above must not refer to them: f(; T::T)
+                push!(kw_assigns, @ast ctx n [:local newsym(ctx, n, syntax_name(n))])
             end
             @ast(ctx, src, [:block kw_assigns... handle_excess final_call])
         else
