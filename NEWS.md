@@ -167,6 +167,9 @@ Standard library changes
 
 #### Test
 
+* `@test_logs` can now test the keyword arguments of a log message, and accepts patterns that name the
+  fields to compare, as in `@test_logs (level=:info, message="hi", kwargs=(; x=2)) @info("hi", x=2)` ([#47536]).
+
 #### TOML
 
 #### UUIDs

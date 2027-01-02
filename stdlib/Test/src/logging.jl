@@ -195,11 +195,15 @@ Symbol fields using `occursin`.
 
 Individual pieces of a log record can be matched by passing a NamedTuple pattern,
 matching fields from log metadata, such as: `(;message="...")` or
-`(level=:info, kwargs=(;a=1, b=2))`.
+`(level=:info, kwargs=(;a=1, b=2))`. The names are those of the fields of a
+[`LogRecord`](@ref): `level`, `message`, `_module`, `group`, `id`, `file`, `line` and `kwargs`.
 
 To match a log record's keyword arguments, you can use the kwargs field in the pattern,
 and provide a NamedTuple or Dict of key-value pairs. The supplied kwargs can be a partial
 set, and the log record's kwargs are matched against the provided pairs.
+
+!!! compat "Julia 1.15"
+    NamedTuple patterns and matching the keyword arguments require at least Julia 1.15.
 
 # Examples
 
