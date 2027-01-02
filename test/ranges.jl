@@ -2993,3 +2993,25 @@ const EXAMPLE_RANGES = AbstractRange[
         @test try cmp(a, b) catch e; e end == try cmp(collect(a), collect(b)) catch e; e end
     end
 end
+
+@testset "<(::AbstractRange, ::AbstractRange)" begin
+    for a in EXAMPLE_RANGES, b in EXAMPLE_RANGES
+        @test try a < b catch e; e end == try collect(a) < collect(b) catch e; e end
+    end
+    # does not iterate
+    @test 1:typemax(Int)-1 < 1:typemax(Int)
+    @test !(1:typemax(Int) < 1:typemax(Int))
+    # `<` is false for NaN, unlike `isless`
+    a, b = StepRangeLen(1.0, 1.0, 3), StepRangeLen(NaN, 1.0, 3)
+    @test !(a < b)
+    @test !(b < a)
+    @test isless(a, b)
+    # the indices count, except for two empty ranges
+    a, b = Base.IdentityUnitRange(2:4), Base.IdentityUnitRange(3:4)
+    @test a < b
+    @test !(b < a)
+    a, b = Base.IdentityUnitRange(2:1), Base.IdentityUnitRange(3:2)
+    @test a == b
+    @test !(a < b)
+    @test !(b < a)
+end

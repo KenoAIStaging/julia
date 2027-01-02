@@ -1217,6 +1217,19 @@ function cmp(r1::T, r2::T) where {T <: AbstractRange}
     cmp(length(r1), length(r2))
 end
 
+# The same with `==` and `<`, which differ from `cmp` for `NaN`, and for
+# two empty ranges with different indices
+function <(r1::T, r2::T) where {T <: AbstractRange}
+    isempty(r1) && isempty(r2) && return false
+    firstindex(r1) == firstindex(r2) || return firstindex(r1) < firstindex(r2)
+    (isempty(r1) || isempty(r2)) && return !isempty(r2)
+    first(r1) == first(r2) || return first(r1) < first(r2)
+    n = min(lastindex(r1), lastindex(r2))
+    x1, x2 = r1[n], r2[n]
+    x1 == x2 || return x1 < x2
+    return length(r1) < length(r2)
+end
+
 intersect(r::OneTo, s::OneTo) = OneTo(min(r.stop,s.stop))
 union(r::OneTo, s::OneTo) = OneTo(max(r.stop,s.stop))
 

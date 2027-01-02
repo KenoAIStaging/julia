@@ -3648,6 +3648,12 @@ end
     @test !([1.0] < [NaN])
     @test !([NaN] < [1.0])
     @test isless([1.0], [NaN])
+
+    # types with their own methods
+    for T in (Vector{UInt8}, Memory{UInt8}, BitVector), x in ([], [0], [1], [0, 1], [1, 0]),
+            y in ([], [0], [1], [0, 1], [1, 0])
+        @test (T(x) < T(y)) === (Tuple(x) < Tuple(y))
+    end
 end
 
 @testset "eltype of zero for arrays (issue #41348)" begin

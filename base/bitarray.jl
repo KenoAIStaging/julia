@@ -1224,6 +1224,7 @@ function cmp(A::BitVector, B::BitVector)
     end
     return cmp(length(A), length(B))
 end
+<(A::BitVector, B::BitVector) = cmp(A, B) < 0
 
 
 ## Data movement ##
