@@ -1405,8 +1405,6 @@ function deserialize(s::AbstractSerializer, ::Type{CodeInfo})
                 # side effect during deserialization, but you can try it if you're desperate.
                 #Core.eval(ex.args[1].mod, Expr(:global, ex.args[1]))
                 code[i] = Expr(:call, GlobalRef(Core, :setglobal!), ex.args[1].mod, QuoteNode(ex.args[1].name), ex.args[2])
-            elseif format_version(s) < 30 && ex.head === :call && ex.args[1] == GlobalRef(Core, :_typebody!)
-                insert!(ex.args, 2, false)
             elseif ex.head === :isdefined && ex.args[1] isa GlobalRef
                 code[i] = Expr(:call, GlobalRef(Core, :isdefinedglobal), ex.args[1].mod, QuoteNode(ex.args[1].name))
             end
