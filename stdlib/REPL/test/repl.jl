@@ -2569,7 +2569,8 @@ end
         end
 
         # Test that syntax highlighting can be disabled
-        fake_repl(options = REPL.Options(confirm_exit=false, style_input=false, auto_insert_closing_bracket=false)) do stdin_write, stdout_read, repl
+        # (tab completion hints are off, since they are drawn in grey within the input)
+        fake_repl(options = REPL.Options(confirm_exit=false, style_input=false, hint_tab_completes=false, auto_insert_closing_bracket=false)) do stdin_write, stdout_read, repl
             repl.interface = REPL.setup_interface(repl)
 
             repltask = @async begin
