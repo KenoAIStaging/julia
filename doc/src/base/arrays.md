@@ -95,6 +95,7 @@ Base.Broadcast.AbstractArrayStyle
 Base.Broadcast.ArrayStyle
 Base.Broadcast.DefaultArrayStyle
 Base.Broadcast.broadcastable
+Base.Broadcast.broadcasted
 Base.Broadcast.combine_axes
 Base.Broadcast.combine_styles
 Base.Broadcast.result_style

@@ -1402,12 +1402,22 @@ end
         return broadcasted((args...) -> f(args...; kwargs...), args...)
     end
 end
+
 """
     broadcasted(f, args...)
+    broadcasted(style::BroadcastStyle, f, args...)
 
-Return a lazy [`Broadcasted`](@ref) object that represents applying `f` elementwise to `args...`.
-Define methods for a type's broadcasting style to customize the resulting expression, and call
-[`materialize`](@ref) to compute it.
+Dot expressions call this function for each of their operations: `x .* (x .+ 1)` is lowered to
+`broadcasted(*, x, broadcasted(+, x, 1))`, the result of which is then materialized.
+
+By default, `broadcasted` just calls the `Broadcasted` constructor to create the lazy
+representation of the fused expression tree, but you can choose to override it for a particular
+combination of function and arguments, for example to evaluate an operation eagerly. The first
+form computes the combined [`BroadcastStyle`](@ref) of its arguments and calls the second form
+with it, so that you can specialize on `broadcasted(::DestStyle, f, args...)` for any combination
+of style, function, and arguments.
+
+See the [Interfaces chapter](@ref man-interfaces-broadcasting) of the manual for more information.
 """
 @inline function broadcasted(f::F, args...) where {F}
     args′ = map(broadcastable, args)
