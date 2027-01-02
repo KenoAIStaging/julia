@@ -17,14 +17,15 @@ end
 guess(a::Date, b::Date, c) = Int64(div(value(b - a), days(c)))
 len(a::Time, b::Time, c) = Int64(div(value(b - a), tons(c)))
 function len(a, b, c)
-    lo, hi, st = min(a, b), max(a, b), abs(c)
     i = guess(a, b, c)
-    v = lo + st * i
+    # Compute the elements as iteration does: month and year steps clamp the day, so repeated
+    # `+ c` can drift, and steps from `b` back to `a` can pass other dates
+    v = a + c * i
     prev = v  # Ensure `v` does not overflow
-    while v <= hi && prev <= v
+    while c > zero(c) ? prev <= v <= b : prev >= v >= b
         prev = v
         i += 1
-        v = lo + st * i  # month and year steps clamp the day, so repeated `+ st` can drift
+        v = a + c * i
     end
     return i - 1
 end

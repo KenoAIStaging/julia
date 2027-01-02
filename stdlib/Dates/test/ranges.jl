@@ -445,6 +445,11 @@ let r = Dates.Date(2019, 1, 31):Dates.Month(1):Dates.Date(2019, 3, 29)
     @test collect(r) == [Dates.Date(2019, 1, 31), Dates.Date(2019, 2, 28)]
     @test Dates.Date(2019, 3, 31) ∉ r
 end
+# Feb 28 - 1 month is Jan 28, although Jan 31 + 1 month is Feb 28
+let r = Dates.Date(2025, 2, 28):Dates.Month(-1):Dates.Date(2025, 1, 31)
+    @test collect(r) == [Dates.Date(2025, 2, 28)]
+    @test Dates.Date(2025, 1, 28) ∉ r
+end
 
 @test length(range(Date(2000), step=Dates.Day(1), length=366)) == 366
 let n = 100000
