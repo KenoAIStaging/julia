@@ -1,7 +1,7 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
 content =
-    styled"""
+    """
     Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor
     incididunt ut labore et dolore magna aliqua. Arcu non sodales neque sodales.
     Placerat orci nulla pellentesque dignissim enim sit amet venenatis. Mauris
@@ -26,7 +26,8 @@ content =
     non enim praesent elementum facilisis leo vel fringilla est.
     """ |> strip
 
-let p = Pager(content)
+@testset "plain and styled content" for content in (content, styled"{green:$content}")
+    p = Pager(content)
     @test p.pagesize == 10
     @test length(p.lines) == 22
     @test startswith(content, p.lines[1])
@@ -45,7 +46,8 @@ let new_stdin = Base.BufferStream(), out = IOBuffer()
     @test contains(String(take!(out)), "100-element Vector{$Int}:")
 end
 
-let p = Pager("")
+@testset "empty content" for text in ("", styled"")
+    p = Pager(text)
     @test isempty(p.lines)
     @test TerminalMenus.header(p) == "(0 / 0) 100%"
     buffer = IOBuffer()
@@ -58,4 +60,13 @@ let new_stdin = Base.BufferStream(), out = IOBuffer()
     term = TerminalMenus.default_terminal(; in=new_stdin, out=out)
     @test (@test_logs (:warn, r"Unable to enter raw mode") TerminalMenus.pager(term, Text(""))) === nothing
     @test contains(String(take!(out)), "(0 / 0) 100%")
+end
+
+@testset "lines of the pager" begin
+    for text in ("a", "a\n", "\n", "a\n\n", "a\r\nb\r\n", "é\n\nü")
+        lines = readlines(IOBuffer(text))
+        @test Pager(text).lines == lines
+        @test Pager(SubString(text)).lines == lines
+        @test String.(Pager(styled"{red:$text}").lines) == lines
+    end
 end

@@ -9,9 +9,15 @@ mutable struct Pager{C} <: _ConfiguredMenu{C}
 end
 
 function Pager(text::AbstractString; pagesize::Int=10, kwargs...)
-    lines = text isa String ? readlines(IOBuffer(text)) : split(text, '\n')
-    # TODO: remove trailing '\r' and empty last line for AbstractString?
-    return Pager(lines, pagesize, 0, nothing, Config(; kwargs...))
+    return Pager(splitlines(text), pagesize, 0, nothing, Config(; kwargs...))
+end
+
+splitlines(text::Union{String,SubString{String}}) = readlines(IOBuffer(text))
+# the same for other strings, which keep their type and thus the annotations of a styled string
+function splitlines(text::AbstractString)
+    lines = split(text, '\n')
+    isempty(last(lines)) && pop!(lines)
+    return map(line -> chopsuffix(line, "\r"), lines)
 end
 
 function header(p::Pager)
