@@ -46,3 +46,10 @@ signing in (send `Accept: application/json`):
   `Waiting for`, and `core dumped`.
 - Artifacts: the same URL ending in `/artifacts` lists each `path` and `url`;
   `curl -L "https://buildkite.com<url>"` downloads one.
+
+For benchmark, PkgEval, TTFX or CI-timing history of master read
+<https://perf.julialang.org/llms.txt> first. Don't scrape the site's pages. Its CI timings cover
+master builds only: to tell whether a PR makes CI slower or faster, compare the jobs of the PR's
+build (`/data/jobs` above) with the same job names in
+`https://perf.julialang.org/api/timing/runs?since=<YYYY-MM-DD>`. Differences in a single build are
+mostly agent variance.
