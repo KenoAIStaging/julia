@@ -1151,8 +1151,8 @@ end
     @test issorted(sort!(rand(100), Base.Sort.InitialOptimizations(DispatchLoopTestAlg()), Base.Order.Forward))
 end
 
-@testset "Performance (how many timems By is called)" begin
-    # Intentional regressions are acceptable, accedental regressions are not.
+@testset "Performance (how many times By is called)" begin
+    # Intentional regressions are acceptable, accidental regressions are not.
     cnt = Ref(0)
     incr_identity = x -> (cnt[] += 1; x)
     x = 1:50
