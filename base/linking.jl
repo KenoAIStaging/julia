@@ -86,7 +86,7 @@ function dsymutil(; adjust_PATH::Bool = true, adjust_LIBPATH::Bool = true)
     return Cmd(Cmd([dsymutil_path()]); env)
 end
 
-function ld(; strict_definitions::Bool = false)
+function ld(; strict_definitions::Bool = false, compress_debug_sections::Bool = true)
     default_args = ``
     @static if Sys.iswindows()
         # From`x86_64-w64-mingw32-gcc -shared -Wl,--verbose`
@@ -128,7 +128,7 @@ function ld(; strict_definitions::Bool = false)
         if !target_sanitized
             default_args = `$default_args -z defs`
         end
-        if !isempty(Base.COMPRESS_PKGIMAGE_DEBUG_SECTIONS)
+        if compress_debug_sections && !isempty(Base.COMPRESS_PKGIMAGE_DEBUG_SECTIONS)
             default_args = `$default_args --compress-debug-sections=$(Base.COMPRESS_PKGIMAGE_DEBUG_SECTIONS)`
         end
     end
@@ -254,7 +254,10 @@ function link_image_cmd(path, out; is_sysimage::Bool = false, debug_runtime::Boo
     end
 
     V = verbose_linking() ? "--verbose" : ""
-    `$(ld(; strict_definitions = is_sysimage)) $V $SHARED -o $out $crtbegin $(whole_archive(path)) $PRIVATE_LIBDIR $LIBDIR $SHLIBDIR $LIBS $crtend`
+    # The system image is in nearly every backtrace, and the first one would have to
+    # decompress all of its debug info.
+    linker = ld(; strict_definitions = is_sysimage, compress_debug_sections = !is_sysimage)
+    `$linker $V $SHARED -o $out $crtbegin $(whole_archive(path)) $PRIVATE_LIBDIR $LIBDIR $SHLIBDIR $LIBS $crtend`
 end
 
 function link_image(path, out, internal_stderr::IO=stderr, internal_stdout::IO=stdout;

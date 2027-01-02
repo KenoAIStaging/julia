@@ -1844,6 +1844,13 @@ end
     end
 end
 
+@testset "Base.Linking: only package images get compressed debug sections" begin
+    compressed(; kws...) = any(startswith("--compress-debug-sections"),
+                               Base.Linking.link_image_cmd("image.o", "image.so"; kws...))
+    @test compressed() == !isempty(Base.COMPRESS_PKGIMAGE_DEBUG_SECTIONS)
+    @test !compressed(is_sysimage=true)
+end
+
 # Interrupt (SIGINT/Ctrl-C) delivery: an interrupt must reach user code, not be
 # swallowed by (or crash) the internal scheduler task (issue #58689).
 if Sys.islinux()
