@@ -79,6 +79,9 @@ end
     # only a call takes keyword arguments
     @test_throws "invalid assert macro call: @assert true atol = 0.1" @macroexpand @assert true atol = 0.1
 
+    # the default message shows the keyword arguments
+    @test_throws AssertionError("≈(1, 2, atol = 0.1)") @assert 1 ≈ 2 atol = 0.1
+
     # @assert only uses the first message string
     let
         try

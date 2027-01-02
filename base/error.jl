@@ -278,6 +278,7 @@ julia> @assert π ≈ 3.14 atol=0.01
 macro assert(ex, args...)
     args_filtered = filter(e -> !isexpr(e, :(=)), args)
     kwargs_filtered = filter(e -> isexpr(e, :(=)), args)
+    ex = assert_expr!("@assert", ex, kwargs_filtered...)
 
     msg = isempty(args_filtered) ? ex : first(args_filtered)
 
@@ -292,7 +293,6 @@ macro assert(ex, args...)
         # string() might not be defined during bootstrap
         msg = :($_assert_tostring($(Expr(:quote,msg))))
     end
-    ex = assert_expr!("@assert", ex, kwargs_filtered...)
     return :($(esc(ex)) ? $(nothing) : throw(AssertionError($msg)))
 end
 
