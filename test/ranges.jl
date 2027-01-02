@@ -2995,7 +2995,17 @@ const EXAMPLE_RANGES = AbstractRange[
 end
 
 @testset "collect with oversized range" begin
-    r = typemin(Int):typemax(Int)
-    @test_throws OverflowError collect(r)
-    @test_throws OverflowError vcat(r)
+    @testset for r in (typemin(Int):typemax(Int),
+                       typemax(Int):-1:typemin(Int),
+                       0:typemax(UInt), # issue #58245
+                       0:0x1:typemax(UInt),
+                       typemax(UInt):-1:UInt(0),
+                       typemin(Int128):typemax(Int128))
+        @test_throws OverflowError collect(r)
+        @test_throws OverflowError vcat(r)
+        @test_throws OverflowError vcat(r, r)
+    end
+    # the length isn't checked for other types, as they don't have `checked_sub`
+    @test collect('a':'c') == vcat('a':'c') == ['a', 'b', 'c']
+    @test collect(1//2:1//2:3//2) == vcat(1//2:1//2:3//2) == [1//2, 1//1, 3//2]
 end

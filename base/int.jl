@@ -1137,7 +1137,10 @@ function bitreverse(x::BitInteger)
     return bswap(z) % typeof(x)
 end
 
-# length check when concatenating ranges.
+# Length to allocate when collecting or concatenating ranges (see `vcat` and `Array` in
+# range.jl): throws an `OverflowError` instead of wrapping around. The fallback is `length`,
+# as `checked_length` needs `checked_sub` and `checked_add`, which aren't defined for the
+# elements of other ranges, such as `Char`, `Rational` or `Date`.
 # Defined here to use BitInteger for dispatch.
 function _maybe_checked_length(ra::OrdinalRange{<:BitInteger,<:BitInteger})
     checked_length(ra)
