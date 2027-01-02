@@ -2470,7 +2470,7 @@ function collectinvokes!(workqueue::CompilationQueue, ci::CodeInfo, sptypes::Vec
             # The runtime compiles a native `ci` when the task starts, but can only run one
             # of another owner if it is in the JIT by then.
             edge = stmt.args[4]
-            if edge isa CodeInstance && edge.owner !== nothing &&
+            if edge isa CodeInstance && is_foreign_codeinst(edge) &&
                     has_valid_abi_sparams(get_ci_mi(edge)) &&
                     singleton_type(argextype(stmt.args[1], ci, sptypes)) === Core._task
                 push!(workqueue, edge)
