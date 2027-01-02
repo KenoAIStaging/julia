@@ -2445,9 +2445,6 @@ _cat(n::Integer, x::Integer...) = reshape([x...], (ntuple(Returns(1), n-1)..., l
 
 ## find ##
 
-# The first and last Cartesian indices can be in order even when an axis is empty.
-_empty_cartesian_search(A) = A isa AbstractArray && ndims(A) > 1 && any(isempty, axes(A))
-
 """
     findnext(A, i)
 
@@ -2556,7 +2553,8 @@ function findnext(testf::Function, A, start)
     i = oftype(f, start)
     l = last(keys(A))
     i > l && return nothing
-    _empty_cartesian_search(A) && i == f && return nothing
+    # the first and last Cartesian indices can be in order even when A is empty
+    i == f && A isa AbstractArray && isempty(A) && return nothing
     while true
         testf(A[i]) && return i
         i == l && break
@@ -2757,7 +2755,8 @@ function findprev(testf::Function, A, start)
     f = first(keys(A))
     i = oftype(f, start)
     i < f && return nothing
-    _empty_cartesian_search(A) && i == last(keys(A)) && return nothing
+    # the first and last Cartesian indices can be in order even when A is empty
+    A isa AbstractArray && isempty(A) && i == last(keys(A)) && return nothing
     while true
         testf(A[i]) && return i
         i == f && break
