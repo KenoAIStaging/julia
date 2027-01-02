@@ -662,7 +662,7 @@ for (fname, felt) in ((:zeros, :zero), (:ones, :one))
             # if yes, delegate to `fill` to construct the container
             # if not, construct a container of the correct type and fill it up
             el = $felt(T)
-            typeof(el) == T && return fill(el, dims)
+            typeof(el) === T && return fill(el, dims)
             return _fill_similar(T, dims, el)
         end
     end
