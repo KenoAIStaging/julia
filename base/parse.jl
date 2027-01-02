@@ -58,18 +58,21 @@ end
 
 @noinline _invalid_digit(base, char) = throw(ArgumentError("invalid base $base digit $(repr(char))"))
 
-function parse_char(::Type{T}, c::AbstractChar, base::Integer, throw::Bool) where T
+@noinline _invalid_bool(char) = throw(ArgumentError("invalid Bool representation: $(repr(char))"))
+
+function parse_char(::Type{T}, c::AbstractChar, base::Integer, throw::Bool) where {T <: Real}
     a::UInt8 = (base <= 36 ? 10 : 36)
     (2 <= base <= 62) || _invalid_base(base)
     base = base % UInt8
     u = reinterpret(UInt32, Char(c)::Char)
-    cp = u > 0x7a000000 ? 0xff : (u >> 24) % UInt8
+    cp = u & 0x00ffffff == 0 ? (u >> 24) % UInt8 : 0xff # digits are single bytes
     d = UInt8('0') ≤ cp ≤ UInt8('9') ? cp - UInt8('0') :
         UInt8('A') ≤ cp ≤ UInt8('Z') ? cp - UInt8('A') + UInt8(10) :
         UInt8('a') ≤ cp ≤ UInt8('z') ? cp - UInt8('a') + a :
         0xff
     d < base || (throw ? _invalid_digit(base, c) : return nothing)
-    convert(T, d)::T
+    T === Bool && d > 0x01 && (throw ? _invalid_bool(c) : return nothing)
+    convert(T, Int(d))::T # an abstract `T`, such as `Integer`, gives an `Int`
 end
 
 function parse(::Type{T}, c::AbstractChar; base::Integer=10) where {T <: Integer}
@@ -81,8 +84,14 @@ function tryparse(::Type{T}, c::AbstractChar; base::Integer=10) where {T <: Inte
 end
 
 # For consistency with parse(t, AbstractString), support a `base` argument only when T<:Integer
-parse(::Type{T}, c::AbstractChar) where T = @inline parse_char(T, c, 10, true)
-tryparse(::Type{T}, c::AbstractChar) where T = @inline parse_char(T, c, 10, false)
+parse(::Type{T}, c::AbstractChar) where {T <: Real} = @inline parse_char(T, c, 10, true)
+tryparse(::Type{T}, c::AbstractChar) where {T <: Real} = @inline parse_char(T, c, 10, false)
+
+parse(::Type{Complex{T}}, c::AbstractChar) where {T <: Real} = Complex{T}(parse(T, c))
+function tryparse(::Type{Complex{T}}, c::AbstractChar) where {T <: Real}
+    x = tryparse(T, c)
+    return x === nothing ? nothing : Complex{T}(x)
+end
 
 # Base's integer grammar, on the UTF-8 bytes of a string:
 #     [whitespace] [sign] [whitespace] [0x | 0o | 0b] digits [whitespace]

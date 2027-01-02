@@ -438,6 +438,39 @@ end
         @test_throws MethodError parse(T, '3'; base=11)
         @test_throws MethodError tryparse(T, '3'; base=11)
     end
+
+    # only for number types, and for `Complex` only with the type of its parts
+    for T in (Any, Number, Complex, Char, String)
+        @test_throws MethodError parse(T, '3')
+        @test_throws MethodError tryparse(T, '3')
+    end
+end
+
+@testset "parse Chars to Bool" begin
+    for T in (Bool, Complex{Bool})
+        @test parse(T, '0') === tryparse(T, '0') === T(false)
+        @test parse(T, '1') === tryparse(T, '1') === T(true)
+        for c in ('2', '9', 'a', 't')
+            @test_throws ArgumentError parse(T, c)
+            @test tryparse(T, c) === nothing
+        end
+    end
+    @test_throws ArgumentError parse(Bool, 'f'; base=16)
+    @test tryparse(Bool, 'f'; base=16) === nothing
+end
+
+@testset "parse Chars to abstract types" begin
+    @test parse(Integer, '3') === tryparse(Integer, '3') === 3
+    @test parse(Signed, '3') === tryparse(Signed, '3') === 3
+    @test parse(Real, '3') === tryparse(Real, '3') === 3
+end
+
+@testset "parse malformed Chars" begin
+    for u in (0x39ffffff, 0x39000001, 0x61800000, 0x80000000, 0xffffffff)
+        c = reinterpret(Char, u)
+        @test_throws ArgumentError parse(Int, c; base=62)
+        @test tryparse(Int, c; base=62) === nothing
+    end
 end
 
 # Floats are correctly rounded. MPFR is the reference, at a precision where rounding its
