@@ -106,6 +106,9 @@ New library functions
 New library features
 --------------------
 
+* `@assert` now passes trailing `key=val` arguments to the asserted call, like `@test` does, so
+  `@assert a ≈ b atol=ε` means `@assert ≈(a, b, atol=ε)`. Such an argument is no longer taken as
+  the message, as in `@assert(cond, msg="text")` ([#57895]).
 * Unary `+` on an `AbstractArray` now applies `+` elementwise, like unary `-`
   does, so `+view(Bool[1, 0], :)` returns an `Int` array rather than the same
   object ([#58295]).

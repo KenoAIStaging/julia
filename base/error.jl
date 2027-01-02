@@ -224,7 +224,7 @@ windowserror(p, code::UInt32=Libc.GetLastError(); extrainfo=nothing) = throw(Mai
 
 # assert_expr! is modeled after test_expr!
 """
-    assert_expr!(ex, kws...)
+    assert_expr!(m, ex, kws...)
 
 Preprocess assert expressions of function calls with trailing keyword arguments
 so that e.g. `@assert a ≈ b atol=ε` means `@assert ≈(a, b, atol=ε)`.
@@ -245,11 +245,18 @@ end
 
 """
     @assert cond [text]
+    @assert f(args...) key=val ... [text]
 
 Throw an [`AssertionError`](@ref) if `cond` is `false`. This is the preferred syntax for
 writing assertions, which are conditions that are assumed to be true, but that the user
 might decide to check anyways, as an aid to debugging if they fail.
 The optional message `text` is displayed upon assertion failure.
+
+Trailing `key=val` arguments are passed to the call `f(args...)`, as in [`Test.@test`](@ref).
+This is useful for infix syntax: `@assert a ≈ b atol=ε` means `@assert ≈(a, b, atol=ε)`.
+
+!!! compat "Julia 1.15"
+    The form with `key=val` arguments requires at least Julia 1.15.
 
 !!! warning
     An assert might be disabled at some optimization levels.
@@ -264,10 +271,11 @@ julia> @assert iseven(3) "3 is an odd number!"
 ERROR: AssertionError: 3 is an odd number!
 
 julia> @assert isodd(3) "What even are numbers?"
+
+julia> @assert π ≈ 3.14 atol=0.01
 ```
 """
 macro assert(ex, args...)
-
     args_filtered = filter(e -> !isexpr(e, :(=)), args)
     kwargs_filtered = filter(e -> isexpr(e, :(=)), args)
 

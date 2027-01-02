@@ -67,14 +67,17 @@ let deepthought(x, y) = 42
 end
 
 # kwargs for @assert (issue #57503)
-@testset "@asert kwargs" begin
+@testset "@assert kwargs" begin
+    @test (@assert 1 ≈ 1.05 atol = 0.1) === nothing
+    @test (@assert 1 ≈ 1.05 "a message" rtol = 0.01 atol = 0.1) === nothing
     @test_throws AssertionError (@assert 1 ≈ 2 atol = 0.1)
     @test_throws AssertionError (@assert 1 ≈ 2 "a message" atol = 0.1)
     @test_throws AssertionError (@assert 1 ≈ 2 atol = 0.1 "a message")
     @test_throws AssertionError (@assert 1 ≈ 2 rtol = 0.1 "a message")
-    @test_throws AssertionError (@assert 1 ≈ 2 rtol = 0.1 "a message")
     @test_throws AssertionError (@assert 1 ≈ 2 rtol = 0.1 atol = 0.1 "a message")
     @test_throws MethodError (@assert 1 == 2 rtol = 0.1  "a message")
+    # only a call takes keyword arguments
+    @test_throws "invalid assert macro call: @assert true atol = 0.1" @macroexpand @assert true atol = 0.1
 
     # @assert only uses the first message string
     let
@@ -97,7 +100,7 @@ end
             @test occursin("random_object", ex.msg)
         end
     end
-    # if the second argument is an expression, c
+    # if the second argument is an expression, call it to generate the error message
     let deepthought(x, y) = 42
         try
             @assert 1 ≈ 2 atol = 0.1 string(
@@ -111,7 +114,6 @@ end
         end
     end
 end
-
 
 let # test the process title functions, issue #9957
     oldtitle = Sys.get_process_title()
