@@ -157,7 +157,9 @@ function iterate(s::SubString, i::Int=firstindex(s))
     return c, i - s.offset
 end
 
-# Decode a `SubString` within its own code units, so a character it truncates is not read from its parent.
+# This is also the method for `String` and `StringView`; it is here because string.jl is included before
+# `SubString` is defined. A `SubString` is decoded within its own code units and not in its parent, so
+# that iteration does not read past its end if it truncates a character (see `raw_substring`).
 @inline function iterate(s::Union{String, StringView, SubString{<:Union{String, StringView}}}, i::Int=firstindex(s))
     if (i % UInt) - 1 >= ncodeunits(s)
         s isa SubString && i != ncodeunits(s) + 1 && throw(BoundsError(s, i))
