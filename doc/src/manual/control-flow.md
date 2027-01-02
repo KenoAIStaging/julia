@@ -563,7 +563,7 @@ julia> for i in 1:3
 
 When working with nested loops, it is sometimes convenient to be able to use `break` or `continue`
 to target a different loop than the innermost one.
-This can be done by naming a code block with the `@label` macro, then using `continue name` or `break name`
+This can be done by naming a code block with the [`@label`](@ref) macro, then using `continue name` or `break name`
 to target the named block:
 
 ```jldoctest
@@ -579,10 +579,11 @@ julia> @label outer for i in 1:3
 (2, 2)
 ```
 
-The combination of `@label` and named `break` can be used to break out of several types of code blocks, not only loops.
-When doing so, the three argument `break name value` is particularly useful.
+The combination of `@label` and named `break` can be used to break out of several types of code blocks, not only loops:
+`@label name` can be put before any expression, for example a `begin` block.
+When doing so, the three-argument `break name value` is particularly useful.
 This construct breaks out of the block named `name`, and makes the block evaluate to `value`.
-Three-valued `break` can often be used as a more structured alternative to [goto statements](@ref goto):
+Three-argument `break` can often be used as a more structured alternative to [goto statements](@ref goto):
 
 ```jldoctest
 julia> x = 3;
@@ -596,6 +597,9 @@ julia> result = @label myblock begin
 julia> result
 "positive"
 ```
+
+!!! compat "Julia 1.14"
+    `break name`, `break name value` and `continue name` require at least Julia 1.14.
 
 Multiple nested `for` loops can be combined into a single outer loop, forming the cartesian product
 of its iterables:
