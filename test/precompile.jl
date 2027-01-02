@@ -1886,6 +1886,34 @@ precompile_test_harness("Opaque Closure") do load_path
     @test Base.invokelatest(f, 1)(2) == 3
 end
 
+precompile_test_harness("Opaque Closure that is not inlined (#61968)") do load_path
+    # `new_opaque_closure` refers to the entry points of the closure body for both calling
+    # conventions. When the body is compiled into the same image, each has to be linked.
+    write(joinpath(load_path, "OCNoInlinePrecompile.jl"),
+        """
+        module OCNoInlinePrecompile
+        using Base.Experimental: @opaque
+        function f(z::Int)
+            oc = @opaque Tuple{Int,Int}->Int (x, y)->begin
+                @noinline
+                return x + 2y + 4z
+            end
+            return oc, oc(1, 1)
+        end
+        precompile(f, (Int,))
+        end
+        """)
+    # FIXME: An image for several targets, as CI asks for, does not work: the entry points are
+    # in constants, which multiversioning cannot update with the address of a cloned function.
+    withenv("JULIA_CPU_TARGET" => "native") do
+        Base.compilecache(Base.PkgId("OCNoInlinePrecompile"))
+        f = (@eval (using OCNoInlinePrecompile; OCNoInlinePrecompile)).f
+        oc, r = invokelatest(f, 1)
+        @test r == 7
+        @test oc(1, 2) == 9
+    end
+end
+
 # issue #39405
 precompile_test_harness("Renamed Imports") do load_path
     write(joinpath(load_path, "RenameImports.jl"),
