@@ -690,7 +690,7 @@ julia> isfull(c) # unbuffered channel is always full
 true
 ```
 """
-isfull(c::Channel) = n_avail(c) ≥ c.sz_max
+isfull(@nospecialize(c::Channel)) = n_avail(c) ≥ c.sz_max
 
 # the `cancel` forward makes the channel operations' preliminary lock
 # acquisitions honor their resolved token (or explicit shield); see

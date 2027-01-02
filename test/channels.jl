@@ -545,6 +545,21 @@ struct CustomError <: Exception end
     @test isnothing(iterate(c))
 end
 
+# Functions that don't depend on the element type are compiled once for all channels
+@testset "code shared between channel types (PR #49509)" begin
+    function compiled_sig(f, argtypes...)
+        sig = Tuple{typeof(f), argtypes...}
+        return Base.Compiler.get_compileable_sig(which(sig), sig, Core.svec())
+    end
+    for f in (close, isopen, isready, isempty, isfull, n_avail, lock, unlock, trylock, wait)
+        @test compiled_sig(f, Channel{Int}) == Tuple{typeof(f), Channel}
+    end
+    @test compiled_sig(close, Channel{Int}, ErrorException) == Tuple{typeof(close), Channel, Exception}
+    @test compiled_sig(bind, Channel{Int}, Task) == Tuple{typeof(bind), Channel, Task}
+    @test compiled_sig(Base.close_chnl_on_taskdone, Task, Channel{Int}) ==
+        Tuple{typeof(Base.close_chnl_on_taskdone), Task, Channel}
+end
+
 # PR #36641
 # Ensure that `isempty()` does not mutate a Channel's state:
 @testset "isempty(::Channel) mutation" begin
