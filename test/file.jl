@@ -1975,6 +1975,9 @@ rm(dirwalk, recursive=true)
             @test count(isfile, readdir(join=true)) == count(isfile, readdir(DirEntry))
             @test sort!(collect(eachentry())) == readdir()
             @test sort!(collect(eachentry(DirEntry))) == readdir(DirEntry)
+            # Without sorting, in the order of the file system
+            @test readdir(sort=false) == collect(eachentry())
+            @test readdir(DirEntry; sort=false) == collect(eachentry(DirEntry))
         end
     end
 end
@@ -2280,17 +2283,7 @@ end
                 @test isempty(readdir(join=true))
                 rm(d, recursive=true)
                 @test !ispath(d)
-                if Sys.isfreebsd()
-                    # Since FreeBSD 14.4 and 15.0, scandir(3) reports the ENOENT that
-                    # getdirentries(2) returns for a removed directory.
-                    @test try
-                        isempty(readdir())
-                    catch err
-                        err isa Base.IOError && err.code == Base.UV_ENOENT
-                    end
-                else
-                    @test isempty(readdir())
-                end
+                @test isempty(readdir())
                 @test_throws Base._UVError("readdir($(repr(d)))", Base.UV_ENOENT) readdir(d)
                 @test_throws Base._UVError("pwd()", Base.UV_ENOENT) readdir(join=true)
             end
