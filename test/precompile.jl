@@ -4969,6 +4969,62 @@ end
     end
 end
 
+# The graph has only those dependencies of a stacked package that are also in the active
+# project, so the worker of the package must be able to precompile the others.
+@testset "loading a stacked package that shares some of its deps with the active env" begin
+    mkdepottempdir() do depot; mktempdir() do dir
+        # with these UUIDs, a Top without edges would be checked before Shared
+        uuids = Dict("Front"  => "42000000-0000-0000-0000-000000000001",
+                     "Shared" => "42000000-0000-0000-0000-000000000002",
+                     "Extra"  => "42000000-0000-0000-0000-000000000003",
+                     "Top"    => "42000000-0000-0000-0000-000000000004")
+        deps = Dict("Front" => ["Shared"], "Shared" => String[], "Extra" => String[], "Top" => ["Shared", "Extra"])
+        deplines(names) = join(("$name = \"$(uuids[name])\"\n" for name in names))
+        for name in keys(uuids)
+            mkpath(joinpath(dir, "dev", name, "src"))
+            write(joinpath(dir, "dev", name, "Project.toml"),
+                  "name = \"$name\"\nuuid = \"$(uuids[name])\"\nversion = \"0.1.0\"\n\n[deps]\n$(deplines(deps[name]))")
+            write(joinpath(dir, "dev", name, "src", "$name.jl"),
+                  "module $name\n$(join("using $dep\n" for dep in deps[name]))end\n")
+        end
+        for (env, direct, names) in (("active", "Front", ["Front", "Shared"]), ("stacked", "Top", ["Top", "Shared", "Extra"]))
+            mkpath(joinpath(dir, env))
+            write(joinpath(dir, env, "Project.toml"), "[deps]\n$(deplines([direct]))")
+            write(joinpath(dir, env, "Manifest.toml"), "manifest_format = \"2.0\"\n" * join("""
+
+                [[deps.$name]]
+                deps = $(repr(deps[name]; context=:typeinfo=>Vector{String}))
+                path = "../dev/$name"
+                uuid = "$(uuids[name])"
+                version = "0.1.0"
+                """ for name in names))
+        end
+
+        # The names of the packages that are compiled when a REPL runs `using Front, Top`.
+        sep = Sys.iswindows() ? ';' : ':'
+        function compiled_by_using()
+            script = """
+                Base.Precompilation.precompile_for_loading(Main, [:Front, :Top])
+                using Front, Top
+                """
+            cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --color=no --project=$(joinpath(dir, "active")) -e $script`,
+                         "JULIA_DEPOT_PATH" => string(depot, sep), "JULIA_DEBUG" => "loading",
+                         "JULIA_LOAD_PATH" => join(["@", joinpath(dir, "stacked"), "@stdlib"], sep))
+            out = Pipe()
+            proc = run(pipeline(cmd, stdin=devnull, stdout=out, stderr=out); wait=false)
+            close(out.in)
+            log = read(out, String)
+            success(proc) || println(log)
+            @test success(proc)
+            return sort!(unique!([m[1] for m in eachmatch(r"Generating (?:object )?cache file for (\w+)", log)]))
+        end
+        @test compiled_by_using() == ["Extra", "Front", "Shared", "Top"]
+        # the caches of the others stay valid when only Front changes
+        write(joinpath(dir, "dev", "Front", "src", "Front.jl"), "module Front\nusing Shared\nconst EDITED = true\nend\n")
+        @test compiled_by_using() == ["Front"]
+    end; end
+end
+
 # Test that warn_loaded names loaded packages and counts affected dependents
 @testset "warn_loaded names packages and counts dependents" begin
     Sys.iswindows() || isdefined(Main, :FakePTYs) || @eval Main include("testhelpers/FakePTYs.jl")

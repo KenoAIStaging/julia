@@ -2675,7 +2675,9 @@ function spawn_precompile_tasks!(s::PrecompileSession;
                         end
                         loadable_exts = haskey(s.ext_to_parent, pkg) ? filter((dep)->haskey(s.ext_to_parent, dep), s.triggers[pkg]) : nothing
 
-                        flags_ = if !isempty(deps)
+                        # The graph lacks the dependencies that a package from another environment
+                        # has only there, so its worker must be able to precompile them.
+                        flags_ = if !isempty(deps) && !is_serial_dep
                             `$flags --compiled-modules=strict`
                         else
                             flags
