@@ -16,8 +16,8 @@ If the string does not contain a valid number, an error is raised.
 !!! compat "Julia 1.1"
     `parse(Bool, str)` requires at least Julia 1.1.
 
-!!! compat "Julia 1.13"
-    `parse(type, AbstractChar)` requires at least Julia 1.13 for non-integer types.
+!!! compat "Julia 1.15"
+    `parse(type, AbstractChar)` requires at least Julia 1.15 for non-integer number types.
 
 # Examples
 ```jldoctest
@@ -47,8 +47,8 @@ parse(::Type{Union{}}, slurp...; kwargs...) = error("cannot parse a value as Uni
 Like [`parse`](@ref), but returns either a value of the requested type,
 or [`nothing`](@ref) if the string does not contain a valid number.
 
-!!! compat "Julia 1.13"
-    `tryparse(type, AbstractChar)` requires at least Julia 1.13.
+!!! compat "Julia 1.15"
+    `tryparse(type, AbstractChar)` requires at least Julia 1.15.
 """
 tryparse(T::Type, str; base = Int)
 
@@ -288,12 +288,6 @@ end
     _invalid_base(base)
 end
 
-"""
-    tryparse(type, str; base)
-
-Like [`parse`](@ref), but returns either a value of the requested type,
-or [`nothing`](@ref) if the string does not contain a valid number.
-"""
 tryparse(::Type{T}, s::AbstractString; base::Union{Nothing,Integer} = nothing) where {T<:Integer} =
     parseint_string(T, s, base, false)
 
