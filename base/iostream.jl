@@ -425,6 +425,11 @@ function unsafe_write(s::IOStream, p::Ptr{UInt8}, nb::UInt; cancel::CancelTokenA
     return Int(@_lock_ios s ccall(:ios_write, Csize_t, (Ptr{Cvoid}, Ptr{Cvoid}, Csize_t), s.ios, p, nb))
 end
 
+# `ios_write` is done with the pointer when it returns, without a task switch in between, so
+# `p` may be on the stack; see the method for `GenericIOBuffer`.
+unsafe_write(s::IOStream, p::RefValue{T}, n::Integer) where {T} =
+    GC.@preserve p unsafe_write(s, unsafe_convert(Ref{T}, p)::Ptr, n)
+
 # num bytes available without blocking
 bytesavailable(s::IOStream) = @_lock_ios s ccall(:jl_nb_available, Int32, (Ptr{Cvoid},), s.ios)
 

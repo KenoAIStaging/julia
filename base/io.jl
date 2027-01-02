@@ -905,8 +905,13 @@ function write(io::IO, x1, xs...; cancel::CancelTokenArg=DEFAULT_CANCEL)
     return written
 end
 
-unsafe_write(s::IO, p::Ref{T}, n::Integer) where {T} =
-    GC.@preserve p unsafe_write(s, unsafe_convert(Ref{T}, p)::Ptr, n)
+# Mark noinline to ensure that `p` is gc-rooted by the caller, and on the heap: a stream
+# such as a pipe may have to wait while libuv holds the pointer, and with copied stacks
+# (`JULIA_COPY_STACKS`) the stack of this task doesn't stay in place meanwhile (#39759).
+# `GenericIOBuffer` and `IOStream`, which copy the bytes before they return, have methods
+# that don't need the allocation.
+@noinline unsafe_write(s::IO, p::Ref{T}, n::Integer) where {T} =
+    unsafe_write(s, unsafe_convert(Ref{T}, p)::Ptr, n)
 unsafe_write(s::IO, p::Ptr, n::Integer) = unsafe_write(s, convert(Ptr{UInt8}, p), convert(UInt, n))
 function write(s::IO, x::Ref{T}) where {T}
     x isa Ptr && error("write cannot copy from a Ptr")

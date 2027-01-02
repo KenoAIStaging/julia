@@ -203,3 +203,34 @@ end
         @test_throws ArgumentError write(file, "x")
     end
 end
+
+@testset "writing a number doesn't allocate (#39041)" begin
+    function write_numbers(io, n)
+        for i in 1:n
+            write(io, i)
+            write(io, 0.5i)
+            write(io, i % UInt16)
+            write(io, Int128(i))
+            write(io, Ref((i, -i)))
+        end
+    end
+    mktemp() do _, io
+        write_numbers(io, 100) # compile
+        seekstart(io)
+        @test (@allocated write_numbers(io, 1000)) == 0
+        seekstart(io)
+        for i in 1:1000
+            @test read(io, Int) == i
+            @test read(io, Float64) == 0.5i
+            @test read(io, UInt16) == i
+            @test read(io, Int128) == i
+            @test read!(io, Ref{Tuple{Int,Int}}())[] == (i, -i)
+        end
+        @test eof(io)
+        # a `Ptr` is a `Ref`, too
+        a = [1, 2]
+        @test GC.@preserve(a, unsafe_write(io, pointer(a), 16)) == 16
+        seek(io, position(io) - 16)
+        @test read!(io, zeros(Int, 2)) == a
+    end
+end

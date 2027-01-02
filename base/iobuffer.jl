@@ -919,6 +919,12 @@ function unsafe_write(to::GenericIOBuffer, p::Ptr{UInt8}, nb::UInt; cancel::Canc
     return to_write
 end
 
+# The bytes are copied within this task, so unlike for other streams (see the generic method)
+# `p` may be on the stack, and `write(io, x)` of a number doesn't allocate.
+# This is for `RefValue` only, as a method for `Ref` would be ambiguous for a `Ptr`.
+unsafe_write(to::GenericIOBuffer, p::RefValue{T}, n::Integer) where {T} =
+    GC.@preserve p unsafe_write(to, unsafe_convert(Ref{T}, p)::Ptr, n)
+
 # Make room for `n` bytes at the end of `io`, to be filled in place and then passed to
 # `commit_reserved!`. Returns the index into `io.data` of the first of them, or 0 if `io`
 # is not positioned at its end or `maxsize` denies the room.
