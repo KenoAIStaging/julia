@@ -2448,6 +2448,12 @@ Base.joinpath(x::URI50890) = URI50890(x.f)
     stat_show_str_multi = sprint(show, MIME("text/plain"), s)
     @test startswith(stat_show_str, "StatStruct(\"my/test\" ENOTDIR: ") && endswith(stat_show_str, ")")
     @test startswith(stat_show_str_multi, "StatStruct for \"my/test\"\n ENOTDIR: ") && !endswith(stat_show_str_multi, r"\s")
+    # times that don't fit into a `Libc.TmStruct`, or into an `Int`
+    for t in (1e17, 1e19)
+        s = Base.Filesystem.StatStruct("my/test", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, t, 0, 0)
+        @test occursin(" mtime: $t seconds since the epoch (", sprint(show, s))
+        @test occursin("\n  mtime: $t seconds since the epoch (", sprint(show, MIME("text/plain"), s))
+    end
 end
 
 @testset "diskstat() works" begin

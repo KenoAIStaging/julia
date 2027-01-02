@@ -108,10 +108,16 @@ StatStruct(desc::Union{AbstractString, OS_HANDLE}, buf::Union{Memory{UInt8},Vect
 )
 
 function iso_datetime_with_relative(t, tnow)
-    str = Libc.strftime("%FT%T%z", t)
+    str = try
+        Libc.strftime("%FT%T%z", t)
+    catch e
+        # a file can have a time that doesn't fit into a `Libc.TmStruct`, or into an `Int`
+        e isa Union{SystemError, InexactError} || rethrow()
+        "$t seconds since the epoch"
+    end
     secdiff = t - tnow
     for (d, name) in ((24*60*60, "day"), (60*60, "hour"), (60, "minute"), (1, "second"))
-        tdiff = round(Int, div(abs(secdiff), d))
+        tdiff = round(Int64, div(abs(secdiff), d))
         if tdiff != 0 # find first unit difference
             plural = tdiff == 1 ? "" : "s"
             when = secdiff < 0 ? "ago" : "in the future"

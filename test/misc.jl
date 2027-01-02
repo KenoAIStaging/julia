@@ -1363,6 +1363,15 @@ using Base.BinaryPlatforms: HostPlatform, libc
     end
 end
 
+@testset "TmStruct of a time that doesn't fit" begin
+    # on 32-bit systems, the conversion of the argument to `Int` fails first
+    err = Sys.WORD_SIZE == 64 ? SystemError : InexactError
+    for t in (1e17, -1e17)
+        @test_throws err Libc.TmStruct(t)
+        @test_throws err Libc.strftime("%Y", t)
+    end
+end
+
 
 using Base: @kwdef
 
