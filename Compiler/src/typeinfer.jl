@@ -1126,7 +1126,7 @@ function record_slot_assign!(sv::InferenceState)
     # look at all assignments to slots
     # and union the set of types stored there
     # to compute a lower bound on the storage required
-    # (`type_annotate!` has wrapped the unreachable ones in `Const`)
+    # (`type_annotate!` has given the unreachable ones the type `Union{}`)
     body = sv.src.code::Vector{Any}
     slottypes = sv.slottypes::Vector{Any}
     ssavaluetypes = sv.ssavaluetypes
