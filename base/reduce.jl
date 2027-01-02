@@ -935,6 +935,13 @@ findmin(f, domain) = _findmin(f, domain, :)
 _findmin(f, domain, ::Colon) = mapfoldl( ((k, v),) -> (f(v), k), _rf_findmin, pairs(domain) )
 _rf_findmin((fm, im), (fx, ix)) = isgreater(fm, fx) ? (fx, ix) : (fm, im)
 
+# The callers of `_rf_findmax` and `_rf_findmin` don't accept `init`, so the error for empty
+# collections must not recommend it, unlike `_empty_reduce_error` (#46861).
+reduce_empty(::MappingRF{<:Any,typeof(_rf_findmax)}, ::Type{T}) where {T} =
+    throw(ArgumentError("finding the maximum of an empty collection is not allowed"))
+reduce_empty(::MappingRF{<:Any,typeof(_rf_findmin)}, ::Type{T}) where {T} =
+    throw(ArgumentError("finding the minimum of an empty collection is not allowed"))
+
 """
     findmin(itr) -> (x, index)
 

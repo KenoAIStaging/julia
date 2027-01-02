@@ -1080,7 +1080,6 @@ function findminmax!(f, op, Rval, Rind, A::AbstractArray{T,N}) where {T,N}
     Rval, Rind
 end
 
-_error_findminmax_empty(f) = throw(ArgumentError("$f over an empty array is not allowed."))
 """
     findmin!(rval, rind, A) -> (minval, index)
 
@@ -1115,12 +1114,7 @@ julia> findmin(A, dims=2)
 ([1.0; 3.0;;], CartesianIndex{2}[CartesianIndex(1, 1); CartesianIndex(2, 1);;])
 ```
 """
-function findmin(A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("findmin")
-    end
-    _findmin(A, dims)
-end
+findmin(A::AbstractArray; dims::D=:) where {D} = _findmin(A, dims)
 _findmin(A, dims::D) where {D} = _findmin(identity, A, dims)
 
 """
@@ -1143,12 +1137,7 @@ julia> findmin(abs2, A, dims=2)
 ([1.0; 0.25;;], CartesianIndex{2}[CartesianIndex(1, 1); CartesianIndex(2, 1);;])
 ```
 """
-function findmin(f, A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("findmin")
-    end
-    return _findmin(f, A, dims)
-end
+findmin(f, A::AbstractArray; dims::D=:) where {D} = _findmin(f, A, dims)
 
 function _findmin(f, A, region::D) where {D}
     ri = reduced_indices0(A, region)
@@ -1198,12 +1187,7 @@ julia> findmax(A, dims=2)
 ([2.0; 4.0;;], CartesianIndex{2}[CartesianIndex(1, 2); CartesianIndex(2, 2);;])
 ```
 """
-function findmax(A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("findmax")
-    end
-    return _findmax(A, dims)
-end
+findmax(A::AbstractArray; dims::D=:) where {D} = _findmax(A, dims)
 _findmax(A, dims::D) where {D} = _findmax(identity, A, dims)
 
 """
@@ -1226,12 +1210,7 @@ julia> findmax(abs2, A, dims=2)
 ([1.0; 4.0;;], CartesianIndex{2}[CartesianIndex(1, 1); CartesianIndex(2, 2);;])
 ```
 """
-function findmax(f, A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("findmax")
-    end
-    return _findmax(f, A, dims)
-end
+findmax(f, A::AbstractArray; dims::D=:) where {D} = _findmax(f, A, dims)
 
 function _findmax(f, A, region::D) where {D}
     ri = reduced_indices0(A, region)
@@ -1282,13 +1261,7 @@ julia> argmin(A, dims=2)
  CartesianIndex(2, 1)
 ```
 """
-function argmin(A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("argmin")
-    end
-    return findmin(A; dims=dims)[2]
-end
-
+argmin(A::AbstractArray; dims::D=:) where {D} = findmin(A; dims=dims)[2]
 
 """
     argmax(A; dims) -> indices
@@ -1313,9 +1286,4 @@ julia> argmax(A, dims=2)
  CartesianIndex(2, 2)
 ```
 """
-function argmax(A::AbstractArray; dims::D=:) where {D}
-    if isempty(A) && (dims==:)
-        _error_findminmax_empty("argmax")
-    end
-    return findmax(A; dims=dims)[2]
-end
+argmax(A::AbstractArray; dims::D=:) where {D} = findmax(A; dims=dims)[2]

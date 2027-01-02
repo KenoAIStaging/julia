@@ -466,6 +466,19 @@ end
     @test argmax(sum, Iterators.product(1:5, 1:5)) == (5, 5)
 end
 
+@testset "$f of an empty collection (#46861)" for (f, s) in
+        ((findmin, "minimum"), (argmin, "minimum"), (findmax, "maximum"), (argmax, "maximum"))
+    # the whole message: it must not recommend `init`, which these functions don't accept
+    err = ArgumentError("finding the $s of an empty collection is not allowed")
+    for itr in (Int[], Union{}[], zeros(0, 2), (), (;), Dict{Int,Int}())
+        @test_throws err f(itr)
+    end
+    @test_throws err f(Int[]; dims=:)
+    @test_throws err f(abs, Int[])
+    @test_throws err f(abs, 1:0)
+    @test_throws "collection slices must be non-empty" f(Int[]; dims=1)
+end
+
 # any & all
 
 @test @inferred(Union{Missing,Bool}, any([])) == false
