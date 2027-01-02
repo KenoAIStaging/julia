@@ -590,8 +590,8 @@ Test whether the exponent fields of finite operands with `0 < small <= large` gu
 @inline function atan2_small_ratio(small::Float64, large::Float64)
     # Subnormal exponent fields are zero, making this test conservative.
     # Comparing fields avoids division and subnormal arithmetic.
-    small_exponent = Int(reinterpret(UInt64, small) >> significand_bits(Float64))
-    large_exponent = Int(reinterpret(UInt64, large) >> significand_bits(Float64))
+    small_exponent = (reinterpret(UInt64, small) >> significand_bits(Float64)) % Int
+    large_exponent = (reinterpret(UInt64, large) >> significand_bits(Float64)) % Int
     return large_exponent - small_exponent > ATAN2_RATIO_THRESHOLD(Float64)
 end
 

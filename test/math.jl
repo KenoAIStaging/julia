@@ -2287,9 +2287,14 @@ end;
 @testset "removability of core math functions" begin
     for T = Any[Float16, Float32, Float64]
         @testset let T = T
-            for f = Any[exp, exp2, exp10, expm1]
+            for f = Any[exp, exp2, exp10, expm1, atan, atanpi]
                 @testset let f = f
                     @test Core.Compiler.is_removable_if_unused(Base.infer_effects(f, (T,)))
+                end
+            end
+            for f = Any[atan, atanpi]
+                @testset let f = f
+                    @test Core.Compiler.is_removable_if_unused(Base.infer_effects(f, (T,T)))
                 end
             end
         end
