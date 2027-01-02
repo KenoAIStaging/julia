@@ -565,7 +565,7 @@ function _test_atomic_setonce_replace(T, initial, desired)
     end
 end
 
-# AtomicMemoryRefs reject ordinary indexing and their atomic macros convert stored values.
+# AtomicMemoryRefs reject ordinary stores and their atomic macros convert stored values.
 @testset "atomic indexing with AtomicMemoryRef" begin
     ref = memoryref(AtomicMemory{Int}(undef, 1))
     @test_throws CanonicalIndexError ref[] = 1
@@ -583,6 +583,27 @@ end
     @test isassigned(ref)
     @test (@atomiconce ref[] = Int8(2)) === false
     @test (@atomic ref[]) == BigInt(1)
+
+    mem = AtomicMemory{Int}(undef, 3)
+    for i in eachindex(mem)
+        @atomic mem[i] = i
+    end
+    ref = memoryref(mem, 2)
+    @test (@atomic ref[] += 1) === 3
+    @test (@atomic :monotonic ref[] -= 1) === 2
+    @test (@atomic ref[] max 7) === (2 => 7)
+    @test (@atomic :acquire_release min(ref[], 5)) === (7 => 5)
+    @test mem == [1, 5, 3]
+    @test_throws ConcurrencyViolationError @atomic :not_atomic ref[]
+    @test_throws ConcurrencyViolationError @atomic :not_atomic ref[] += 1
+
+    ref = memoryref(AtomicMemory{Int}(undef, 0))
+    @test_throws BoundsError @atomic ref[]
+    @test_throws BoundsError @atomic ref[] = 1
+    @test_throws BoundsError @atomic ref[] += 1
+    @test_throws BoundsError @atomicswap ref[] = 1
+    @test_throws BoundsError @atomicreplace ref[] 1 => 2
+    @test_throws BoundsError @atomiconce ref[] = 1
 end
 
 @testset "@atomic with AtomicMemory" begin

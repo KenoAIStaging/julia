@@ -489,7 +489,7 @@ function replaceindex_atomic!(
     )
 end
 
-# AtomicMemoryRefs may only be accessed through the atomic indexing operations.
+# AtomicMemoryRefs may only be stored to through the atomic indexing operations.
 setindex!(ref::AtomicMemoryRef, x) = throw(CanonicalIndexError("setindex!", typeof(ref)))
 
 # The following methods support using an AtomicMemoryRef as the indexed operand
@@ -527,6 +527,11 @@ function setindexonce_atomic!(
 ) where {T}
     @_propagate_inbounds_meta
     return setindexonce_atomic!(ref, success_order, fail_order, convert(T, value)::T)
+end
+
+function modifyindex_atomic!(ref::AtomicMemoryRef, order::Symbol, op, val)
+    @_propagate_inbounds_meta
+    return Core.memoryrefmodify!(ref, op, val, order, @_boundscheck)
 end
 
 function swapindex_atomic!(ref::AtomicMemoryRef{T}, order::Symbol, value::T) where {T}
