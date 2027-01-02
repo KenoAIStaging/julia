@@ -96,6 +96,10 @@ f(y) = [x for x in y]
     standard ones) on type-inference. Use [`Base.@nospecializeinfer`](@ref) together with
     `@nospecialize` to additionally suppress inference.
 
+!!! compat "Julia 1.14"
+    Before Julia 1.14, `@nospecialize(x) = 1` is accepted, but has no effect.
+    Use `@nospecialize(x = 1)` to support older versions.
+
 # Examples
 
 ```jldoctest; setup = :(using InteractiveUtils)
