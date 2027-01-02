@@ -127,13 +127,15 @@ This pass is used to propagate Julia-specific address spaces through operations 
 * Class Name: `JuliaLICMPass`
 * Opt Name: `loop(JuliaLICM)`
 
-This pass is used to hoist Julia-specific intrinsics out of loops. Specifically, it performs the following transformations:
+This pass is used to hoist Julia-specific intrinsics and some loads out of loops. Specifically, it performs the following transformations:
 1. Hoist `gc_preserve_begin` and sink `gc_preserve_end` out of loops when the preserved objects are loop-invariant.
    1. Since objects preserved within a loop are likely preserved for the duration of the loop, this transformation can reduce the number of `gc_preserve_begin`/`gc_preserve_end` pairs in the IR. This makes it easier for the `LateLowerGCPass` to identify where particular objects are preserved.
 2. Hoist write barriers with invariant objects
    1. Here we assume that there are only two generations that an object can be a part of. Given that, a write barrier needs to only execute once for any pair of the same object. Thus, we can hoist write barriers out of loops when the object being written to is loop-invariant.
 3. Hoist allocations out of loops when they do not escape the loop
    1. We use a very conservative definition of escape here, the same as the one used in `AllocOptPass`. This transformation can reduce the number of allocations in the IR, even when an allocation escapes the function altogether.
+4. Hoist loads of GC pointers from arguments that are passed by pointer
+   1. Such an argument is constant during the call, and its type determines what each of its GC pointers points to. The metadata of these loads (e.g. `!dereferenceable`) is thus valid on every path, and is kept even if the load is hoisted out of a conditional. LLVM's own LICM would drop it, and then could not hoist the loads through the pointer, such as that of the data pointer of a `Memory`.
 
 !!! note
 
