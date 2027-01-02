@@ -635,6 +635,24 @@ julia> canonicalize(t2-t1) # creates a CompoundPeriod
 149 weeks, 6 days, 17 hours, 2 minutes
 ```
 
+A compound period can be multiplied and divided by a real number. As with a single [`Period`](@ref),
+each of the resulting periods must have an integer value; otherwise, an [`InexactError`](@ref) is thrown.
+
+```jldoctest
+julia> cp = Year(2) + Day(4)
+2 years, 4 days
+
+julia> 3 * cp
+6 years, 12 days
+
+julia> cp / 2
+1 year, 2 days
+```
+
+!!! compat "Julia 1.15"
+    Multiplication and division of a [`Dates.CompoundPeriod`](@ref) by a real number require
+    at least Julia 1.15.
+
 ## Rounding
 
 [`Date`](@ref), [`DateTime`](@ref), and [`Timestamp`](@ref Dates.Timestamp) values can be rounded
