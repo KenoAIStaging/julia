@@ -550,7 +550,9 @@ static BOOL WINAPI sigint_handler(DWORD wsig) //This needs winapi types to guara
 // a fatal second-chance access violation under a debugger. A vectored handler
 // avoids that, and -- because the safepoint page is precisely identified by
 // jl_addr_is_safepoint -- it is safe to claim the fault here while passing every
-// other exception through to the normal SEH/frame-handler machinery.
+// other exception through to the normal SEH/frame-handler machinery. It also
+// doesn't depend on that machinery finding a handler: Windows may fail to walk
+// the stack of JIT-compiled code, and then ends the process without a message.
 static LONG WINAPI jl_safepoint_exception_handler(struct _EXCEPTION_POINTERS *ExceptionInfo)
 {
     if (ExceptionInfo->ExceptionRecord->ExceptionFlags != 0)
@@ -590,9 +592,11 @@ LONG WINAPI jl_exception_handler(struct _EXCEPTION_POINTERS *ExceptionInfo)
             break;
         case EXCEPTION_ACCESS_VIOLATION:
             // Safepoint page faults are serviced first-chance by
-            // jl_safepoint_exception_handler (a vectored handler), so they must
-            // never reach this top-level filter.
-            assert(!jl_addr_is_safepoint(ExceptionInfo->ExceptionRecord->ExceptionInformation[1]));
+            // jl_safepoint_exception_handler. But that is not registered with
+            // `--handle-signals=no`, where __julia_personality still brings
+            // the faults of Julia code here.
+            if (jl_safepoint_exception_handler(ExceptionInfo) == EXCEPTION_CONTINUE_EXECUTION)
+                return EXCEPTION_CONTINUE_EXECUTION;
             if (jl_get_safe_restore()) {
                 jl_throw_in_ctx(NULL, NULL, ExceptionInfo->ContextRecord);
                 return EXCEPTION_CONTINUE_EXECUTION;
