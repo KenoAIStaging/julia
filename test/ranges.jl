@@ -3009,4 +3009,7 @@ end
     r2 = 'α':2:'ω'
     @test Base.RangeStepStyle(r) === Base.RangeStepRegular()
     @test Base.RangeStepStyle(r2) === Base.RangeStepRegular()
+    for s in (r, r2, 'z':-3:'a'), c in 'A':'ϡ'
+        @test findfirst(==(c), s) === findfirst(==(c), collect(s))
+    end
 end

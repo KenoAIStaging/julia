@@ -591,6 +591,11 @@ a = Dates.Time(23, 1, 1)
     @test Base.RangeStepStyle(mr) === Base.RangeStepIrregular()
     m36 = mr[36+1]
     @test findfirst(isequal(m36), mr) == findfirst(isequal(m36), collect(mr))
+    @test findlast(==(m36), mr) == 36+1
+    @test findfirst(==(m36 + Day(1)), mr) === nothing
+    # the distance between the months isn't constant, nor is the day
+    er = Date(2024,1,31):Month(-1):Date(2023,1,31)
+    @test [findfirst(==(d), er) for d in er] == eachindex(er)
     # but days etc. are regular
     dr = Date(2020,03,27):Day(1):Date(2021,03,21)
     @test Base.RangeStepStyle(dr) === Base.RangeStepRegular()
@@ -652,15 +657,5 @@ end
     @test findfirst(==(Date(2026, 1, 2)), Date(2026, 1, 1):Day(2):Date(2026, 1, 31)) === nothing
     @test findfirst(==(DateTime(2026, 1, 1, 0, 30)), DateTime(2026, 1, 1):Hour(1):DateTime(2026, 1, 2)) === nothing
 end
-
-# https://github.com/JuliaLang/julia/issues/35203
-yr = Date(1852):Year(4):Date(1940)
-@test Base.RangeStepStyle(yr) === Base.RangeStepIrregular()
-y21 = yr[21+1]
-@test findfirst(isequal(y21), yr) == findfirst(isequal(y21), collect(yr))
-mr = Date(1998,8,7):Month(1):Date(2001,9,11)
-@test Base.RangeStepStyle(mr) === Base.RangeStepIrregular()
-m36 = mr[36+1]
-@test findfirst(isequal(m36), mr) == findfirst(isequal(m36), collect(mr))
 
 end  # RangesTest module
