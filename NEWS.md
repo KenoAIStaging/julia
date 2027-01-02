@@ -46,6 +46,8 @@ Compiler/Runtime improvements
 * Julia now starts much faster when loading a system image, even when it is very large, and many
   pages of the image can be shared between processes, reducing memory consumption on machines
   running many instances of Julia ([#64840]).
+* The new `JULIA_COMPRESS_PKGIMAGES` environment variable makes precompilation write package
+  images with a zstd-compressed heap, trading load time for disk space ([#64668]).
 
 Command-line option changes
 ---------------------------
@@ -56,8 +58,6 @@ Command-line option changes
 * `--code-coverage=@<paths>` and `--track-allocation=@<paths>` accept a list of paths ([#54698]).
 * The experimental `--trim` option has been removed. Existing trim support is still available
   via the new `Compiler.collect_and_infer_code` and `Compiler.write_image!` APIs and via JuliaC.jl
-* The new `JULIA_COMPRESS_PKGIMAGES` environment variable makes precompilation write package
-  images with a zstd-compressed heap, trading load time for disk space ([#58945]).
 
 Multi-threading changes
 -----------------------

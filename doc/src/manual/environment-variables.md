@@ -594,6 +594,11 @@ and only the parts that are used are read. Compression therefore trades load tim
 for disk space. Loading accepts both kinds of image regardless of this setting, and
 changing it does not make existing caches stale.
 
+Only package images with native code are compressed. Packages for which no native code is
+generated, and all packages with `--pkgimages=no`, are always written uncompressed.
+
+!!! compat "Julia 1.15"
+    This environment variable requires Julia 1.15 or later.
 
 ## Debugging and profiling
 
