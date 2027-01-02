@@ -535,6 +535,38 @@ end
     end
 end
 
+# Temporary paths with a relative parent are removed even if the working directory changes
+@testset "mktemp/dir cleanup after changing the working directory" begin
+    mktempdir() do d
+        # at exit
+        paths = child_eval("""
+            cd($(repr(d)))
+            names = [mktemp("")[1], mktemp(".")[1], mktempdir("."), tempname(".")]
+            touch(names[4])
+            @assert !any(isabspath, names) && all(ispath, names)
+            cd("..")
+            joinpath.($(repr(d)), names)
+            """)
+        @test length(paths) == 4
+        @test !any(ispath, paths)
+
+        # on completion of the function, which also leaves nothing in the cleanup list
+        with_temp_cleanup(3) do
+            for (f, parent) in ((mktemp, ""), (mktemp, "."), (mktempdir, "."))
+                cd(d) do
+                    f(parent) do path, _...
+                        @test !isabspath(path)
+                        @test ispath(joinpath(d, path))
+                        cd("..")
+                    end
+                end
+                @test isempty(readdir(d))
+                @test isempty(TEMP_CLEANUP)
+            end
+        end
+    end
+end
+
 @testset "mktempdir() permissions correction" begin
     # Test that `mktempdir()` with children with weird permissions get cleared
     # before we would delete the directory

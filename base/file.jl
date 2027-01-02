@@ -679,7 +679,12 @@ const TEMP_CLEANUP_MAX = Ref(1024)
 const TEMP_CLEANUP = Dict{String,Bool}()
 const TEMP_CLEANUP_LOCK = ReentrantLock()
 
+# The working directory can change before the cleanup, so it needs an absolute path.
+# Don't normalize it: removing `..` can change what a path with symlinks refers to.
+temp_cleanup_path(path::AbstractString) = isabspath(path) ? path : joinpath(pwd(), path)
+
 function temp_cleanup_later(path::AbstractString; asap::Bool=false)
+    path = temp_cleanup_path(path)
     @lock TEMP_CLEANUP_LOCK begin
     # each path should only be inserted here once, but if there
     # is a collision, let !asap win over asap: if any user might
@@ -694,6 +699,7 @@ function temp_cleanup_later(path::AbstractString; asap::Bool=false)
 end
 
 function temp_cleanup_forget(path::AbstractString)
+    path = temp_cleanup_path(path)
     @lock TEMP_CLEANUP_LOCK delete!(TEMP_CLEANUP, path)
     nothing
 end
@@ -842,10 +848,7 @@ end
 
 function mktemp(parent::AbstractString=tempdir(); cleanup::Bool=true)
     filepath = _win_mkstemp(parent)
-    if cleanup
-        abspath = isabspath(parent) ? filepath : joinpath(pwd(), filepath)
-        temp_cleanup_later(abspath)
-    end
+    cleanup && temp_cleanup_later(filepath)
     return (filepath, Base.open(filepath, "r+"))
 end
 
@@ -856,10 +859,7 @@ function mktemp(parent::AbstractString=tempdir(); cleanup::Bool=true)
     filepath = joinpath(parent, temp_prefix * "XXXXXX")
     p = ccall(:mkstemp, Int32, (Cstring,), filepath) # modifies filepath
     systemerror(:mktemp, p == -1)
-    if cleanup
-        abspath = isabspath(parent) ? filepath : joinpath(pwd(), filepath)
-        temp_cleanup_later(abspath)
-    end
+    cleanup && temp_cleanup_later(filepath)
     return (filepath, fdio(p, true))
 end
 
@@ -975,17 +975,18 @@ See also: [`mktempdir`](@ref).
 """
 function mktemp(fn::Function, parent::AbstractString=tempdir())
     (tmp_path, tmp_io) = mktemp(parent)
+    cleanup_path = temp_cleanup_path(tmp_path) # before `fn` can change the working directory
     try
         fn(tmp_path, tmp_io)
     finally
-        temp_cleanup_forget(tmp_path)
+        temp_cleanup_forget(cleanup_path)
         try
             close(tmp_io)
-            ispath(tmp_path) && rm(tmp_path)
+            ispath(cleanup_path) && rm(cleanup_path)
         catch ex
             @error "mktemp cleanup" _group=:file exception=(ex, catch_backtrace())
             # might be possible to remove later
-            temp_cleanup_later(tmp_path, asap=true)
+            temp_cleanup_later(cleanup_path, asap=true)
         end
     end
 end
@@ -1004,19 +1005,20 @@ See also: [`mktemp`](@ref), [`mkdir`](@ref).
 function mktempdir(fn::Function, parent::AbstractString=tempdir();
     prefix::AbstractString=temp_prefix)
     tmpdir = mktempdir(parent; prefix=prefix)
+    cleanup_path = temp_cleanup_path(tmpdir) # before `fn` can change the working directory
     try
         fn(tmpdir)
     finally
-        temp_cleanup_forget(tmpdir)
+        temp_cleanup_forget(cleanup_path)
         try
-            if ispath(tmpdir)
-                prepare_for_deletion(tmpdir)
-                rm(tmpdir, recursive=true)
+            if ispath(cleanup_path)
+                prepare_for_deletion(cleanup_path)
+                rm(cleanup_path, recursive=true)
             end
         catch ex
             @error "mktempdir cleanup" _group=:file exception=(ex, catch_backtrace())
             # might be possible to remove later
-            temp_cleanup_later(tmpdir, asap=true)
+            temp_cleanup_later(cleanup_path, asap=true)
         end
     end
 end
