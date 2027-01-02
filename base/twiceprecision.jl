@@ -249,6 +249,8 @@ function twiceprecision(val::TwicePrecision{T}, nb::Integer) where {T<:IEEEFloat
 end
 
 nbitslen(r::StepRangeLen) = nbitslen(eltype(r), length(r), r.offset)
+# At least one significant bit must remain in the high part. If it is the only one,
+# the product with any index up to `2^precision(T)` is exact.
 nbitslen(::Type{T}, len, offset) where {T<:IEEEFloat} =
     min(precision(T) - 1, nbitslen(len, offset))
 # The +1 here is for safety, because the precision of the significand
@@ -704,6 +706,9 @@ function _linspace(start::T, stop::T, len::Integer) where {T<:IEEEFloat}
     # preventing overflow in ref_hi+(i-offset)*step_hi
     m, k = prevfloat(floatmax(T)), max(imin-1, len-imin)
     step_hi_pre = clamp(step, max(-(m+ref)/k, (-m+ref)/k), min((m-ref)/k, (m+ref)/k))
+    # `step_lo` is fitted to the endpoints, which also makes up for the rounding of the
+    # products with `step_hi` there. But it is a rounded value itself, so it has to be
+    # small: keep half of the bits in `step_hi`, however long the range is.
     nb = min(cld(precision(T), 2), nbitslen(len, imin))
     step_hi = truncbits(step_hi_pre, nb)
     x1_hi, x1_lo = add12((1-imin)*step_hi, ref)
