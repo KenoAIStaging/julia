@@ -1612,6 +1612,36 @@ end
     @test_throws UndefVarError test_mod.f_kwdef_sp_undet(1)
 end
 
+@testset "`@isdefined` of a static parameter in the signature" begin
+    # There, the static parameter is a TypeVar
+    for ev in (fl_eval, jl_eval)
+        @test ev(Module(), """
+        f(x::Val{T}, y::Val{@isdefined(T)}) where {T} = T
+        f(Val(1), Val(true))
+        """) === 1
+        # In the bound of another static parameter
+        @test ev(Module(), """
+        f(x::T, y::S) where {T, S<:Val{@isdefined(T)}} = (T, S)
+        f(1, Val(true))
+        """) === (Int, Val{true})
+        # Optional and keyword arguments
+        @test ev(Module(), """
+        f(x::Val{T}, y::Val{@isdefined(T)}=Val(true); k::Val{@isdefined(T)}=Val(true)) where {T} = T
+        (f(Val(1)), f(Val(1), Val(true); k=Val(true)))
+        """) === (1, 1)
+        # Local functions. `g` and `h` use `T` of the outer function; only `g` captures it
+        @test ev(Module(), """
+        function f(::Type{T}) where {T}
+            g(x::Val{@isdefined(T)}) = T
+            h(x::Val{@isdefined(T)}) = 2
+            k(x::Val{S}, y::Val{@isdefined(S)}) where {S} = (S, T)
+            (g(Val(true)), h(Val(true)), k(Val(3), Val(true)))
+        end
+        f(Int)
+        """) === (Int, 2, (3, Int))
+    end
+end
+
 @testset "anonymous static parameters" begin
     # `where _` declares a static parameter which can never be referenced. In the
     # old edition, it is mangled into an unused (but nameable) type variable for

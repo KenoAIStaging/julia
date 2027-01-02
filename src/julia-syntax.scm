@@ -301,6 +301,8 @@
   (cond ((symbol? e)      (lookup e renames e))
         ((or (not (pair? e)) (quoted? e))  e)
         ((memq (car e) '(-> function scope-block)) e)
+        ;; the typevar always has a value, and `isdefined` doesn't accept its ssavalue
+        ((and (eq? (car e) 'isdefined) (assq (cadr e) renames)) '(true))
         (else
          (cons (car e)
                (map (lambda (x) (replace-vars x renames))

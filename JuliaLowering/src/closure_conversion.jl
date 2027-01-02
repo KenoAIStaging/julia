@@ -448,6 +448,9 @@ function _convert_closures(ctx::ClosureConversionCtx, ex)
             ex
         elseif (b = get_binding(ctx, ex[1]); b.kind === :global)
             @ast ctx ex [:call "isdefinedglobal"::core b.mod::value b.name::symbol]
+        elseif b.kind === :typevar || (ctx.lifted && haskey(ctx.sp_typevars, b.id))
+            # A static parameter in a signature is a TypeVar, which always has a value
+            @ast ctx ex true::value
         elseif !b.is_captured
             ex
         elseif is_boxed(b)
