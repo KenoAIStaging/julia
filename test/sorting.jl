@@ -1195,6 +1195,18 @@ end
     @test cnt[] <= 12999
 end
 
+@testset "By is not called if there is nothing to compare" begin
+    by = _ -> error("by should not be called")
+    @test issorted([]; by)
+    @test issorted([1]; by)
+    for v in (Int[], 1:0)
+        @test searchsortedfirst(v, 1; by) === 1
+        @test searchsortedlast(v, 1; by) === 0
+        @test searchsorted(v, 1; by) === 1:0
+        @test !insorted(1, v; by)
+    end
+end
+
 # Pathologize 0 is a noop, pathologize 3 is fully pathological
 function pathologize!(x, level)
     Base.require_one_based_indexing(x)
