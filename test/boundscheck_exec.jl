@@ -470,4 +470,31 @@ inbounds_copyto!(a, b, c, d, e, f) = @inbounds copyto!(a, b, c, d, e, f)
     @test_throws ArgumentError inbounds_copyto!(zeros(3), CartesianIndices((1:0,)), zeros(3), CartesianIndices((1:2,)))
 end
 
+@testset "Memory methods propagate @inbounds" begin
+    inbounds_setindex!(m, x, i, j) = (@inbounds m[i, j] = x; m)
+    inbounds_memoryref(m, i) = @inbounds GenericMemoryRef(m, i)
+    m = Memory{Int}(1:2)
+    @test inbounds_setindex!(m, 3, 2, 1) == [1, 3]
+    @test inbounds_memoryref(m, 2)[] == 3
+    @test inbounds_memoryref(memoryref(m), 2)[] == 3
+    if bc_opt == bc_on
+        @test_throws BoundsError inbounds_setindex!(m, 0, 3, 1)
+        @test_throws BoundsError inbounds_setindex!(m, 0, 1, 2)
+        @test_throws BoundsError inbounds_memoryref(m, 3)
+        @test_throws BoundsError inbounds_memoryref(memoryref(m), 3)
+    else
+        @test !contains(sprint(code_llvm, inbounds_setindex!, (Memory{Int}, Int, Int, Int)), "unreachable")
+        @test !contains(sprint(code_llvm, inbounds_memoryref, (Memory{Int}, Int)), "unreachable")
+        @test !contains(sprint(code_llvm, inbounds_memoryref, (MemoryRef{Int}, Int)), "unreachable")
+    end
+    # without `@inbounds` the checks stay
+    if bc_opt != bc_off
+        @test_throws BoundsError m[3, 1] = 0
+        @test_throws BoundsError m[1, 2] = 0
+        @test_throws BoundsError GenericMemoryRef(m, 3)
+        @test_throws BoundsError GenericMemoryRef(memoryref(m), 3)
+        @test m == [1, 3]
+    end
+end
+
 end
