@@ -73,8 +73,7 @@ struct _InitialValue end
     BottomRF(rf) -> rf′
 
 "Bottom" reducing function.  This is a thin wrapper around the `op` argument
-passed to `foldl`-like functions, and any mapping of the elements (see
-`_mappingrf`), for handling the initial invocation to call
+passed to `foldl`-like functions for handling the initial invocation to call
 [`reduce_first`](@ref).
 """
 struct BottomRF{T}
@@ -98,15 +97,17 @@ end
 
 @inline (op::MappingRF)(acc, x) = op.rf(acc, op.f(x))
 
-"""
-    _mappingrf(f, rf) -> rf′
-
-Same as `MappingRF(f, rf)`, except that a mapping applied directly to a `BottomRF`
-goes inside it, so that its `reduce_first` and `reduce_empty` calls reach
-`mapreduce_first` and `mapreduce_empty` with the bare `f` and `op`.
-"""
-_mappingrf(f::F, rf) where {F} = MappingRF(f, rf)
-_mappingrf(f::F, rf::BottomRF) where {F} = BottomRF(MappingRF(f, rf.rf))
+# A mapping directly around a `BottomRF` calls `mapreduce_first` and `mapreduce_empty` (see
+# `reduce_empty`) with the bare `f` and `op`. The wrappers are not swapped for this, as in
+# `BottomRF(MappingRF(f, op))`, because the type of `f` must not be nested more deeply here
+# than in the `Generator` that `f` comes from: if `f` calls another reduction, inference
+# takes that for a recursion with growing types, and infers `Any`. Inference also gives up
+# early on a recursion through a call that matches several methods (#64493). So this is one
+# method, and not two of which both match if the type of `acc` is not known.
+@inline function (op::MappingRF{<:Any,<:BottomRF})(acc, x)
+    acc isa _InitialValue && return mapreduce_first(op.f, _bottom_op(op.rf), x)
+    return op.rf.rf(acc, op.f(x))
+end
 
 """
     FilteringRF(f, rf) -> rf′
@@ -163,7 +164,7 @@ _xfadjoint_unwrap(itr) = itr, identity
 function _xfadjoint_unwrap(itr::Generator)
     itr′, wrap = _xfadjoint_unwrap(itr.iter)
     itr.f === identity && return itr′, wrap
-    return itr′, wrap ∘ Fix1(_mappingrf, itr.f)
+    return itr′, wrap ∘ Fix1(MappingRF, itr.f)
 end
 function _xfadjoint_unwrap(itr::Filter)
     itr′, wrap = _xfadjoint_unwrap(itr.itr)
@@ -222,6 +223,10 @@ struct FlipArgs{F}
 end
 
 @inline (f::FlipArgs)(x, y) = f.f(y, x)
+
+# the `op` as passed to `mapfoldl` or `mapfoldr`
+_bottom_op(rf::BottomRF) = rf.rf
+_bottom_op(rf::BottomRF{<:FlipArgs}) = rf.rf.f
 
 """
     mapfoldr(f, op, itr; [init])
@@ -368,7 +373,7 @@ reduce_empty(::typeof(mul_prod), ::Type{T}) where {T<:BitUnsignedSmall} = one(UI
 
 reduce_empty(op::BottomRF, ::Type{T}) where {T} = reduce_empty(op.rf, T)
 reduce_empty(op::MappingRF, ::Type{T}) where {T} = mapreduce_empty(op.f, op.rf, T)
-reduce_empty(op::MappingRF{<:Any,<:FlipArgs}, ::Type{T}) where {T} = mapreduce_empty(op.f, op.rf.f, T)
+reduce_empty(op::MappingRF{<:Any,<:BottomRF}, ::Type{T}) where {T} = mapreduce_empty(op.f, _bottom_op(op.rf), T)
 reduce_empty(op::FilteringRF, ::Type{T}) where {T} = reduce_empty(op.rf, T)
 reduce_empty(op::FlatteningRF, ::Type{T}) where {T} = reduce_empty(op.rf, eltype(T))
 reduce_empty(op::FlipArgs, ::Type{T}) where {T} = reduce_empty(op.f, T)
@@ -432,8 +437,6 @@ reduce_first(::typeof(mul_prod), x::BitSignedSmall)   = Int(x)
 reduce_first(::typeof(mul_prod), x::BitUnsignedSmall) = UInt(x)
 reduce_first(::typeof(vcat), x) = vcat(x)
 reduce_first(::typeof(hcat), x) = hcat(x)
-reduce_first(op::MappingRF, x) = mapreduce_first(op.f, op.rf, x)
-reduce_first(op::MappingRF{<:Any,<:FlipArgs}, x) = mapreduce_first(op.f, op.rf.f, x)
 reduce_first(op::FlipArgs, x) = reduce_first(op.f, x)
 
 """

@@ -107,6 +107,8 @@ Base.mapreduce_first(::typeof(abs), ::typeof(+), ::MapReduceFirstTag) = 0
 @test mapfoldl(abs, +, [MapReduceFirstTag()]) === 0
 @test mapfoldr(abs, +, [MapReduceFirstTag()]) === 0
 @test foldl(+, Iterators.map(abs, [MapReduceFirstTag()])) === 0
+@test foldr(+, Iterators.map(abs, [MapReduceFirstTag()])) === 0
+@test foldl(+, Iterators.map(abs, Iterators.filter(!isnothing, [nothing, MapReduceFirstTag()]))) === 0
 
 # mapreduce() type stability
 @test typeof(mapreduce(*, +, Int8[10])) ===
@@ -831,6 +833,8 @@ end
     @test [x for x in P] == C
 end
 
+leaftype64493(x::Number) = typeof(x)
+leaftype64493(x::Tuple) = mapreduce(leaftype64493, promote_type, x; init=Bool)
 @testset "type-stability for nested reductions" begin
     nested_count(v) = maximum(count(!iszero, v .* i) for i in 1:3)
     @test Base.infer_return_type(nested_count, (Vector{Float64},)) === Int
@@ -838,8 +842,19 @@ end
     @test Base.infer_return_type(nested_sum, (Vector{Float64},)) === Float64
     nested_prod(v) = maximum(prod(v .* i; init = 1.0) for i in 1:3)
     @test Base.infer_return_type(nested_prod, (Vector{Float64},)) === Float64
+    nested_gen(v) = sum(sum(a * b for b in v) for a in v)
+    @test Base.infer_return_type(nested_gen, (Vector{Float64},)) === Float64
+    nested_gen3(v) = maximum(sum(prod(a + b + c for c in v) for b in v) for a in v)
+    @test Base.infer_return_type(nested_gen3, (Vector{Float64},)) === Float64
+    nested_gen_init(v) = sum(sum(a * b for b in v; init = 0.0) for a in v; init = 0.0)
+    @test Base.infer_return_type(nested_gen_init, (Vector{Float64},)) === Float64
+    nested_foldr(v) = foldr(+, Iterators.map(a -> foldr(+, Iterators.map(b -> a * b, v)), v))
+    @test Base.infer_return_type(nested_foldr, (Vector{Float64},)) === Float64
+    @test @inferred(leaftype64493((1, (2.0f0, (3, 4.0))))) === Float64
     v = [1.0, 2.0, 0.0]
     @test nested_count(v) == 2
     @test nested_sum(v) == sum(v)^2
+    @test nested_gen(v) == nested_gen_init(v) == nested_foldr(v) == sum(v)^2
+    @test nested_gen3(v) == 204.0
     @test nested_prod(v) == 0.0
 end
