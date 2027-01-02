@@ -799,6 +799,10 @@ end
         @test_throws ArgumentError hex2bytes(GenericString("ĀĀ"))
     end
 
+    # The result type is known even if the type of the input is not
+    @test Base.infer_return_type(hex2bytes, Tuple{AbstractString}) == Vector{UInt8}
+    @test Base.infer_return_type(hex2bytes, Tuple{Any}) == Vector{UInt8}
+
     @testset "Issue 23161" begin
         arr = b"0123456789abcdefABCDEF"
         arr1 = Vector{UInt8}(undef, length(arr) >> 1)

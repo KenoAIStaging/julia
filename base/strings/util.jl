@@ -1246,7 +1246,7 @@ end
 # UTF-8 strings are decoded via their codeunits, since a non-ASCII character consists
 # only of bytes >= 0x80, which are rejected as hex digits.
 function hex2bytes(s::UTF8String)
-    len = ncodeunits(s)
+    len = ncodeunits(s)::Int
     return hex2bytes_len!(Vector{UInt8}(undef, len >> 1), codeunits(s), len)
 end
 
