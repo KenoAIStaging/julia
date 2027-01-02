@@ -29,7 +29,13 @@ iterable type.
 ```@docs
 Base.iterate
 Base.IteratorSize
+Base.SizeUnknown
+Base.HasLength
+Base.HasShape
+Base.IsInfinite
 Base.IteratorEltype
+Base.EltypeUnknown
+Base.HasEltype
 Base.Generator
 ```
 

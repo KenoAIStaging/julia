@@ -82,7 +82,7 @@ struct HasLength <: IteratorSize end
     HasShape{N} <: IteratorSize
 
 Singleton type returned by [`IteratorSize`](@ref) for iterators with a known length
-plus a notion of multidimensional shape (as for an array).  `N` should give the number of dimensions,
+plus a notion of multidimensional shape (as for an array). `N` is the number of dimensions,
 and the [`axes`](@ref) function is valid for the iterator.
 """
 struct HasShape{N} <: IteratorSize end
@@ -146,7 +146,7 @@ struct EltypeUnknown <: IteratorEltype end
     HasEltype <: IteratorEltype
 
 Singleton type returned by [`IteratorEltype`](@ref) for iterators whose element
-type known and returned by [`eltype`](@ref).
+type is known and returned by [`eltype`](@ref).
 """
 struct HasEltype <: IteratorEltype end
 
