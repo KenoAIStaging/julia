@@ -670,4 +670,11 @@ end
         @test convert(NTuple{length(t),StepRange{Int,Int}}, C) == st
         @test convert(NTuple{length(t),OrdinalRange{Int,Int}}, C) == t
     end
+    # the types of the elements may differ, and `Vararg` works with any range type
+    C = CartesianIndices((4, 3:5))
+    @test convert(NTuple{2,UnitRange{Int}}, C) === (1:4, 3:5)
+    @test convert(Tuple{Vararg{StepRange{Int,Int}}}, C) === (1:1:4, 3:1:5)
+    @test convert(Tuple{UnitRange{Int},StepRange{Int,Int}}, C) === (1:4, 3:1:5)
+    @test convert(Tuple{Base.OneTo{Int},UnitRange{Int}}, C) === (Base.OneTo(4), 3:5)
+    @test_throws MethodError convert(NTuple{3,UnitRange{Int}}, C)
 end
