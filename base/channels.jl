@@ -326,7 +326,7 @@ Stacktrace:
 [...]
 ```
 """
-function bind(@nospecialize(c::Channel), @nospecialize(task::Task))
+function bind(@nospecialize(c::Channel), task::Task)
     # the close hook is cleanup: shield it from the constructing scope's
     # cancellation, so a bound channel is closed (and its blocked users
     # released) even when the scope that bound it is cancelled
@@ -364,7 +364,7 @@ function channeled_tasks(n::Int, funcs...; ctypes=fill(Any,n), csizes=fill(0,n))
     return (chnls, tasks)
 end
 
-function close_chnl_on_taskdone(@nospecialize(task::Task), @nospecialize(c::Channel))
+function close_chnl_on_taskdone(t::Task, @nospecialize(c::Channel))
     isopen(c) || return
     lock(c)
     try
@@ -405,7 +405,7 @@ function put!(c::Channel{T}, v; cancel::CancelTokenArg=DEFAULT_CANCEL) where T
 end
 
 # Atomically update channel n_avail, *assuming* we hold the channel lock.
-function _increment_n_avail(@nospecialize(c), @nospecialize(inc))
+function _increment_n_avail(@nospecialize(c), inc)
     # We hold the channel lock so it's safe to non-atomically read and
     # increment c.n_avail_items
     newlen = c.n_avail_items + inc
