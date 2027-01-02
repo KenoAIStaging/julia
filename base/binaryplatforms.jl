@@ -232,7 +232,7 @@ function validate_tags(tags::Dict)
         throw_invalid_key("arch")
     end
     # Validate `os`
-    if tags["os"] ∉ ("linux", "macos", "freebsd", "openbsd", "windows", "wasi", "emscripten", "standalone")
+    if !haskey(platform_names, tags["os"])
         throw_invalid_key("os")
     end
     # Validate `os`/`arch` combination
