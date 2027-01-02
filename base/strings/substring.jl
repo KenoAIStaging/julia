@@ -163,12 +163,18 @@ function getindex(s::SubString, i::Integer)
     @inbounds return getindex(s.string, s.offset + i)
 end
 
-@propagate_inbounds function getindex(s::SubString{String}, i::Int)
+# Decode within the substring, so that a character truncated by its end is not read from the parent.
+@propagate_inbounds function getindex(s::SubString{<:Union{String, StringView}}, i::Int)
     @boundscheck checkbounds(s, i)
     b = @inbounds codeunit(s, i)
     u = UInt32(b) << 24
     between(b, 0x80, 0xf7) || return reinterpret(Char, u)
     return getindex_continued(s, i, u)
+end
+
+@inline function getindex(s::SubString{<:Union{String, StringView}}, i::Integer)
+    @boundscheck checkbounds(s, i)
+    return @inbounds getindex(s, Int(i)::Int)
 end
 
 # `isascii(::AbstractVector)` reduces to `@inbounds codeunit(::SubString{String}, ::Int)`, total.

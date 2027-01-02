@@ -147,6 +147,26 @@
         e2 = @test_throws StringIndexError s2[3]
         @test e2.value.string === s2
         @test e2.value.index == 3
+
+        sv = SubString(Base.StringView(codeunits("αβγ")), 3)  # "βγ"
+        for i in (2, 0x02)
+            ev = @test_throws StringIndexError sv[i]
+            @test ev.value.string === sv
+            @test ev.value.index == 2
+        end
+    end
+
+    @testset "indexing a character truncated by the end of the substring" begin
+        for str in ("aé∀🐨", Base.StringView(codeunits("aé∀🐨"))), n in 1:10
+            s = Base.raw_substring(str, 1, n)
+            copy = String(s)
+            for i in eachindex(copy)
+                @test s[i] === s[UInt8(i)] === copy[i]
+            end
+            @test_throws BoundsError s[n + 1]
+            @test_throws BoundsError s[UInt8(n + 1)]
+            @test_throws BoundsError s[typemax(UInt)]
+        end
     end
 
     let str = "føøbar"
