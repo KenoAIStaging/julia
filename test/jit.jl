@@ -799,12 +799,15 @@ let code = raw"""
     end
     """
     cmd = `$(Base.julia_cmd()) --startup-file=no --depwarn=yes -t4 -e $code`
-    err = IOBuffer()
-    ok = success(pipeline(cmd; stdout=devnull, stderr=err))
-    log = String(take!(err))
-    ok || println(stderr, log)
+    # `stderr` is a file, as a pipe can lose text that several threads write at once, see `jl_uv_puts`
+    ok, log = mktemp() do path, _
+        ok = success(pipeline(pipeline(cmd; stdout=devnull); stderr=path, append=true))
+        return ok, read(path, String)
+    end
+    nwarnings = count("llvmcall with integer pointers is deprecated", log)
+    ok && nwarnings == 50 * 4 || println(stderr, log)
     @test ok
-    @test count("llvmcall with integer pointers is deprecated", log) == 50 * 4
+    @test nwarnings == 50 * 4
 end
 
 sleep(5)  # Avoids problems where we don't respond to Distributed.jl fast enough
