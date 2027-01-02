@@ -974,6 +974,8 @@ end
         # At least some statements should have been found to be statically unreachable
         unopt = code_typed1(f_with_maybe_nonbool_cond, (Int, Bool); optimize=false)
         @test any(j -> unopt.ssavaluetypes[j] === Union{}, 1:length(unopt.code))
+        # These statements are not wrapped in `Const`, which `code_warntype` would print like a type
+        @test !any(@nospecialize(stmt) -> isa(stmt, Core.Const), unopt.code)
 
         # Any GotoIfNot destinations after IRCode conversion should not be statically unreachable
         ircode = first(only(Base.code_ircode(f_with_maybe_nonbool_cond, (Int, Bool); optimize_until="CC: CONVERT")))
