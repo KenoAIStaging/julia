@@ -171,7 +171,7 @@ Standard library changes
 
 * `TOML.parse`, `TOML.parsefile` (and their `try` variants) now accept a `dicttype` keyword
   argument, e.g. `TOML.parse(str; dicttype=OrderedDict{String, Any})`, so parsed tables can
-  preserve key order or use another dictionary implementation. ([#62691]).
+  preserve key order or use another dictionary implementation ([#62691]).
 
 #### UUIDs
 

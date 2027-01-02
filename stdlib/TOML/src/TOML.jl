@@ -37,8 +37,8 @@ The type parameter `dicttype` can be used to make the parser return tables of
 a dictionary type other than `Dict{String, Any}`, for example an
 `OrderedDict{String, Any}` to preserve the order of the keys in the file.
 
-!!! compat "Julia 1.14"
-    The `dicttype` type parameter requires Julia 1.14 or later.
+!!! compat "Julia 1.15"
+    The `dicttype` type parameter requires Julia 1.15 or later.
 """
 struct Parser{D <: AbstractDict{String, Any}}
     _p::Internals.Parser{Dates, D}
@@ -97,8 +97,8 @@ used to return tables of a dictionary type other than `Dict{String, Any}`,
 for example an `OrderedDict{String, Any}` to preserve the order of the keys
 in the file.
 
-!!! compat "Julia 1.14"
-    The `dicttype` keyword argument requires Julia 1.14 or later.
+!!! compat "Julia 1.15"
+    The `dicttype` keyword argument requires Julia 1.15 or later.
 
 If a [`TOML.Comments`](@ref) object is passed via the `comments` keyword
 argument, it is emptied and the comments of the document are captured into it.
@@ -123,8 +123,8 @@ used to return tables of a dictionary type other than `Dict{String, Any}`,
 for example an `OrderedDict{String, Any}` to preserve the order of the keys
 in the file.
 
-!!! compat "Julia 1.14"
-    The `dicttype` keyword argument requires Julia 1.14 or later.
+!!! compat "Julia 1.15"
+    The `dicttype` keyword argument requires Julia 1.15 or later.
 
 If a [`TOML.Comments`](@ref) object is passed via the `comments` keyword
 argument, it is emptied and the comments of the document are captured into it.
@@ -149,8 +149,8 @@ can be used to return tables of a dictionary type other than
 `Dict{String, Any}`, for example an `OrderedDict{String, Any}` to preserve
 the order of the keys in the input.
 
-!!! compat "Julia 1.14"
-    The `dicttype` keyword argument requires Julia 1.14 or later.
+!!! compat "Julia 1.15"
+    The `dicttype` keyword argument requires Julia 1.15 or later.
 
 If a [`TOML.Comments`](@ref) object is passed via the `comments` keyword
 argument, it is emptied and the comments of the document are captured into it.
@@ -179,8 +179,8 @@ can be used to return tables of a dictionary type other than
 `Dict{String, Any}`, for example an `OrderedDict{String, Any}` to preserve
 the order of the keys in the input.
 
-!!! compat "Julia 1.14"
-    The `dicttype` keyword argument requires Julia 1.14 or later.
+!!! compat "Julia 1.15"
+    The `dicttype` keyword argument requires Julia 1.15 or later.
 
 If a [`TOML.Comments`](@ref) object is passed via the `comments` keyword
 argument, it is emptied and the comments of the document are captured into it.
