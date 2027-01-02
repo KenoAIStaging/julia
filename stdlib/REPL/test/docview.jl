@@ -147,6 +147,16 @@ end
     @test endswith(get_help_standard("Int.not_a_field"), "`$Int` has no fields.\n")
 end
 
+@testset "Field help for types without definite fields (#60783)" begin
+    abstract type AbstractTypeWithoutDocs end
+    "AbstractTypeWithDocs docstring"
+    abstract type AbstractTypeWithDocs{T} end
+
+    for T in ("Integer", "Ref", "AbstractTypeWithoutDocs", "AbstractTypeWithDocs")
+        @test endswith(get_help_standard("$T.not_a_field"), "$T` does not have fields as it is an abstract type.\n")
+    end
+end
+
 @testset "Parametric struct field help (#59524)" begin
     "NonParametricStruct docstring"
     struct NonParametricStruct
