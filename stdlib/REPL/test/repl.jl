@@ -726,15 +726,32 @@ for prompt = ["TestΠ", () -> randstring(rand(1:10))]
         @test ps.parent == repl_mode
         @test LineEdit.input_string(ps) == "wip"
         @test position(LineEdit.buffer(s)) == 3
-        # Test that key_repeats is reset after history recall (issue with Ctrl-A behavior)
-        # Simulate a multi-line history entry and recalling it
-        s.key_repeats = 1
-        empty!(s.previous_key)
-        push!(s.previous_key, '\x01')
-        LineEdit.history_prev(s, hp)
-        @test s.key_repeats == 0 "key_repeats should be reset after history recall"
-        @test isempty(s.previous_key) "previous_key should be reset after history recall"
         LineEdit.accept_result(s, prefix_mode)
+    end
+end
+
+# Test that the first key after a history recall counts only once (#60779)
+let repl = REPL.LineEditREPL(FakeTerminal(IOBuffer(), IOBuffer(), IOBuffer()), false)
+    repl.history_file = false
+    s = LineEdit.init_state(repl.t, REPL.setup_interface(repl))
+    hp = LineEdit.mode(s).hist
+    function press(key)
+        mode, st = LineEdit.mode(s), LineEdit.state(s)
+        LineEdit.match_input(LineEdit.keymap(st, mode), s, IOBuffer(key))(s, LineEdit.keymap_data(st, mode))
+    end
+    LineEdit.edit_insert(s, "\"abc\ndef\"")
+    REPL.add_history(hp, LineEdit.state(s))
+    for recall in ("\e[A", "\x10") # Up, Ctrl-P
+        LineEdit.edit_clear(s)
+        REPL.history_reset_state(hp)
+        press(recall)
+        @test LineEdit.input_string(s) == "\"abc\ndef\""
+        press("\x01") # to the start of the line
+        @test position(LineEdit.buffer(s)) == 5
+        @test s.key_repeats == 0
+        press("\x01") # to the start of the input
+        @test position(LineEdit.buffer(s)) == 0
+        @test s.key_repeats == 1
     end
 end
 
