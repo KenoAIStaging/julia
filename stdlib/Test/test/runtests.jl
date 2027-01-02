@@ -1180,6 +1180,14 @@ uninferable_kwtest(x; y=1) = 2x+y
 # Issue #59114
 # @inferred with do expressions
 @test @inferred(map([1,2]) do x x end) == [1, 2]
+@test (@inferred Vector{Int} (map([1, 2]) do x; x; end)) == [1, 2]
+@test (@inferred mapreduce(+, [1, 2, 3]; init=0) do x; 2x; end) == 12
+@test (@inferred mapreduce(+, [1, 2, 3], init=0) do x; 2x; end) == 12
+inferred_do_test(f, x) = f(x)
+@test_throws "return type $Int does not match inferred return type" @inferred inferred_do_test(1) do x
+    x > 0 ? x : 1.0
+end
+@test (@inferred Float64 (inferred_do_test(1) do x; x > 0 ? x : 1.0; end)) == 1
 # Anything that isn't a call is still rejected
 @test_throws "@inferred requires a call expression" @macroexpand @inferred x
 @test_throws "@inferred requires a call expression" @macroexpand @inferred 1

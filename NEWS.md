@@ -167,6 +167,8 @@ Standard library changes
 
 #### Test
 
+* `@inferred` now accepts calls with a `do` block, as in `@inferred map(itr) do x; f(x); end` ([#59463]).
+
 #### TOML
 
 #### UUIDs

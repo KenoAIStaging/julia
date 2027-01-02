@@ -2502,13 +2502,16 @@ _materialize_broadcasted(f, args...) = Broadcast.materialize(Broadcast.broadcast
 Tests that the call expression `f(x)` returns a value of the same type inferred by the
 compiler. It is useful to check for type stability.
 
-`f(x)` can be any call expression. Returns the result of `f(x)` if the types match, and an
-`Error` `Result` if it finds different types.
+`f(x)` can be any call expression, including one with a `do` block. Returns the result of
+`f(x)` if the types match, and an `Error` `Result` if it finds different types.
 
 Optionally, `AllowedType` relaxes the test, by making it pass when either the type of `f(x)`
 matches the inferred type modulo `AllowedType`, or when the return type is a subtype of
 `AllowedType`. This is useful when testing type stability of functions returning a small
 union such as `Union{Nothing, T}` or `Union{Missing, T}`.
+
+!!! compat "Julia 1.15"
+    Support for calls with a `do` block requires at least Julia 1.15.
 
 ```jldoctest; setup = :(using InteractiveUtils; using Base: >), filter = r"begin\\n(.|\\n)*end"
 julia> f(a) = a > 1 ? 1 : 1.0
