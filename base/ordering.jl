@@ -70,7 +70,7 @@ reverse(o::Ordering) = ReverseOrdering(o)
     Base.Order.DirectOrdering <: Ordering
 
 Union of [`ForwardOrdering`](@ref) and its reverse via [`ReverseOrdering`](@ref):
-the subtypes of [`Ordering`](@ref)` that represent either ascending or descending
+the subtypes of [`Ordering`](@ref) that represent either ascending or descending
 order according to [`isless`](@ref).
 """
 const DirectOrdering = Union{ForwardOrdering,ReverseOrdering{ForwardOrdering}}
@@ -79,7 +79,7 @@ const DirectOrdering = Union{ForwardOrdering,ReverseOrdering{ForwardOrdering}}
     Base.Order.Forward
 
 Ascending ordering according to [`isless`](@ref), the singleton instance
-of [`ForwardOrdering`]().
+of [`ForwardOrdering`](@ref).
 """
 const Forward = ForwardOrdering()
 
@@ -94,8 +94,8 @@ const Reverse = ReverseOrdering()
 """
     By(by, order::Ordering=Forward)
 
-Return [`Ordering`](@ref) that applies `order` to elements after they have been transformed
-by the function `by`.
+Return an [`Ordering`](@ref) that applies `order` to elements after they have been
+transformed by the function `by`.
 """
 struct By{T, O} <: Ordering
     by::T
@@ -198,7 +198,9 @@ if ccall(:jl_ver_major, Int32, ()) < 2
 
     Return the type of object being compared when the ordering `o` is
     applied to the array `a`.  This is normally `eltype(a)` except when `o`
-    is the [`By`](@ref)` ordering (which maps the elements to some other type).
+    is a [`By`](@ref) ordering (which maps the elements to some other type)
+    or a [`Perm`](@ref) ordering (which compares the elements of its `data`
+    that the indices in `a` refer to).
 
     !!! warning
         This function may be removed in a future version of Julia and its use is discouraged.
