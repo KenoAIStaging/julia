@@ -1657,6 +1657,19 @@ end
     Libc.free(p)
 end
 
+const modified_by_op = ARefxy(5, 5)
+@testset "atomic modify with an op that needs lowering itself" begin
+    modify(r, op::F, v) where {F} = @atomic r.x op v
+    # needs a GC root
+    @noinline finalized(v) = finalizer(r -> (r.y = -1), ARefxy(v, v))
+    rooting(x, v) = (r = finalized(v); GC.gc(); r.y)
+    @test modify(ARefxy(1, 1), rooting, 7) === (1 => 7)
+    # has an atomic modify itself
+    nested(x, v) = (@atomic modified_by_op.x += v; x)
+    @test modify(ARefxy(1, 1), nested, 2) === (1 => 1)
+    @test (@atomic modified_by_op.x) === 7
+end
+
 primitive type UnusedBits12 12 end
 primitive type UnusedBits17 17 end
 primitive type UnusedBits24 24 end # the padding is a whole byte

@@ -206,12 +206,26 @@ static bool canReorderWithRMW(Instruction &Target, bool verifyop)
   return !(mayRead && Target.mayWriteToMemory());
 }
 
+static bool isAtomicModify(Instruction &I)
+{
+  auto CI = dyn_cast<CallInst>(&I);
+  auto callee = CI ? dyn_cast<Function>(CI->getCalledOperand()) : nullptr;
+  if (!callee || !callee->getName().starts_with("julia.atomicmodify."))
+    return false;
+  assert(CI->getFunctionType() == callee->getFunctionType());
+  return true;
+}
+
 static std::variant<AtomicRMWInst::BinOp,bool> patternMatchAtomicRMWOp(Value *Old, Use **ValOp, Value *RetVal)
 {
   bool verifyop = RetVal == nullptr;
   assert(verifyop ? isa<Argument>(Old) : isa<AtomicRMWInst>(Old));
   Function *Op = verifyop ? cast<Argument>(Old)->getParent() : nullptr;
   if (verifyop && (Op->isDeclaration() || Op->isInterposable() || Op->isIntrinsic()))
+    return false;
+  // Op has to be expanded before it can be inlined: the calls to expand in the caller are collected
+  // before anything is inlined, so the copies of those in Op would stay.
+  if (verifyop && any_of(instructions(*Op), isAtomicModify))
     return false;
    // TODO: peek forward from Old through any trivial casts which don't affect the instruction (e.g. i64 to f64 and back)
   if (RetVal == nullptr) {
@@ -483,13 +497,8 @@ static bool expandAtomicModify(Function &F) {
   // Changing control-flow while iterating through it is a bad idea, so gather a
   // list of all atomic instructions before we start.
   for (Instruction &I : instructions(F))
-    if (auto CI = dyn_cast<CallInst>(&I)) {
-      auto callee = dyn_cast_or_null<Function>(CI->getCalledOperand());
-      if (callee && callee->getName().starts_with("julia.atomicmodify.")) {
-        assert(CI->getFunctionType() == callee->getFunctionType());
-        AtomicInsts.push_back(CI);
-      }
-    }
+    if (isAtomicModify(I))
+      AtomicInsts.push_back(cast<CallInst>(&I));
 
   bool MadeChange = !AtomicInsts.empty();
   for (auto *I : AtomicInsts)
