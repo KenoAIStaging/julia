@@ -1271,3 +1271,16 @@ end
         check_strided_get(v)
     end
 end
+
+@testset "SubVector and SubMatrix" begin
+    v = view([1, 2, 3], 1:2)
+    M = view([1 2; 3 4], :, :)
+    @test v isa SubVector{Int, Vector{Int}}
+    @test !(v isa SubMatrix)
+    @test M isa SubMatrix{Int, Matrix{Int}}
+    @test !(M isa SubVector)
+    @test view([1 2; 3 4], :, 1) isa SubVector{Int, Matrix{Int}}
+    @test !(view(zeros(2, 2, 2), :, :, :) isa Union{SubVector, SubMatrix})
+    @test startswith(repr(typeof(v)), "SubVector{$Int, Vector{$Int}, ")
+    @test startswith(repr(typeof(M)), "SubMatrix{$Int, Matrix{$Int}, ")
+end

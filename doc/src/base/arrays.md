@@ -156,6 +156,8 @@ Base.insertdims
 Base.dropdims
 Base.vec
 Base.SubArray
+Base.SubVector
+Base.SubMatrix
 ```
 
 ## Concatenation and permutation

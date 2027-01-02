@@ -42,7 +42,27 @@ function _compute_linear_layout(parent, indices)
     stride1 = Int(compute_stride1(parent, indices))
     return Int(compute_offset1(parent, stride1, indices)), stride1
 end
+
+"""
+    SubVector{T,P,I,L} <: AbstractVector{T}
+
+One-dimensional [`SubArray`](@ref), a view into a parent array with elements of type `T`.
+Alias for `SubArray{T,1,P,I,L}`.
+
+!!! compat "Julia 1.15"
+    `SubVector` requires at least Julia 1.15.
+"""
 const SubVector{T,P,I,L} = SubArray{T,1,P,I,L}
+
+"""
+    SubMatrix{T,P,I,L} <: AbstractMatrix{T}
+
+Two-dimensional [`SubArray`](@ref), a view into a parent array with elements of type `T`.
+Alias for `SubArray{T,2,P,I,L}`.
+
+!!! compat "Julia 1.15"
+    `SubMatrix` requires at least Julia 1.15.
+"""
 const SubMatrix{T,P,I,L} = SubArray{T,2,P,I,L}
 
 check_parent_index_match(parent, indices) = check_parent_index_match(parent, index_ndims(indices...))

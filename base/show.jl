@@ -3405,7 +3405,7 @@ parameters such as `reinterpret`ed arrays or `SubArray`s.
 A SubArray created as `view(a, :, 3, 2:5)`, where `a` is a
 3-dimensional Float64 array, has type
 
-    SubArray{Float64, 2, Array{Float64, 3}, Tuple{Colon, Int64, UnitRange{Int64}}, false}
+    SubMatrix{Float64, Array{Float64, 3}, Tuple{Base.Slice{Base.OneTo{Int64}}, Int64, UnitRange{Int64}}, false}
 
 The default `show` printing would display this full type.
 However, the summary for SubArrays actually prints as

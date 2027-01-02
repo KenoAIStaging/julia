@@ -124,6 +124,8 @@ New library features
   once and shares it between both streams, as in ``` `cmd >x 2>&1` ```. Before, the streams
   could overwrite each other's output, and a not-yet-open `PipeEndpoint` received only one of them.
 * `Base.enumerate(itr; from=1)` now accepts an optional starting point `from` for the enumeration.
+* `SubVector` and `SubMatrix` are now exported as aliases of `SubArray{T,1}` and `SubArray{T,2}`,
+  the types of one- and two-dimensional views. These types are also printed with the new names ([#50537]).
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
