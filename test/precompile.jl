@@ -2782,6 +2782,9 @@ precompile_test_harness("cfunction adapter for a CodeInstance of an earlier imag
           module CFunction58758
           adapter() = @cfunction(hash, Any, (Int, UInt))
           precompile(adapter, ())
+          # needs no adapter, so this is the linked function itself
+          direct() = @cfunction(hash, UInt, (Int, UInt))
+          precompile(direct, ())
           end
           """)
     Base.compilecache(Base.PkgId("CFunction58758"))
@@ -2795,7 +2798,12 @@ precompile_test_harness("cfunction adapter for a CodeInstance of an earlier imag
         r = callit(p)
         grown = Base.jit_total_bytes() - bytes
         @test r === hash(1, UInt(0))
-        @test grown == 0
+        # without native code in the images, the adapter is compiled on the first call
+        if Base.JLOptions().use_pkgimages == 1 && Base.JLOptions().use_sysimage_native_code == 1
+            @test grown == 0
+        end
+        p = Base.inferencebarrier(CFunction58758.direct)()
+        @test ccall(p, UInt, (Int, UInt), 1, UInt(0)) === hash(1, UInt(0))
     end
 end
 
