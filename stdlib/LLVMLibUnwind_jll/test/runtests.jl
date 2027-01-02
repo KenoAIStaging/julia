@@ -10,6 +10,8 @@ using Test, Libdl, LLVMLibUnwind_jll
         @test dlsym(llvmlibunwind, :unw_get_reg; throw_error=false) !== nothing
         @test dlsym(llvmlibunwind, :unw_set_reg; throw_error=false) !== nothing
         @test dlsym(llvmlibunwind, :unw_resume; throw_error=false) !== nothing
+        # PackageCompiler needs the path of a file, not just a name that `dlopen` can resolve
+        @test isfile(LLVMLibUnwind_jll.llvmlibunwind_path)
     end
 
     # Preserve the JLLWrappers path compatibility accessor used by packages.
