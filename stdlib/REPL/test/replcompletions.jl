@@ -306,6 +306,19 @@ let s = "x = @"
     @test s[r] == "@"
 end
 
+# whitespace between the module and the macro
+let s = "Base. @"
+    c, r = test_complete(s)
+    @test "@time" in c
+    @test r == 7:7
+end
+
+let s = "Base. @ti"
+    c, r = test_complete(s)
+    @test "@time" in c
+    @test r == 7:9
+end
+
 let s = "Main.CompletionFoo.type_test.x"
     c, r = test_complete(s)
     @test "xx" in c

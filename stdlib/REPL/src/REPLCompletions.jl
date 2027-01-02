@@ -1212,8 +1212,9 @@ function completions(string::String, pos::Int, context_module::Module=Main, shif
         r2 = char_range(children_nt(cur.parent)[1])
         s = string[intersect(r2, 1:pos)]
     elseif cur.parent !== nothing && kind(cur.parent) === K"macro_name"
-        # Include the `@`
-        r = intersect(char_range(cur.parent), 1:pos)
+        # Include the `@`.  The node may start with whitespace, as in `Base. @time`.
+        at = kind(cur) === K"@" ? char_first(cur) : prevind(string, char_first(cur))
+        r = intersect(at:char_last(cur), 1:pos)
         s = string[r]
     elseif looks_like_ident || kind(cur) in KSet"Bool Identifier @"
         r = intersect(char_range(cur), 1:pos)
