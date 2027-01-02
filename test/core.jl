@@ -508,6 +508,10 @@ end
 let X = Union{Tuple{S} where S<:Int, Vector{T}} where T
     @test g62001(X, 1) === (X, 1)
 end
+# nor may it turn a `Type{X}` slot into one that doesn't accept `X`
+let X = Tuple{A,B} where {A,B<:A}, f(::Type{X}) = true
+    @test f(X)
+end
 
 # `Tuple{..., Vararg}` is normalized to `Tuple{..., Vararg{Any}}` on construction
 let a = Tuple{Any,Vararg}, b = Tuple{Any,Vararg{Any}}

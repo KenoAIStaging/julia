@@ -2939,18 +2939,9 @@ static jl_value_t *normalize_unionalls(jl_value_t *t, jl_typestack_t *stack) JL_
         }
         JL_GC_POP();
     }
-    else if (jl_is_typeeq(t)) {
-        jl_typeeq_t *te = (jl_typeeq_t*)t;
-        jl_value_t *T = normalize_unionalls(te->T, stack);
-        JL_GC_PUSH1(&T);
-        if (T != te->T && jl_typeof(T) == jl_typeof(te->T))
-            t = (jl_value_t*)jl_wrap_Type(T);
-        JL_GC_POP();
-    }
-    else if (jl_is_typeegal(t)) {
-        // `TypeEgal{T}` pins `T` by object identity: substituting a normalized
-        // (`==`-equal but non-egal) rep would change which object the kind
-        // claims its instance is
+    else if (jl_is_some_Type(t)) {
+        // keep `T`: its normalized form isn't always `==` to it, but the instances of
+        // `Type{T}` are the types `==` to `T`, and that of `TypeEgal{T}` is `T` itself
     }
     else if (jl_is_unionall(t)) {
         jl_unionall_t *u = (jl_unionall_t*)t;
