@@ -155,18 +155,24 @@ BOOLEAN WINAPI DllMain(IN HINSTANCE hDllHandle, IN DWORD nReason,
     return 1; // success
 }
 
+// Get the address of the TEB with inline assembly, since GCC 12 and later warn
+// (-Warray-bounds) about the definitions of `__readgsqword` and `__readfsdword`
+// in the headers of mingw-w64 before v13. It is `volatile` because the result
+// depends on the thread, which the compiler doesn't know.
 #if defined(_CPU_X86_64_)
 #define SAVE_ERRNO \
-    DWORD *plast_error; \
-    __asm__ ("movq %%gs:0x30,%0" : "=r" (plast_error)); \
-    DWORD last_error = *(plast_error + 0x68)
+    char *teb; \
+    __asm__ volatile ("movq %%gs:0x30,%0" : "=r" (teb)); \
+    DWORD *plast_error = (DWORD*)(teb + 0x68); \
+    DWORD last_error = *plast_error
 #define LOAD_ERRNO \
     *plast_error = last_error
 #elif defined(_CPU_X86_)
 #define SAVE_ERRNO \
-    DWORD *plast_error; \
-    __asm__ ("movq %%gs:0x18,%0" : "=r" (plast_error)); \
-    DWORD last_error = *(plast_error + 0x34)
+    char *teb; \
+    __asm__ volatile ("movl %%fs:0x18,%0" : "=r" (teb)); \
+    DWORD *plast_error = (DWORD*)(teb + 0x34); \
+    DWORD last_error = *plast_error
 #define LOAD_ERRNO \
     *plast_error = last_error
 #else
