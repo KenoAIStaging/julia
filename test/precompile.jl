@@ -2908,7 +2908,7 @@ precompile_test_harness("Global of another image assigned during precompilation"
         module SlotAssigner
             import SlotOwner
             SlotOwner.g = 1
-            f() = SlotOwner.g
+            @noinline f() = SlotOwner.g # inlined into the test, it would be compiled again
             precompile(f, ())
         end
         """)
