@@ -1121,6 +1121,10 @@ Base.getindex(x::UnsignedSizeArray, i::Int) = x.data[i]
     # issue #53907
     x = fill(missing, 100)
     @test rows(UnsignedSizeArray{UInt}(x)) == rows(x)
+    # a column wider than typemax(Int8)
+    x = fill("a"^130, 100, 2)
+    displaysize = :displaysize => (24, 400)
+    @test rows(UnsignedSizeArray{UInt8}(x), displaysize) == rows(x, displaysize)
 end
 
 # string show with elision
