@@ -258,20 +258,24 @@ function rationalize(::Type{T}, x::AbstractFloat, tol::Real) where T<:Integer
     T<:Unsigned && x < 0 && __throw_negate_unsigned()
     isnan(x) && return T(x)//one(T)
     isinf(x) && return unsafe_rational(x < 0 ? -one(T) : one(T), zero(T))
-    return _rationalize(T, x, tol)
+    return _widen_and_rationalize(T, x, tol)
 end
 
-function rationalize(::Type{T}, x::IEEEFloat, tol::Real) where T<:Integer
-    tol < 0 && throw(ArgumentError("Tolerance can not be negative. tol=$tol"))
-    T<:Unsigned && x < 0 && __throw_negate_unsigned()
-    isnan(x) && return T(x)//one(T)
-    isinf(x) && return unsafe_rational(x < 0 ? -one(T) : one(T), zero(T))
+_widen_and_rationalize(::Type{T}, x::AbstractFloat, tol::Real) where T<:Integer = _rationalize(T, x, tol)
+
+# `_rationalize` needs exact quotients. The first one after the integer part is `a = trunc(1/r)`,
+# where `r` is the fractional part. It can have `1 - exponent(r)` bits, which is more than `x`
+# has if `r` is tiny. Later quotients always fit in the type of `x`.
+# If `BigFloat` has fewer bits than that, `a` is still rounded: its precision is up to the caller.
+function _widen_and_rationalize(::Type{T}, x::IEEEFloat, tol::Real) where T<:Integer
     r = modf(abs(x))[1]
-    if r > tol && r ≤ inv(maxintfloat(x)) && (T === BigInt || r > inv(typemax(T)))
+    S = typeof(one(T)) # `T` may be abstract
+    # no need to widen if `1/r` doesn't fit in `S`
+    if r > tol && r ≤ inv(maxintfloat(x)) && (!hastypemax(S) || r > inv(typemax(S)))
         p = 1 - exponent(r)
-        p > precision(Float64) < precision(BigFloat) && return _rationalize(T, BigFloat(x), tol)
-        p > precision(Float32) && return _rationalize(T, convert(Float64, x), tol)
-        return _rationalize(T, convert(Float32, x), tol)
+        p > precision(Float64) < precision(BigFloat) && return _rationalize(S, BigFloat(x), tol)
+        p > precision(Float32) && return _rationalize(S, convert(Float64, x), tol)
+        return _rationalize(S, convert(Float32, x), tol)
     end
     return _rationalize(T, x, tol)
 end

@@ -992,4 +992,14 @@ end
         @test rationalize(BigInt, 1e-310) == 0
     end
     @test rationalize(Integer, 1e300) == 1//0
+    # an abstract type gives the type of its `one`
+    for T in (Integer, Signed, Unsigned), x in (Float16(2e-5), 1f-9, 1e-18, 1e-30)
+        S = typeof(one(T))
+        @test rationalize(T, x) === rationalize(S, x)
+        @test rationalize(T, x, tol=0) === rationalize(S, x, tol=0)
+    end
+    if Int === Int64
+        @test rationalize(Integer, 1e-18) === 1//999999999999999736
+        @test rationalize(Integer, -1e-18) === -1//999999999999999736
+    end
 end
