@@ -511,6 +511,8 @@ if Sys.isbsd() || Sys.islinux()
     @testset "SIGINFO/SIGUSR1 profile triggering" begin
         let cmd = Base.julia_cmd()
             script = """
+                finished = @async nothing
+                wait(finished)
                 print(stderr, "started\n")
                 eof(stdin)
                 """
@@ -545,8 +547,16 @@ if Sys.isbsd() || Sys.islinux()
                     end
                     s = readuntil(iob, "Overhead ╎", keep=true)
                     @test process_running(p)
-                    readavailable(iob)
                     @test occursin("Overhead ╎", s)
+                    # the backtraces of the live tasks follow the report
+                    s = readuntil(iob, "Printing Julia task backtraces...", keep=true)
+                    @test occursin("Printing Julia task backtraces...", s)
+                    s = readuntil(iob, "==== Done", keep=true)
+                    @test process_running(p)
+                    @test occursin("==== Thread 1 created", s)
+                    @test occursin("==== Done", s)
+                    @test occursin("state: 0,", s) # the root task, blocked in `eof`
+                    @test !occursin("state: 1,", s) # finished tasks are left out
                 end
                 close(notify_exit) # notify test finished
                 wait(eof) # wait for test completion
