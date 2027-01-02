@@ -845,6 +845,19 @@ fake_repl() do stdin_write, stdout_read, repl
               "             ")
     @test @world(Main.A, ∞) == 53499
 
+    # Test that comments on several lines, and before the code of a prompt, are kept together
+    sendrepl2("""\e[200~
+            julia> # a comment
+                   A = 53500
+
+            julia> #= a comment
+                      on two lines =#
+
+            julia> B = A + 1\e[201~
+             """)
+    @test @world(Main.A, ∞) == 53500
+    @test @world(Main.B, ∞) == 53501
+
     # Close repl
     write(stdin_write, '\x04')
     Base.wait(repltask)

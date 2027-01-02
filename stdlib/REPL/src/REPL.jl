@@ -1677,17 +1677,26 @@ function setup_interface(
                 dump_tail = false
                 nl_pos = findfirst('\n', input[oldpos:end])
                 if s.current_mode == julia_prompt
+                    ast = nothing
+                    pos = oldpos
                     if isprompt_paste
-                        end_ind = isnothing(nl_pos) ? lastindex(input) : prevind(input, oldpos + nl_pos - 1)
-                        line_ast, _ = Meta.parse(SubString(input, oldpos, end_ind), 1, raise=false, depwarn=false, mod=Base.active_module(s))
-
-                        if line_ast === nothing
-                            ast = nothing
-                            pos = isnothing(nl_pos) ? lastindex(input) + 1 : oldpos + nl_pos
-                        else
-                            ast, pos = Meta.parse(input, oldpos, raise=false, depwarn=false, mod=Base.active_module(s))
+                        # Find the end of this prompt's input: the rest of the line and the following lines
+                        # that are blank or indented by the width of the prompt, up to the next prompt.
+                        pos = nextind(input, something(findnext('\n', input, oldpos), lastindex(input)))
+                        while pos <= ncodeunits(input)
+                            nl = something(findnext('\n', input, pos), lastindex(input))
+                            nextline = SubString(input, pos, nl)
+                            all(isspace, nextline) || startswith(nextline, ' '^curr_prompt_len) || break
+                            text = lstrip(nextline)
+                            (startswith(text, jl_prompt_regex) || startswith(text, pkg_prompt_regex) ||
+                                startswith(text, SHELL_PROMPT) || startswith(text, HELP_PROMPT)) && break
+                            pos = nextind(input, nl)
                         end
-                    else
+                        # If there is no expression in it (only blanks and comments), it is complete.
+                        # Don't let the parser run on into the next prompt then.
+                        ast = Meta.parse(input[oldpos:prevind(input, pos)], raise=false, depwarn=false, mod=Base.active_module(s))
+                    end
+                    if !isprompt_paste || ast !== nothing
                         ast, pos = Meta.parse(input, oldpos, raise=false, depwarn=false, mod=Base.active_module(s))
                     end
                     if (isa(ast, Expr) && (ast.head === :error || ast.head === :incomplete)) ||
