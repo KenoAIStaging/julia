@@ -10289,4 +10289,9 @@ end
         @test promote_type(PromoteA, PromoteC) == PromoteC
         @test promote_type(PromoteC, PromoteB) == PromoteC
     end
+    @testset "the check does not affect inference" begin
+        @test Base.infer_return_type(promote_type, (Type{BigInt}, Type{<:Signed})) == Type{BigInt}
+        @test Base.infer_return_type(promote_type, (Type{Any}, Type{Union{Nothing,Int}})) <: Type{Any}
+        @test Base.infer_return_type(+, (BigInt, Signed)) == BigInt
+    end
 end
