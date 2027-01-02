@@ -369,6 +369,20 @@ Give a hint to the compiler that calls within `block` are worth inlining.
     ```
 
 !!! note
+    The callsite annotation does not apply to the calls that the called functions make in
+    turn. In particular, a call that leaves out optional arguments, and any call of a method
+    that has keyword arguments, goes through a wrapper method, which fills in the default
+    values and calls the method with the body. The annotation then applies only to the
+    wrapper. To have the body inlined as well, annotate the definition:
+    ```julia
+    f(x; k=1) = ...
+    @inline g(x; k=1) = ...
+
+    @inline f(x; k=2)  # the body of `f` is inlined only if the compiler would do so anyway
+    g(x; k=2)          # the compiler will try to inline the body of `g`
+    ```
+
+!!! note
     When there are nested callsite annotations, the innermost annotation has the precedence:
     ```julia
     @noinline let a0, b0 = ...
