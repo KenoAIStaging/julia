@@ -690,9 +690,10 @@ AbstractArray{T,N}(A::AbstractArray{S,N}) where {T,N,S} = copyto_axcheck!(simila
 """
     collect(element_type, iterator)
 
-Return a mutable array with the given element type of all items in a collection or iterator.
-The result has the same shape and number of dimensions as `collection`.
-The array type may vary based on the type of `iterator` and on the element type.
+Return a new mutable array with the given element type of all items in a collection or iterator.
+The result has the same shape and number of dimensions as `iterator`.
+It is usually an `Array`, but the array type may vary based on the type of `iterator` and on the
+element type.
 
 # Examples
 ```jldoctest
@@ -741,7 +742,7 @@ _array_for(::Type{T}, itr, isz) where {T} = _array_for_inner(T, isz, _similar_sh
 """
     collect(iterator)
 
-Return a mutable array of all items in a collection or iterator. For dictionaries, return
+Return a new mutable array of all items in a collection or iterator. For dictionaries, return
 a vector of `key=>value` [Pair](@ref Pair)s. If the argument is array-like or is an iterator
 with the [`HasShape`](@ref IteratorSize) trait, the result will have the same shape
 and number of dimensions as the argument.
@@ -752,7 +753,8 @@ see second example.
 
 The element type of the returned array is based on the types of the values collected. However, if the
 iterator is empty then the element type of the returned (empty) array is determined by type inference.
-The array type may vary based on the type of `iterator` and on the element type.
+The result is usually an `Array`, but the array type may vary based on the type of `iterator` and on
+the element type.
 
 # Examples
 
