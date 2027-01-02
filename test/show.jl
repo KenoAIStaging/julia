@@ -2753,6 +2753,22 @@ end
     @test sdastr(3, 3) == "[3, 4, 5]"
 end
 
+# issue #52320, a vector with an axis that isn't its own axis
+struct ZeroBasedVec52320{T} <: AbstractVector{T}
+    data::Vector{T}
+end
+Base.size(x::ZeroBasedVec52320) = size(x.data)
+Base.axes(x::ZeroBasedVec52320) = map(r -> r .- 1, axes(x.data))
+Base.getindex(x::ZeroBasedVec52320, i::Int) = x.data[i+1]
+@testset "show vector with indices 0:n-1" begin
+    for n in (0, 1, 4, 20, 21), limit in (false, true)
+        v = collect(1:n)
+        str = repr(v; context=:limit => limit)
+        @test repr(ZeroBasedVec52320(v); context=:limit => limit) == str
+        @test repr((ZeroBasedVec52320(v),); context=:limit => limit) == "($str,)"
+    end
+end
+
 @testset "show Set" begin
     s = Set{Int}(1:22)
     str = showstr(s)
@@ -3389,6 +3405,7 @@ Base.setindex!(d::NoLengthDict, v, k) = d.dict[k] = v
     str = sprint(io->show(io, MIME("text/plain"), x))
     @test contains(str, "NoLengthDict")
     @test contains(str, "1 => 2")
+    @test sprint(show, keys(x)) == "[1]"
 end
 
 # Issue 56936

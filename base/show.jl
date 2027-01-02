@@ -1632,7 +1632,7 @@ function show_mi(io::IO, mi::Core.MethodInstance, from_stackframe::Bool=false)
 end
 
 function show_delim_array(io::IO, itr::Union{AbstractArray,SimpleVector}, op, delim, cl,
-                          delim_one, i1=first(LinearIndices(itr)), l=last(LinearIndices(itr)))
+                          delim_one, i1=firstindex(itr), l=lastindex(itr))
     print(io, op)
     if !show_circular(io, itr)
         recur_io = IOContext(io, :SHOWN_SET => itr)
