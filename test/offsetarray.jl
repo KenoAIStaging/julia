@@ -312,6 +312,7 @@ copyto!(a, bo)
 @test a[-3] == 1
 @test a[-2] == 2
 @test a[-1] == -1
+@test_throws "at index [-3:0]" copyto!(a, 1:4)   # the indices of `a`, not of the source
 fill!(a, -1)
 copyto!(a, -2, bo)
 @test a[-3] == -1

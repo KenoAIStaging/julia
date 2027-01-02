@@ -406,6 +406,20 @@ let undefvar
     @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [1:5]"
     err_str = @except_str [5, 4, 3][trues(6,7)] BoundsError
     @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [6×7 BitMatrix]"
+    err_str = @except_str deleteat!([5, 4, 3], [true, false, false, false]) BoundsError
+    @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [4-element Vector{Bool}]"
+    err_str = @except_str keepat!([5, 4, 3], trues(4)) BoundsError
+    @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [4-element BitVector]"
+    err_str = @except_str throw(BoundsError([5, 4, 3], trues(6,7))) BoundsError
+    @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [6×7 BitMatrix]"
+    err_str = @except_str throw(BoundsError([5, 4, 3], Base.OneTo(5))) BoundsError
+    @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [1:5]"
+
+    # `copyto!` shows the indices of `dest` that it would write to
+    err_str = @except_str copyto!(zeros(Int, 2, 3), view(zeros(Int, 2, 4), :, :)) BoundsError
+    @test err_str == "BoundsError: attempt to access 2×3 Matrix{$Int} at index [1:8]"
+    err_str = @except_str copyto!(IndexLinear(), [5, 4, 3], IndexLinear(), 1:5) BoundsError
+    @test err_str == "BoundsError: attempt to access 3-element Vector{$Int} at index [1:5]"
 
     err_str = @except_str Bounded(2)[3] BoundsError
     @test err_str == "BoundsError: attempt to access 2-size Bounded at index [3]"

@@ -63,8 +63,8 @@ function showerror(io::IO, ex::BoundsError)
                 show_index(io, ex.i)
             elseif ex.i isa AbstractString
                 show(io, inferencebarrier(ex.i))
-            elseif ex.i isa AbstractVector{Bool}
-                summary(io, ex.i)
+            elseif ex.i isa AbstractArray{Bool}
+                summary(io, inferencebarrier(ex.i))
             else
                 for (i, x) in enumerate(ex.i)
                     i > 1 && print(io, ", ")
