@@ -1160,6 +1160,15 @@ for i = 1:8
     @threadcall(:jl_free, Cvoid, (Ptr{Cint},), ptr)
 end
 
+# the GC doesn't wait for the C function (PR #55956)
+let flags = zeros(Cint, 2)
+    t = @async @threadcall((:threadcall_wait, libccalltest), Cint, (Ptr{Cint},), flags)
+    @test timedwait(() -> flags[1] == 1, 60) === :ok
+    GC.gc()
+    flags[2] = 1
+    @test fetch(t) == 1
+end
+
 # Pointer finalizer (issue #15408)
 let A = [1]
     ccall((:set_c_int, libccalltest), Cvoid, (Cint,), 1)

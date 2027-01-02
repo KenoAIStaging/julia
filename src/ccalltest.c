@@ -1,6 +1,7 @@
 // This file is a part of Julia. License is MIT: https://julialang.org/license
 
 #include "ccalltest_common.h"
+#include <time.h>
 
 int verbose = 1;
 int c_int = 0;
@@ -984,6 +985,18 @@ DLLEXPORT float32x4_t test_ppc64_vec2(int64_t d1, float32x4_t a, float32x4_t b, 
 
 DLLEXPORT int threadcall_args(int a, int b) {
     return a + b;
+}
+
+// Reports in `flags[0]` that it runs, then blocks until `flags[1]` is set.
+// Gives up after a minute and returns 0, so that a test can fail instead of hang.
+DLLEXPORT int threadcall_wait(volatile int *flags) {
+    time_t start = time(NULL);
+    flags[0] = 1;
+    while (!flags[1]) {
+        if (time(NULL) - start > 60)
+            return 0;
+    }
+    return 1;
 }
 
 DLLEXPORT void c_exit_finalizer(void* v) {
