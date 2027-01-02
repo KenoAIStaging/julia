@@ -65,7 +65,8 @@ Any additional keyword arguments will be passed to [`TerminalMenus.MultiSelectCo
     The `selected` argument requires Julia 1.6 or later.
 """
 function MultiSelectMenu(options::Array{String,1};
-    on_cancel=Set{Int}(), header=true, pagesize::Int=10, selected=Int[], warn::Bool=true, kwargs...)
+    on_cancel::Union{Nothing, Set{Int}}=Set{Int}(), header::Union{AbstractString, Bool}=true,
+    pagesize::Int=10, selected=Int[], warn::Bool=true, kwargs...)
 
     length(options) < 1 && error("MultiSelectMenu must have at least one option")
 
@@ -82,13 +83,9 @@ function MultiSelectMenu(options::Array{String,1};
         push!(_selected, item)
     end
 
-    is_not_legacy = isnothing(on_cancel) || (header != true)  || !isempty(kwargs)
+    is_not_legacy = on_cancel === nothing || !isempty(on_cancel) || header !== true || !isempty(kwargs)
 
-    if header == true
-        header = default_msm_header
-    elseif header == false
-        header = ""
-    end
+    header = header isa Bool ? (header ? default_msm_header : "") : String(header)
 
     if is_not_legacy
         MultiSelectMenu(options, pagesize, pageoffset, _selected, on_cancel, header, MultiSelectConfig(; kwargs...))

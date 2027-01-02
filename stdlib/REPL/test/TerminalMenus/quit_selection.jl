@@ -25,6 +25,10 @@
     menu = MultiSelectMenu(["a", "b", "c"]; on_cancel=Set([-1]), charset=:ascii)
     @test simulate_input(menu, :enter, :down, :enter, 'q') == Set([-1])
 
+    # a value for `on_cancel` is enough to get the new interface
+    @test RadioMenu(["a", "b", "c"]; on_cancel=0) isa TerminalMenus.ConfiguredMenu
+    @test MultiSelectMenu(["a", "b", "c"]; on_cancel=Set([-1])) isa TerminalMenus.ConfiguredMenu
+
     # ctrl-c
     menu = RadioMenu(["a", "b", "c"]; on_cancel=nothing)
     @test_throws InterruptException simulate_input(menu, '\x03')

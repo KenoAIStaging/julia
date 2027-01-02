@@ -34,6 +34,13 @@ end
     output = simulate_input_and_capture_output(menu, 'q')
     @test startswith(output, "\e[2K" * header)
 
+    # any kind of string
+    for M in (RadioMenu, MultiSelectMenu)
+        menu = M(["a", "b", "c"]; header=SubString(header, 4))
+        output = simulate_input_and_capture_output(menu, 'q')
+        @test startswith(output, "\e[2KCustom Header\r\n")
+    end
+
     header = ""
     menu = RadioMenu(["1st", "b", "c"]; header=header)
     output = simulate_input_and_capture_output(menu, 'q')

@@ -61,7 +61,8 @@ Any additional keyword arguments will be passed to [`TerminalMenus.Config`](@ref
     The `keybindings` argument requires Julia 1.8 or later.
 """
 function RadioMenu(options::Array{String,1};
-    on_cancel=-1, header=false, pagesize::Int=10, warn::Bool=true, keybindings::Vector{Char}=Char[], kwargs...)
+    on_cancel::Union{Nothing, Int}=-1, header::Union{AbstractString, Bool}=false,
+    pagesize::Int=10, warn::Bool=true, keybindings::Vector{Char}=Char[], kwargs...)
 
     length(options) < 1 && error("RadioMenu must have at least one option")
     length(keybindings) in [0, length(options)] || error("RadioMenu must have either no keybindings, or one per option")
@@ -74,13 +75,9 @@ function RadioMenu(options::Array{String,1};
     pageoffset = 0
     selected = -1 # none
 
-    is_not_legacy = isnothing(on_cancel) || (header != false) || !isempty(kwargs)
+    is_not_legacy = on_cancel !== -1 || header !== false || !isempty(kwargs)
 
-    if header == true
-         header = default_radio_header
-    elseif header == false
-        header = ""
-    end
+    header = header isa Bool ? (header ? default_radio_header : "") : String(header)
 
     if is_not_legacy
         RadioMenu(options, keybindings, pagesize, pageoffset, selected, on_cancel, header, Config(; kwargs...))
