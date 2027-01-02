@@ -144,7 +144,7 @@ end
 
 @eval Base BUILDROOT = ""
 
-println("Outputting sysimage file...")
+println("Generating sysimage code...")
 let pre_output_time = time_ns()
     Base.postoutput() do
         output_time = time_ns() - pre_output_time

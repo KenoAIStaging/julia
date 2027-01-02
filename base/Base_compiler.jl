@@ -445,7 +445,7 @@ end
 
 if JLOptions().outputo != C_NULL || JLOptions().outputbc != C_NULL
     # Time the output of this image (LLVM codegen + object emission)
-    Core.println(Core.stdout, "Outputting compiler image...")
+    Core.println(Core.stdout, "Generating compiler image code...")
     let pre_output_time = RefValue{UInt64}(time_ns())
         ccall(:jl_set_precompile_field_replace, Cvoid, (Any, Any, Any),
               pre_output_time, :x, UInt64(0))

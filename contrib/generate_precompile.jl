@@ -429,7 +429,7 @@ end
 
 generate_precompile_statements()
 
-println("Outputting sysimage file...")
+println("Generating sysimage code...")
 
 # Print report after sysimage has been saved so all time spent can be captured
 let pre_output_time = time_ns()
