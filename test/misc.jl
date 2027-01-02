@@ -1635,6 +1635,29 @@ let script = """
     end
 end
 
+# Test that the crash report tells a SIGSEGV sent by a program from a real fault
+if Sys.islinux()
+    let sent = "Signal triggered by a user call to `kill`", fault = "Fault at memory address"
+        function crash_report(script)
+            err = IOBuffer()
+            # disable core dumps, as above
+            cmd = `sh -c 'ulimit -c 0; exec "$@"' sh $(Base.julia_cmd()) --startup-file=no -e $script`
+            p = run(pipeline(ignorestatus(cmd); stdin=devnull, stdout=devnull, stderr=err))
+            @test p.termsignal == 11 # SIGSEGV
+            return String(take!(err))
+        end
+        for script in ("ccall(:raise, Cint, (Cint,), 11)",
+                       "ccall(:kill, Cint, (Cint, Cint), getpid(), 11)")
+            report = crash_report(script)
+            @test occursin(sent, report)
+            @test !occursin(fault, report)
+        end
+        report = crash_report("unsafe_load(Ptr{Int}(8))")
+        @test !occursin(sent, report)
+        @test occursin(fault, report)
+    end
+end
+
 # issue #41656
 run(`$(Base.julia_cmd()) -e 'isempty(x) = true'`)
 
