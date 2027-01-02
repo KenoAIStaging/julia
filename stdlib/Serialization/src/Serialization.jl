@@ -1886,6 +1886,8 @@ end
 function deserialize(s::AbstractSerializer, t::DataType)
     nf = fieldcount(t)
     if isprimitivetype(t)
+        # `read` throws if the value isn't (or is no longer) one of the enum's instances
+        t <: Enum && return read(s.io, t)
         r = Ref{t}()
         unsafe_read(s.io, r, Core.sizeof(t))
         return r[]

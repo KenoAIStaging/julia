@@ -897,6 +897,15 @@ primitive type CustomPrimitive24 24 end
     @test isequal(y, x)
 end
 
+@enum EnumToRoundtrip enum_one=1 enum_two=2
+
+@testset "enums" begin
+    @test serialize_roundtrip(enum_two) === enum_two
+    # a value that isn't an instance, as when the enum has changed since it was written
+    invalid = Core.bitcast(EnumToRoundtrip, Int32(3))
+    @test_throws ArgumentError serialize_roundtrip(invalid)
+end
+
 @testset "back references past 65535 objects" begin
     # objects past this count are referenced with a 32-bit offset
     v = Any[Ref(i) for i in 1:70_000]
