@@ -193,6 +193,10 @@ end
 # a generator body may read `_` for flisp compatibility, but not name a function `_`
 @test !vst1_ok(:([(_(y) = y) for _ in 1:3]))
 @test !vst1_ok(:([(for outer _ in xs; end) for k in ks]))
+# nor can `isdefined` read `_`, except for a static parameter in a signature, also for
+# flisp compatibility.  Evaluating that aborts in builds with assertions.
+@test !vst1_ok(Expr(:isdefined, :_))
+@test vst1_ok(:(f(x::Val{_}, y::Val{$(Expr(:isdefined, :_))}) where _ = 7))
 
 @testset "underscores that should probably not be valid" begin
     @test vst1_ok(:(Mod._))
