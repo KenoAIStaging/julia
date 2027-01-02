@@ -891,7 +891,9 @@ function write(to::IO, from::GenericIOBuffer)
     else
         from.readable || _throw_not_readable()
         written = write(to, view(from.data, from.ptr:from.size))
-        from.ptr += written
+        # `to` may have accepted only some of the bytes, or may count more bytes than it was
+        # given, if it expands them on the way
+        from.ptr = min(from.ptr + written, from.size + 1)
     end
     return written
 end

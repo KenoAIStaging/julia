@@ -286,6 +286,12 @@ end
     @test take!(io) == 0x01:0x0c
 end
 
+# A stream that writes, and counts, two bytes for a newline
+struct CRLFWriter <: IO
+    io::IOBuffer
+end
+Base.write(s::CRLFWriter, b::UInt8) = b == UInt8('\n') ? write(s.io, "\r\n") : write(s.io, b)
+
 @testset "Write to self" begin
     buffer = IOBuffer()
     @test_throws ArgumentError write(buffer, buffer)
@@ -299,6 +305,14 @@ end
         @test take!(to) == b"bcde"
         @test read(from) == b"fghi"
     end
+
+    # A stream that counts more bytes than it was given doesn't move `from` past its end
+    to = CRLFWriter(IOBuffer())
+    from = IOBuffer("a\nb\n")
+    @test write(to, from) == 6
+    @test take!(to.io) == b"a\r\nb\r\n"
+    @test bytesavailable(from) == 0
+    @test isempty(read(from))
 
     # Write to another IOBuffer when closed
     to = IOBuffer()
