@@ -1980,6 +1980,36 @@ end
     @test_throws BoundsError splice!(BitVector([false, true, false]), 5:4, [true])
 end
 
+@testset "splice! with ranges of any integer type (#64908)" begin
+    v0 = rand(Bool, 130)
+    for r in (Int8(2):Int8(3), UInt8(1):UInt8(0), UInt64(60):UInt64(70), big(2):big(3),
+              Base.OneTo(Int32(2)), 2:3)
+        b, v = BitVector(v0), copy(v0)
+        removed = splice!(b, r)
+        @test removed isa BitVector
+        @test removed == splice!(v, r)
+        @test b == v
+        @test bitcheck(b)
+        for ins in (Bool[], [true, false, true], trues(70), (true, false, true))
+            b, v = BitVector(v0), copy(v0)
+            removed = splice!(b, r, ins)
+            @test removed isa BitVector
+            @test removed == splice!(v, r, ins)
+            @test b == v
+            @test bitcheck(b)
+        end
+    end
+    # An integer index removes, and returns, a single element.
+    for i in (2, Int8(2), big(2)), ins in ([true, true], (true, true))
+        b = BitVector([true, false, true])
+        @test splice!(b, i, ins) === false
+        @test b == [true, true, true, true]
+        @test bitcheck(b)
+    end
+    @test_throws BoundsError splice!(falses(3), Int8(3):Int8(4))
+    @test_throws BoundsError splice!(falses(3), Int8(0):Int8(1), [true])
+end
+
 @testset "fill! for BitArray with contiguous view (#42795)" begin
     # change values in range `rangein`, `rangeout` should stay unchanged
     for (rangein, rangeout) in ((1:5, 6:10), (5:10, 1:4))
