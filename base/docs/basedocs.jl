@@ -1212,12 +1212,12 @@ If `expr` is not passed, it defaults to `nothing`.
 The expression `expr` is evaluated at the break statement.
 
 If `name` is passed, break out of the loop or block named with the corresponding
-`@label name`. Otherwise, break out of the current, innermost loop.
+`@label name`. Otherwise, break out of the innermost loop or anonymous `@label` block.
 
 See also: [`@label`](@ref), [`continue`](@ref)
 
 !!! compat "Julia 1.14"
-    Two-argument and three-argument `break` was added in Julia 1.14.
+    `break name` and `break name expr` require at least Julia 1.14.
 
 # Examples
 ```jldoctest
@@ -1254,23 +1254,6 @@ julia> result = @label outer_loop while true
 julia> result
 "Done!"
 ```
-
-Labeled break can be used to exit early from a labeled block created with [`@label`](@ref).
-
-```jldoctest
-julia> result = @label myblock begin
-           for i in 1:10
-               if i > 5
-                   break myblock i * 2
-               end
-           end
-           0
-       end
-12
-```
-
-!!! compat "Julia 1.14"
-    Labeled `break` requires Julia 1.14.
 """
 kw"break"
 
@@ -1278,14 +1261,15 @@ kw"break"
     continue
     continue name
 
-Skip the rest of the current loop iteration of the loop named `name` by `@label`.
-If `label` is not passed, skip the rest of the current iteration of the
-innermost loop.
+Skip the rest of the current iteration of a loop.
+
+If `name` is passed, continue with the next iteration of the loop named with the
+corresponding `@label name`. Otherwise, continue with that of the innermost loop.
 
 See also: [`break`](@ref), [`@label`](@ref)
 
 !!! compat "Julia 1.14"
-    Two-argument `continue` was added in Julia 1.14.
+    `continue name` requires at least Julia 1.14.
 
 # Examples
 ```jldoctest
@@ -1301,28 +1285,6 @@ julia> @label outer for i in 1:3
 3 1
 3 3
 ```
-
-Labeled continue can be used to skip to the next iteration of a labeled loop created with [`@label`](@ref).
-
-```jldoctest
-julia> for i in 1:3
-           @label inner for j in 1:3
-               if j == 2
-                   continue inner
-               end
-               println((i, j))
-           end
-       end
-(1, 1)
-(1, 3)
-(2, 1)
-(2, 3)
-(3, 1)
-(3, 3)
-```
-
-!!! compat "Julia 1.14"
-    Labeled `continue` requires Julia 1.14.
 """
 kw"continue"
 
