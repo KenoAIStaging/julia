@@ -20,7 +20,8 @@
 // delivered reset - so every such call (and every call not itself tagged
 // reset_safe) eagerly drops the published reset context; the caller's next
 // cancellation point re-establishes the region (delivery is
-// level-triggered). Allocations and write barriers are the exception: the
+// level-triggered). LLVM intrinsics follow their declared memory effects
+// instead (see intrinsicRule). Allocations and write barriers are exempt: the
 // pass annotates each such site that may execute with a region published
 // (julia.reset_region metadata), and FinalLowerGC lowers those sites to
 // *_reset_safe runtime entry points that unpublish/republish the region
@@ -105,9 +106,10 @@ enum class IntrinsicRule {
 
 // Follows the memory effects LLVM declares. They describe a completed call,
 // but a reset abandons it midway, so a few calls can leave state behind: a
-// backward libc memmove sets the direction flag and glibc's software fma
-// switches the rounding mode (the reset redirect restores both), and
-// __tls_get_addr behind llvm.threadlocal.address can allocate under a lock.
+// backward libc memmove sets the direction flag (jl_simulate_longjmp clears
+// it), glibc's software fma switches the rounding mode (not restored yet, see
+// JuliaLang/julia#63954), and __tls_get_addr behind llvm.threadlocal.address
+// can allocate under a lock.
 static IntrinsicRule intrinsicRule(IntrinsicInst *II) {
     // modeled as writes only to keep them in place
     if (II->getIntrinsicID() == Intrinsic::prefetch || II->isAssumeLikeIntrinsic())
