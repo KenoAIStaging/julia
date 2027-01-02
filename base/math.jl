@@ -1260,9 +1260,9 @@ with each other or with surrounding operations for performance.
 For example, this may be implemented as an [`fma`](@ref) if the hardware supports it
 efficiently.
 The result can be different on different machines and can also be different on the same machine
-due to constant propagation or other optimizations. The result can also differ from `x*y+z` if
-the intermediate product `x*y` would have overflowed (or underflowed), but the fused operation
-computes in a wider type.
+due to constant propagation or other optimizations. Also, arguments that are numbers are promoted
+to a common type, so the result can differ from `x*y+z` if the intermediate product `x*y` would
+have been computed in a different (more narrow) type.
 
 See [`fma`](@ref).
 
@@ -1273,6 +1273,12 @@ julia> muladd(3, 2, 1)
 
 julia> 3 * 2 + 1
 7
+
+julia> muladd(0xff, 0xff, 1) # the arguments are promoted to `Int` first
+65026
+
+julia> 0xff * 0xff + 1 # the product wraps around in `UInt8`
+2
 ```
 """
 muladd(x,y,z) = x*y+z
