@@ -131,6 +131,8 @@ New library features
 Standard library changes
 ------------------------
 
+* `readdir(dir; sort=false)` now returns the entries in the order in which the file system lists
+  them, as documented. Before, they were still sorted, except on Windows ([#63865]).
 
 #### Dates
 
