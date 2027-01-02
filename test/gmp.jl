@@ -199,6 +199,30 @@ end
     @test UInt64(1)*a == a
 end
 
+@testset "fma and muladd" begin
+    vals = BigInt[0, 1, -1, 3, typemax(Int), typemin(Int), big(2)^64, -big(2)^64,
+                  big(3)^100, -big(7)^300]
+    for x in vals, y in vals, z in vals
+        r = x*y + z
+        x0, y0, z0 = string(x), string(y), string(z)
+        for f in (fma, muladd)
+            s = f(x, y, z)
+            @test s == r
+            @test s !== x && s !== y && s !== z
+        end
+        # the arguments are not modified
+        @test (string(x), string(y), string(z)) == (x0, y0, z0)
+    end
+    for x in vals, f in (fma, muladd)
+        @test f(x, x, x) == x*x + x
+    end
+    @test fma(big(2), 3, 4) == muladd(2, big(3), 0x04) == 10
+    let x = big(5)
+        @test Base.GMP.MPZ.addmul!(x, big(3), big(-4)) === x
+        @test x == -7
+    end
+end
+
 @testset "bitshifts" begin
     @test BigInt(5) << 3 == 40
     @test BigInt(5) >> 1 == 2
