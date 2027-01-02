@@ -1821,7 +1821,14 @@ end
                 @test T(-0.0)^4 === T(0.0)
             end
             @test Float32(-0.0)^Float32(25001) === Float32(-0.0)
+            @test Float32(-0.0)^Float32(-25001) === -Inf32
             @test Float32(-0.0)^Float32(25000) === Float32(0.0)
+        end
+        @testset "(-0.0)^y non-integer exponent" begin
+            for T in (Float16, Float32, Float64)
+                @test T(-0.0)^T(1.5) === T(0.0)
+                @test T(-0.0)^T(-1.5) === T(Inf)
+            end
         end
     end
 

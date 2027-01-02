@@ -51,12 +51,9 @@ end
         use_power_by_squaring(yint) && return pow_body(x, yint)
     end
     s = 1
-    if x < 0
-        !yisint && throw_exp_domainerror(x) # y isn't an integer
-        s = ifelse(isodd(yint), -1, 1)
-    elseif iszero(x) && signbit(x) && yisint && isodd(yint)
-        # x < 0 is false for -0.0 per IEEE 754, but odd powers of -0.0 must be negative
-        s = -1
+    if x <= 0 # includes -0.0, whose odd powers are negative
+        !yisint && x < 0 && throw_exp_domainerror(x) # y isn't an integer
+        s = ifelse(signbit(x) & yisint & isodd(yint), -1, 1)
     end
     !isfinite(x) && return copysign(x,s)*(y>0 || isnan(x)) # x is inf or NaN
     return copysign(pow_body(abs(x), y), s)
