@@ -278,6 +278,17 @@ end
     println(Core.stdout, "sigint: ", y)
 end
 
+# Test that a channel bound to a task is closed when the task ends
+function _test_channels()
+    c = Channel{Int}(4)
+    t = Task(() -> foreach(i -> put!(c, i), 1:4))
+    bind(c, t)
+    schedule(t)
+    wait(t)
+    closed = timedwait(() -> !isopen(c), 60) === :ok
+    println(Core.stdout, "channels: ", closed, " ", closed ? sum(c) : 0)
+end
+
 function @main(args::Vector{String})::Cint
     println(Core.stdout, str())
     println(Core.stdout, PROGRAM_FILE)
@@ -341,6 +352,7 @@ function @main(args::Vector{String})::Cint
     _test_mpfr()
     _test_regex()
     _test_sigint(length(args))
+    _test_channels()
 
     Base.donotdelete(reshape([1,2,3],:,1,1))
 

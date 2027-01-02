@@ -327,11 +327,14 @@ Stacktrace:
 ```
 """
 function bind(@nospecialize(c::Channel), task::Task)
+    # create the closure here, where `c` is an argument: inside of the `do` block,
+    # its type would depend on that of `c`, and `--trim` would not find its code
+    close_hook = () -> close_chnl_on_taskdone(task, c)
     # the close hook is cleanup: shield it from the constructing scope's
     # cancellation, so a bound channel is closed (and its blocked users
     # released) even when the scope that bound it is cancelled
     T = ScopedValues.with(CANCEL_TOKEN => nothing) do
-        Task(() -> close_chnl_on_taskdone(task, c))
+        Task(close_hook)
     end
     T.sticky = false
     schedule_on_notify!(task, T)
