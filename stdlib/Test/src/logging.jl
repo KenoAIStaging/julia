@@ -356,32 +356,24 @@ logfield_contains(a, r::Regex) = occursin(r, a)
 logfield_contains(a::Symbol, r::Regex) = occursin(r, String(a))
 logfield_contains(a::LogLevel, b::Symbol) = a == parse_level(b)
 logfield_contains(_, ::Ignored) = true
-logfield_contains(a::NamedTuple, b) = logfield_contains(pairs(a), b)
-logfield_contains(a::NamedTuple, b::Ignored) = true  # method amibguity resolution
-function logfield_contains(a::Base.Pairs, pattern)
-    pattern = pairs(pattern)
-    for (k, bv) in pattern
-        av = get(a, k, :__test_logfield_key_not_found)
-        if av === :__test_logfield_key_not_found
-            return false
-        end
-        logfield_contains(av, bv) || return false
-    end
-    return true
-end
+
+# The keyword arguments match if they contain all pairs of the pattern. This is not a method
+# of `logfield_contains`, as a message can be a NamedTuple too, and that is compared as a whole.
+logkwargs_contain(_, ::Ignored) = true
+logkwargs_contain(kwargs, pattern) =
+    all(haskey(kwargs, k) && logfield_contains(kwargs[k], p) for (k, p) in pairs(pattern))
 
 function occursin(pattern::Tuple, r::LogRecord)
-    stdfields = (r.level, r.message, r._module, r.group, r.id, r.file, r.line, r.kwargs)
-    all(logfield_contains(f, p) for (f, p) in zip(stdfields[1:length(pattern)], pattern))
+    names = fieldnames(LogRecord)[1:length(pattern)]
+    return occursin(NamedTuple{names}(pattern), r)
 end
 
 function occursin(pattern::NamedTuple, r::LogRecord)
-    fieldnames = keys(pattern)
-    stdfields = getfield.(Ref(r), fieldnames)
-    vals = values(pattern)
-    all(logfield_contains(f, p) for (f, p) in zip(stdfields, vals))
+    fields = map(name -> getfield(r, name), keys(pattern)) # throws if there is no such field
+    return all(zip(keys(pattern), fields, pattern)) do (name, field, p)
+        name === :kwargs ? logkwargs_contain(field, p) : logfield_contains(field, p)
+    end
 end
-
 
 """
     @test_deprecated [pattern] expression

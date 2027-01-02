@@ -1680,6 +1680,25 @@ end
         @test_logs (;message="hey", kwargs=(;x=1)) foo3()
     end
     @test all(f->f isa Test.LogTestFailure, fails)
+
+    # The values are compared like the other fields
+    @test_logs (;kwargs=(;x=r"b", y=Test.Ignored())) @info("hi", x="abc", y=2)
+    @test_logs (;kwargs=Test.Ignored()) foo1()
+    @test_logs (:info, "hi", ntuple(Returns(Test.Ignored()), 6)...) foo1()
+
+    # Only the keyword arguments can match in part, not a NamedTuple in another place
+    @test_logs (:info, (;x=2, y=3)) @info((;x=2, y=3))
+    @test_logs (;message=(;x=2, y=3), kwargs=(;z=(;a=1))) @info((;x=2, y=3), z=(;a=1))
+    fails = @testset NoThrowTestSet "other NamedTuples" begin
+        @test_logs (:info, (;x=2)) @info((;x=2, y=3))
+        @test_logs (;message=(;x=2)) @info((;x=2, y=3))
+        @test_logs (;message=:x) @info((;x=2, y=3))
+        @test_logs (;kwargs=(;z=(;a=1))) @info("hi", z=(;a=1, b=2))
+    end
+    @test length(fails) == 4
+    @test all(f->f isa Test.LogTestFailure, fails)
+
+    @test isempty(detect_ambiguities(Test))
 end
 
 let code = quote
