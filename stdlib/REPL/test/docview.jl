@@ -155,6 +155,9 @@ end
     for T in ("Integer", "Ref", "AbstractTypeWithoutDocs", "AbstractTypeWithDocs")
         @test endswith(get_help_standard("$T.not_a_field"), "$T` does not have fields as it is an abstract type.\n")
     end
+    for T in ("Tuple", "NTuple", "NamedTuple")
+        @test endswith(get_help_standard("$T.not_a_field"), "Tuple` does not have a definite number of fields.\n")
+    end
 end
 
 @testset "Parametric struct field help (#59524)" begin

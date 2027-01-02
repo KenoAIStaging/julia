@@ -686,6 +686,9 @@ function fielddoc(binding::Binding, field::Symbol)
     return if isabstracttype(resolved)
         # Avoid calling `fieldnames`, as that would throw (#60783)
         Markdown.parse("`$resolved` does not have fields as it is an abstract type.")
+    elseif Base.fieldcount_noerror(resolved) === nothing
+        # `fieldnames` throws for `Tuple`, `NTuple` and `NamedTuple`, too
+        Markdown.parse("`$resolved` does not have a definite number of fields.")
     else
         fs = fieldnames(resolved)
         fields = isempty(fs) ? "no fields" : (length(fs) == 1 ? "field " : "fields ") *
