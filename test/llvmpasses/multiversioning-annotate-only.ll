@@ -31,6 +31,15 @@ define noundef float @fastmath_test(float noundef %0, float noundef %1) {
   ret float %3
 }
 
+declare double @llvm.fmuladd.f64(double, double, double)
+
+; COM: llvm.fmuladd is only fused on targets with FMA instructions
+; CHECK: @fmuladd_test{{.*}}#[[FASTMATH_TEST_ATTRS]]
+define noundef double @fmuladd_test(double noundef %0, double noundef %1, double noundef %2) {
+  %4 = call double @llvm.fmuladd.f64(double %0, double %1, double %2)
+  ret double %4
+}
+
 ; CHECK: @loop_test{{.*}}#[[LOOP_TEST_ATTRS:[0-9]+]]
 define noundef i32 @loop_test(i32 noundef %0) {
   %2 = icmp sgt i32 %0, 0

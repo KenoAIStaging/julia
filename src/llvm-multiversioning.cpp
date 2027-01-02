@@ -103,7 +103,7 @@ static uint32_t collect_func_info(Function &F, const Triple &TT, bool &has_vecca
                 }
                 if (auto callee = call->getCalledFunction()) {
                     auto name = callee->getName();
-                    if (name.starts_with("llvm.muladd.") || name.starts_with("llvm.fma.")) {
+                    if (name.starts_with("llvm.fmuladd.") || name.starts_with("llvm.fma.")) {
                         flag |= JL_CLONE_MATH;
                     }
                     else if (name.starts_with("julia.cpu.")) {
