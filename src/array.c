@@ -303,7 +303,7 @@ JL_DLLEXPORT jl_value_t *jl_alloc_string(size_t len)
     jl_task_t *ct = jl_current_task;
     jl_value_t *s;
     jl_ptls_t ptls = ct->ptls;
-    s = (jl_value_t*)jl_gc_alloc(ptls, sz, jl_string_type);
+    s = jl_gc_alloc_align8(ptls, sz, jl_string_type);
     jl_set_typetagof(s, jl_string_tag, 0);
     *(size_t*)s = len;
     jl_string_data(s)[len] = 0;

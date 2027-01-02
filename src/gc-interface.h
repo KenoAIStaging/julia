@@ -216,6 +216,10 @@ JL_DLLEXPORT uint64_t jl_gc_total_hrtime(void);
 // **must** also set the type of the returning object to be `ty`. The type `ty` may also be used to record
 // an allocation of that type in the allocation profiler.
 struct _jl_value_t *jl_gc_alloc_(struct _jl_tls_states_t * ptls, size_t sz, void *ty) JL_CANSAFEPOINT;
+// Like `jl_gc_alloc_`, but for objects that only need to be aligned to 8 bytes, such as
+// `String`s. A GC can save memory by placing them more densely than other objects; if it
+// has no use for that, this function can just call `jl_gc_alloc_`.
+struct _jl_value_t *jl_gc_alloc_align8(struct _jl_tls_states_t *ptls, size_t sz, void *ty) JL_CANSAFEPOINT;
 // Allocates small objects and increments Julia allocation counters. Size of the object
 // header must be included in the object size. The (possibly unused in some implementations)
 // offset to the arena in which we're allocating is passed in the second parameter, and the

@@ -1298,6 +1298,11 @@ inline jl_value_t *jl_gc_alloc_(jl_ptls_t ptls, size_t sz, void *ty)
     return v;
 }
 
+jl_value_t *jl_gc_alloc_align8(jl_ptls_t ptls, size_t sz, void *ty)
+{
+    return jl_gc_alloc_(ptls, sz, ty);
+}
+
 // allocation wrappers that track allocation into a global counter, from any thread;
 // they never collect
 void *jl_gc_counted_malloc_(size_t sz, int usable) JL_NOTSAFEPOINT

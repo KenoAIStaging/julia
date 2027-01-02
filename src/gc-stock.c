@@ -1167,12 +1167,12 @@ jl_value_t *jl_gc_small_alloc_noinline(jl_ptls_t ptls, int offset, int osize) {
 }
 
 // Size does NOT include the type tag!!
-static NOINLINE jl_value_t *jl_gc_alloc_slow(jl_ptls_t ptls, size_t sz, void *ty) JL_CANSAFEPOINT
+static NOINLINE jl_value_t *jl_gc_alloc_slow(jl_ptls_t ptls, size_t sz, void *ty, int align8) JL_CANSAFEPOINT
 {
     jl_value_t *v;
     const size_t allocsz = sz + sizeof(jl_taggedvalue_t);
     if (sz <= GC_MAX_SZCLASS) {
-        int pool_id = jl_gc_szclass(allocsz);
+        int pool_id = align8 ? jl_gc_szclass_align8(allocsz) : jl_gc_szclass(allocsz);
         jl_gc_pool_t *p = &ptls->gc_tls.heap.norm_pools[pool_id];
         int osize = jl_gc_sizeclasses[pool_id];
         // We call `jl_gc_small_alloc_noinline` instead of `jl_gc_small_alloc` to avoid double-counting in
@@ -1190,10 +1190,13 @@ static NOINLINE jl_value_t *jl_gc_alloc_slow(jl_ptls_t ptls, size_t sz, void *ty
 }
 
 // Size does NOT include the type tag!!
-inline jl_value_t *jl_gc_alloc_(jl_ptls_t ptls, size_t sz, void *ty)
+// The compile-time constant `align8` selects the size classes for objects that only need to be
+// aligned to 8 bytes.
+FORCE_INLINE jl_value_t *jl_gc_alloc_inner(jl_ptls_t ptls, size_t sz, void *ty, const int align8) JL_CANSAFEPOINT
 {
     if (sz <= GC_MAX_SZCLASS) {
-        int pool_id = jl_gc_szclass(sz + sizeof(jl_taggedvalue_t));
+        const size_t allocsz = sz + sizeof(jl_taggedvalue_t);
+        int pool_id = align8 ? jl_gc_szclass_align8(allocsz) : jl_gc_szclass(allocsz);
         jl_gc_pool_t *p = &ptls->gc_tls.heap.norm_pools[pool_id];
         jl_value_t *v = jl_gc_small_alloc_inner(ptls, (char*)p - (char*)ptls, jl_gc_sizeclasses[pool_id], 1);
         if (__likely(v != NULL)) {
@@ -1201,7 +1204,19 @@ inline jl_value_t *jl_gc_alloc_(jl_ptls_t ptls, size_t sz, void *ty)
             return v;
         }
     }
-    return jl_gc_alloc_slow(ptls, sz, ty);
+    return jl_gc_alloc_slow(ptls, sz, ty, align8);
+}
+
+// Size does NOT include the type tag!!
+inline jl_value_t *jl_gc_alloc_(jl_ptls_t ptls, size_t sz, void *ty)
+{
+    return jl_gc_alloc_inner(ptls, sz, ty, 0);
+}
+
+// Size does NOT include the type tag!!
+jl_value_t *jl_gc_alloc_align8(jl_ptls_t ptls, size_t sz, void *ty)
+{
+    return jl_gc_alloc_inner(ptls, sz, ty, 1);
 }
 
 int jl_gc_classify_pools(size_t sz, int *osize)

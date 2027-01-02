@@ -297,6 +297,18 @@ end
     weakref_generations_test()
 end
 
+@testset "Strings use the 8-byte aligned size classes" begin
+    alloc_string(r, n) = (r[] = Base._string_n(n); nothing)
+    r = Ref{String}()
+    alloc_string(r, 1)
+    for sz in (24, 40, 56)
+        # the rest is the object header, the length of the string and a NUL byte
+        n = sz - 2 * sizeof(Int) - 1
+        @test (@allocated alloc_string(r, n)) == sz
+        @test (@allocated alloc_string(r, n - 6)) == sz
+    end
+end
+
 @testset "GC concurrent sweep reuse stress smoke" begin
     run_gc_aba_sweep_crash_oracle()
 end
