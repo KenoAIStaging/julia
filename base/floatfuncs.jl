@@ -144,8 +144,10 @@ function hidigit(x::AbstractFloat, base)
         return 1 + floor(Int, log(base, abs(x)))
     end
 end
-function _abs_ge_exp10(x::AbstractFloat, k::Int)
-    if x isa IEEEFloat && -22 <= k <= 22
+# other types might not convert to `Rational{BigInt}`, so trust their `log10`
+_abs_ge_exp10(x::AbstractFloat, k::Int) = true
+function _abs_ge_exp10(x::IEEEFloat, k::Int)
+    if -22 <= k <= 22
         # `10.0^abs(k)` is exact, and `fma` rounds `abs(x) * 10^-k - 1` once, so its sign is exact
         a = Float64(abs(x))
         p = 10.0^abs(k)

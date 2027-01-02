@@ -166,6 +166,26 @@ end
     @inferred round(Float64(1.), sigdigits=2)
 end
 
+# a float type outside of Base, which has no conversion to `Rational`
+struct NoRationalFloat <: AbstractFloat
+    x::Float64
+end
+Base.promote_rule(::Type{NoRationalFloat}, ::Type{Int}) = NoRationalFloat
+Base.Int(a::NoRationalFloat) = Int(a.x)
+Base.abs(a::NoRationalFloat) = NoRationalFloat(abs(a.x))
+Base.log10(a::NoRationalFloat) = NoRationalFloat(log10(a.x))
+Base.round(a::NoRationalFloat, r::RoundingMode) = NoRationalFloat(round(a.x, r))
+Base.:(==)(a::NoRationalFloat, b::NoRationalFloat) = a.x == b.x
+for op in (:+, :-, :*, :/, :^)
+    @eval Base.$op(a::NoRationalFloat, b::NoRationalFloat) = NoRationalFloat($op(a.x, b.x))
+end
+
+@testset "significant digits of a float type outside of Base" begin
+    for x in (0.01, 1.0, 1000.0, 1234.0)
+        @test round(NoRationalFloat(x), sigdigits=3) === NoRationalFloat(round(x, sigdigits=3))
+    end
+end
+
 @testset "literal pow matches runtime pow matches optimized pow" begin
     let two = 2
         @test 1.0000000105367122^2 == 1.0000000105367122^two
