@@ -1444,6 +1444,21 @@ end
     @test collect(LinRange{Bool}(true, false, 2)) == [true, false]
     n = big(2)^256
     @test LinRange{BigInt}(-n, n, 5)[2] == -(n >> 1)
+
+    # Float64 interpolation is not exact for these either
+    @test collect(LinRange{Int}(0, 22, 23)) == 0:22
+end
+
+@testset "step of an integer LinRange with a span that overflows" begin
+    r = LinRange{Int8}(-128, 127, 4)
+    @test @inferred(step(r)) === 85.0
+    @test filter(in(r), typemin(Int8):typemax(Int8)) == [-128, -43, 42, 127]
+    r = LinRange{UInt8}(5, 1, 5)
+    @test @inferred(step(r)) === -1.0
+    @test filter(in(r), typemin(UInt8):typemax(UInt8)) == 1:5
+    @test !issorted(r)
+    @test @inferred(step(LinRange{Int128}(typemin(Int128), typemax(Int128), 2))) === 2.0^128
+    @test @inferred(step(LinRange{BigInt}(1, 5, 3)))::BigFloat == 2
 end
 
 @testset "LinRange ops" begin

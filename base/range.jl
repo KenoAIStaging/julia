@@ -747,6 +747,13 @@ step(r::AbstractUnitRange{Bool}) = true
 step(r::StepRangeLen) = r.step
 step(r::StepRangeLen{T}) where {T<:AbstractFloat} = T(r.step)
 step(r::LinRange) = (last(r)-first(r))/r.lendiv
+function step(r::LinRange{<:Integer})
+    # The span may not fit in the element type.
+    span = _linrange_widen(last(r)) - _linrange_widen(first(r))
+    # Widening must not change the type of the result, as `BigInt` for `Int128` would.
+    S = typeof((zero(last(r)) - zero(first(r))) / oneunit(r.lendiv))
+    return convert(S, span / r.lendiv)
+end
 
 # high-precision step
 step_hp(r::StepRangeLen) = r.step
