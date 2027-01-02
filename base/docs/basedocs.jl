@@ -2029,6 +2029,7 @@ BoundsError
     InexactError(name::Symbol, T, val)
 
 Cannot exactly convert `val` to type `T` in a method of function `name`.
+An empty `name`, `Symbol("")`, stands for `T` itself, which may be a `Union` without a name.
 
 # Examples
 ```jldoctest

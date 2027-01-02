@@ -1800,6 +1800,22 @@ end
     end
 end
 
+@testset "InexactError for a conversion to a `Union` (#55756)" begin
+    for (T, x) in Any[(Union{Int8,Int16}, 1//2), (Union{Int8,Int16}, 1+2im), (Union{Int8,Int16}, big(0.5)),
+                      (Union{Int64,Int128}, big(2)^200), (Union{UInt64,UInt128}, big(2)^200)]
+        e = @test_throws InexactError T(x)
+        @test sprint(showerror, e.value) == "InexactError: $T($(repr(x)))"
+    end
+    for T in (Union{Int8,Int16}, Union{Vector{S},Matrix{S}} where S)
+        @test sprint(showerror, InexactError(:convert, T, 1.5)) == "InexactError: convert($T, 1.5)"
+    end
+    # types with a name
+    for (T, x) in Any[(Int8, 1//2), (Bool, 1//2), (Integer, 1//2), (Float64, 1+2im), (Int8, big(0.5)), (Int64, big(2)^64)]
+        e = @test_throws InexactError T(x)
+        @test sprint(showerror, e.value) == "InexactError: $T($(repr(x)))"
+    end
+end
+
 # error message hint from PR #22647
 @test_throws "Many shells" cd("~")
 @test occursin("Many shells", sprint(showerror, Base.IOError("~", Base.UV_ENOENT)))

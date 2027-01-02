@@ -190,9 +190,16 @@ function showerror(io::IO, ex::UndefVarError)
 end
 
 function showerror(io::IO, ex::InexactError)
-    print(io, "InexactError: ", ex.func, '(')
+    print(io, "InexactError: ")
     T = first(ex.args)
-    nameof(T) === ex.func || print(io, T, ", ")
+    if ex.func === Symbol("") # `T` itself was called
+        print(io, T, '(')
+    else
+        print(io, ex.func, '(')
+        # a `Union` has no name
+        S = unwrap_unionall(T)
+        S isa DataType && nameof(S) === ex.func || print(io, T, ", ")
+    end
     # `join` calls `string` on its arguments, which shadows the size of e.g. Inf16
     # as `string(Inf16) == "Inf"` instead of "Inf16". Thus we cannot use `join` here.
     for arg in ex.args[2:end-1]
