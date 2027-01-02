@@ -290,6 +290,24 @@ let st = nothing
     end
 end
 
+# a function without line numbers still has a frame, also if it is inlined
+module NoLineNumbers
+    const src = only(code_lowered(x -> x < 0 ? error() : x, (Int,); debuginfo=:none))
+    generator(world::UInt, source, self, x) = copy(src)
+    @eval @inline function inlinee(x)
+        $(Expr(:meta, :generated, generator))
+        $(Expr(:meta, :generated_only))
+    end
+    caller(x) = inlinee(x) + 1
+end
+let st = try
+        NoLineNumbers.caller(-1)
+    catch
+        stacktrace(catch_backtrace())
+    end
+    @test [frame.func for frame in st[1:3]] == [:error, :inlinee, :caller]
+end
+
 @testset "Base.StackTraces docstrings" begin
     @test isempty(Docs.undocumented_names(StackTraces))
 end

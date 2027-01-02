@@ -10450,6 +10450,8 @@ static jl_llvm_functions_t
                 if (!jl_is_symbol(debuginfo->def)) // this is a path
                     func = debuginfo->def; // this is inlined
                 struct jl_codeloc_t lineidx = jl_uncompress1_codeloc(debuginfo, pc);
+                // This is -1 if the line is unknown, for instance since no statement has one.
+                // Describe the frame anyway: it still tells the function and its inliners.
                 size_t i = lineidx.loc;
                 if (i == 0 && lineidx.to == 0) // no update
                     return false;
