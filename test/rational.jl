@@ -970,4 +970,13 @@ end
 @testset "iszero for 0//0" begin
     C = reinterpret(reshape, Rational{Int}, zeros(Int, 2, 2, 2))
     @test !any(iszero, C)
+
+    @test iszero(zero(Rational{Int}))
+    @test iszero(zero(Rational{BigInt}))
+    # no other invalid value is zero either, in agreement with `==`
+    for den in (typemin(Int), -1, 0, 2, typemax(Int))
+        x = reinterpret(Rational{Int}, (0, den))
+        @test !iszero(x)
+        @test x != 0
+    end
 end
