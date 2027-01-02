@@ -5025,6 +5025,49 @@ end
     end; end
 end
 
+# Packages from a later environment in the load path that depend on each other would wait for
+# each other forever if the cycle was not detected.
+@testset "precompilation detects a dependency cycle between stacked packages" begin
+    mktempdir() do dir
+        a = Base.PkgId(Base.UUID("50000000-0000-0000-0000-000000000001"), "CycleA")
+        b = Base.PkgId(Base.UUID("50000000-0000-0000-0000-000000000002"), "CycleB")
+        mkpath(joinpath(dir, "active"))
+        write(joinpath(dir, "active", "Project.toml"), "")
+        mkpath(joinpath(dir, "stacked"))
+        write(joinpath(dir, "stacked", "Project.toml"), "[deps]\nCycleA = \"$(a.uuid)\"\nCycleB = \"$(b.uuid)\"\n")
+        write(joinpath(dir, "stacked", "Manifest.toml"), "manifest_format = \"2.0\"\n" * join("""
+
+            [[deps.$(pkg.name)]]
+            deps = ["$(dep.name)"]
+            path = "$(pkg.name)"
+            uuid = "$(pkg.uuid)"
+            version = "0.1.0"
+            """ for (pkg, dep) in (a => b, b => a)))
+        for pkg in (a, b)
+            mkpath(joinpath(dir, "stacked", pkg.name, "src"))
+            write(joinpath(dir, "stacked", pkg.name, "src", "$(pkg.name).jl"), "module $(pkg.name)\nend\n")
+        end
+
+        old_load_path = copy(LOAD_PATH)
+        old_proj = Base.active_project()
+        try
+            append!(empty!(LOAD_PATH), ["@", joinpath(dir, "stacked"), "@stdlib"])
+            Base.set_active_project(joinpath(dir, "active"))
+            graph = Base.Precompilation.build_dep_graph(Base.Precompilation.ExplicitEnv(), false, true, [a, b])
+            @test issetequal(graph.serial_deps, [a, b])
+            was_processed = Dict((pkg, ``=>Base.CacheFlags()) => Base.Event() for pkg in (a, b))
+            io = IOBuffer()
+            circular = Base.Precompilation.detect_circular_deps!(graph.direct_deps, was_processed, IOContext(io), graph.ext_to_parent)
+            @test issetequal(circular, [a, b])
+            @test all(evt -> evt.set, values(was_processed))
+            @test occursin("Circular dependency detected", String(take!(io)))
+        finally
+            Base.set_active_project(old_proj)
+            append!(empty!(LOAD_PATH), old_load_path)
+        end
+    end
+end
+
 # Test that warn_loaded names loaded packages and counts affected dependents
 @testset "warn_loaded names packages and counts dependents" begin
     Sys.iswindows() || isdefined(Main, :FakePTYs) || @eval Main include("testhelpers/FakePTYs.jl")

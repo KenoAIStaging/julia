@@ -936,14 +936,13 @@ end
 
 # Detect circular dependencies and notify their Events so waiting tasks can skip them.
 # Returns the list of packages involved in or dependent on cycles.
-function detect_circular_deps!(direct_deps, serial_deps, was_processed, io, ext_to_parent)
+function detect_circular_deps!(direct_deps, was_processed, io, ext_to_parent)
     cycles = Vector{PkgId}[]
     could_be_cycle = Dict{PkgId, Bool}()
     stack = PkgId[]
     circular_deps = PkgId[]
     for pkg in keys(direct_deps)
         @assert isempty(stack)
-        pkg in serial_deps && continue
         if scan_pkg!(stack, could_be_cycle, cycles, pkg, direct_deps)
             push!(circular_deps, pkg)
             for (pkg_config, evt) in was_processed
@@ -2897,7 +2896,7 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                         end
                     end
                 end
-                new_circular = detect_circular_deps!(new_dd, new_graph.serial_deps, new_wp, s.io, s.ext_to_parent)
+                new_circular = detect_circular_deps!(new_dd, new_wp, s.io, s.ext_to_parent)
                 for pkgid in skip_pkgs
                     delete!(new_dd, pkgid)
                 end
@@ -3258,7 +3257,7 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
         end
     end
 
-    circular_deps = detect_circular_deps!(graph.direct_deps, graph.serial_deps, was_processed, io, graph.ext_to_parent)
+    circular_deps = detect_circular_deps!(graph.direct_deps, was_processed, io, graph.ext_to_parent)
 
     unforced = Set{PkgId}()
     if filter_dep_graph!(graph.direct_deps, pkg_names, graph.ext_to_parent, requested_pkgids, !_from_loading, unforced)
