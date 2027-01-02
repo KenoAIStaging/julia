@@ -51,10 +51,10 @@ Here `<ARGS>` should be replaced with one or more of the following arguments:
   as the default.
 - `--add-to-path=<yes|no>`: Configure whether Julia should be added to the `PATH`
   environment variable. Valid values are `yes` (default) and `no`.
-- `--background-selfupdate=<SECONDS>`: Configure an optional CRON job that
-  auto-updates Juliaup if `<SECONDS>` has a value larger than 0. The actual value
+- `--background-selfupdate=<MINUTES>`: Configure an optional CRON job that
+  auto-updates Juliaup if `<MINUTES>` has a value larger than 0. The actual value
   controls how often the CRON job will run to check for a new Juliaup version in
-  seconds. The default value is 0, i.e. no CRON job will be created.
+  minutes. The default value is 0, i.e. no CRON job will be created.
 - `--startup-selfupdate=<MINUTES>`: Configure how often Julia will check for new
   versions of Juliaup when Julia is started. The default is every 1440 minutes.
 - `-p=<PATH>` (or `--path`): Configure where the Julia and Juliaup binaries are
