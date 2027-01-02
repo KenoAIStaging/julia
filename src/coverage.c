@@ -402,6 +402,11 @@ static int coverage_file_is_selected(logdata_t *logData, const char *filename) J
         return coverage_path_is_selected(filename);
     char path[4096];
     snprintf(path, sizeof(path), "%s/../share/julia/base/%s", jl_options.julia_bindir, filename);
+    uv_fs_t req;
+    int exists = uv_fs_stat(NULL, &req, path, NULL) == 0;
+    uv_fs_req_cleanup(&req);
+    if (!exists) // not a file of Base but another name, such as `REPL[1]`
+        return jl_options.code_coverage != JL_LOG_PATH;
     char *abspath = jl_abspath(path, strlen(path));
     int selected = coverage_path_is_selected(abspath);
     free(abspath);

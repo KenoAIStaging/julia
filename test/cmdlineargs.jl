@@ -1111,6 +1111,14 @@ let exename = `$(Base.julia_cmd()) --startup-file=no --color=no`
                     rm(outfile)
                 end
             end
+            # code whose source name is no file is not taken for a file of Base
+            outfile = joinpath(tdir, "nofile.info")
+            code = "include_string(Main, \"f(x) = x + 1\\nf(1)\", \"REPL[1]\")"
+            run(`$cov_exename_hit --code-coverage=$outfile --code-coverage=@$basepath -e $code`)
+            @test !contains(read(outfile, String), "SF:REPL[1]")
+            rm(outfile)
+            run(`$cov_exename_hit --code-coverage=$outfile --code-coverage=-$basepath -e $code`)
+            @test contains(read(outfile, String), "SF:REPL[1]")
         end
 
         # Coverage must preserve code compiled before command-line expressions
