@@ -9,6 +9,9 @@ using .Main.OffsetArrays
 isdefined(Main, :SizedArrays) || @eval Main include("testhelpers/SizedArrays.jl")
 using .Main.SizedArrays
 
+isdefined(Main, :InfiniteArrays) || @eval Main include("testhelpers/InfiniteArrays.jl")
+using .Main.InfiniteArrays
+
 @testset "range construction" begin
     @test_throws ArgumentError range(start=1, step=1, stop=2, length=10)
     @test_throws ArgumentError range(start=1, step=1, stop=10, length=11)
@@ -3011,5 +3014,29 @@ end
         end
         @test checkindex(Bool, Base.OneTo(typemax(Int)), typemax(Int))
         @test !checkindex(Bool, Base.OneTo(typemax(Int)-1), typemax(Int))
+
+        # a length that is only known at run time
+        struct DynamicOneTo{T} <: Base.AbstractOneTo{T}
+            stop::T
+        end
+        Base.first(::DynamicOneTo{T}) where {T} = one(T)
+        Base.last(r::DynamicOneTo) = r.stop
+        for T in (Int8, UInt8, Int, UInt), n in T[0, 1, 5, typemax(T)]
+            r = DynamicOneTo{T}(n)
+            for v in T[typemin(T), typemin(T) + 1, 0, 1, 2, 5, 6, typemax(T) - 1, typemax(T)]
+                @test checkindex(Bool, r, v) === (1 <= v <= n)
+            end
+        end
+
+        # a `last` that isn't a machine integer
+        r = OneToInf()
+        for v in (typemin(Int), -1, 0)
+            @test !checkindex(Bool, r, v)
+        end
+        for v in (1, 5, typemax(Int))
+            @test checkindex(Bool, r, v)
+        end
+        @test checkindex(Bool, r, 1:5)
+        @test !checkindex(Bool, r, 0:5)
     end
 end
