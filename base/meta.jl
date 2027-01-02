@@ -369,6 +369,9 @@ If `mod` is `nothing` (default), the oldest edition is used, so syntax added in 
 edition is rejected even if the running Julia version supports it. Pass
 `mod=@__MODULE__` to parse with the edition of the calling module.
 
+!!! compat "Julia 1.14"
+    The `mod` keyword argument requires at least Julia 1.14.
+
 ```jldoctest
 julia> Meta.parse("(α, β) = 3, 5", 1) # start of string
 (:((α, β) = (3, 5)), 16)
@@ -415,6 +418,9 @@ The string is parsed with the syntax of the [edition](@ref editions) of module `
 If `mod` is `nothing` (default), the oldest edition is used, so syntax added in a later
 edition is rejected even if the running Julia version supports it. Pass
 `mod=@__MODULE__` to parse with the edition of the calling module.
+
+!!! compat "Julia 1.14"
+    The `mod` keyword argument requires at least Julia 1.14.
 
 ```jldoctest; filter=r"(?<=Expr\\(:error).*|(?<=Expr\\(:incomplete).*"
 julia> Meta.parse("x = 3")
