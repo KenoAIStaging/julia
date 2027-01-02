@@ -179,7 +179,7 @@ Compiler.method_table(interp::OverlayCompileSigInterp) =
 Compiler.infer_compilation_signature(::OverlayCompileSigInterp) = true
 overlay_compilesig(f::Function, x) = :global
 @overlay OVERLAY_MT overlay_compilesig(f::Function, x) = :overlay
-@test overlay_compilesig(sin, 1) === :global
+# (no native call before this: its cache entry would hide the one that inference adds)
 Base.code_typed((Int,); interp=OverlayCompileSigInterp()) do x
     overlay_compilesig(sin, x)
 end
