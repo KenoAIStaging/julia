@@ -2797,33 +2797,35 @@ function typeinf_ext_toplevel(methods::Vector{Any}, worlds::Vector{UInt}, trim::
     )
 
     codeinfos = []
-    @zone "SYSIMG_INFERENCE" for this_world in reverse!(sort!(worlds))
-        workqueue = CompilationQueue(;
-            interp = NativeInterpreter(this_world; inf_params, codegen)
-        )
-
-        append!(workqueue, methods)
-        compile!(codeinfos, workqueue; invokelatest_queue, external_linkage,
-                 trim, emitted)
-    end
-
     callback_cis = IdSet{CodeInstance}()
-    if invokelatest_queue !== nothing
-        # This queue is intentionally aliased, to handle e.g. a `finalizer` calling `Core.finalizer`
-        # (it will enqueue into itself and immediately drain)
-        compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage,
-                 trim, emitted)
+    @zone "CC: IMAGE_INFERENCE" begin
+        for this_world in reverse!(sort!(worlds))
+            workqueue = CompilationQueue(;
+                interp = NativeInterpreter(this_world; inf_params, codegen)
+            )
 
-        # `callbacks` are just another invokelatest target, but they are compiled separately to
-        # identify the CIs that are reachable exclusively from `callbacks`
-        first_cb = length(codeinfos) + 1
-        append!(invokelatest_queue, callbacks)
-        compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage,
-                 trim, emitted)
+            append!(workqueue, methods)
+            compile!(codeinfos, workqueue; invokelatest_queue, external_linkage,
+                     trim, emitted)
+        end
 
-        for item in codeinfos[first_cb:end]
-            item isa CodeInstance || continue
-            push!(callback_cis, item)
+        if invokelatest_queue !== nothing
+            # This queue is intentionally aliased, to handle e.g. a `finalizer` calling `Core.finalizer`
+            # (it will enqueue into itself and immediately drain)
+            compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage,
+                     trim, emitted)
+
+            # `callbacks` are just another invokelatest target, but they are compiled separately to
+            # identify the CIs that are reachable exclusively from `callbacks`
+            first_cb = length(codeinfos) + 1
+            append!(invokelatest_queue, callbacks)
+            compile!(codeinfos, invokelatest_queue; invokelatest_queue, external_linkage,
+                     trim, emitted)
+
+            for item in codeinfos[first_cb:end]
+                item isa CodeInstance || continue
+                push!(callback_cis, item)
+            end
         end
     end
 
