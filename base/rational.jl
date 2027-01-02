@@ -259,17 +259,22 @@ function rationalize(::Type{T}, x::AbstractFloat, tol::Real) where T<:Integer
     (isnan(x) || iszero(x)) && return T(x)//one(T)
     isinf(x) && return unsafe_rational(x < 0 ? -one(T) : one(T), zero(T))
 
-    if iszero(tol) && isbits(x)
-        try
-            isinteger(x) && return T(x)//one(T)
+    if iszero(tol) && x isa IEEEFloat
+        # As in `Rational{BigInt}(x)`, take the exact value of `x`, `ldexp(x, s) // 2^s`, but with
+        # the smallest `s` for which the numerator is an integer. Then the fraction is reduced.
+        s = 0
+        if !isinteger(x)
             fpart = x - trunc(x)
             sbits = significand_bits(typeof(x))
             n = reinterpret(uinttype(typeof(x)), fpart)
             e = max(exponent(fpart), exponent_min(typeof(x)))
             s = sbits - e - min(trailing_zeros(n), sbits)
-            return T(ldexp(x, s)) // checked_pow(T(2), s)
-        catch err
-            isa(err,InexactError) || isa(err,OverflowError) || rethrow()
+        end
+        num = ldexp(x, s)
+        # If it doesn't fit in `T`, look for the best approximation below.
+        S = typeof(one(T)) # `T` may be abstract
+        if !hastypemax(S) || (typemin(S) ≤ num ≤ typemax(S) && typemax(S) >> s > 0)
+            return unsafe_rational(S(num), S(one(S) << s))
         end
     end
 

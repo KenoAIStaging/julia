@@ -958,6 +958,22 @@ end
     @test rationalize(Int64, big(r)) == r
 end
 
+# An `isbits` float type with only arithmetic: nothing that looks at the bits is defined for it.
+struct WrappedFloat64 <: AbstractFloat
+    x::Float64
+    WrappedFloat64(x::Union{Float64,Integer}) = new(x)
+end
+Base.promote_rule(::Type{WrappedFloat64}, ::Type{<:Integer}) = WrappedFloat64
+for op in (:+, :-, :*, :/, :rem)
+    @eval Base.$op(a::WrappedFloat64, b::WrappedFloat64) = WrappedFloat64($op(a.x, b.x))
+end
+for op in (:(==), :<, :<=)
+    @eval Base.$op(a::WrappedFloat64, b::WrappedFloat64) = $op(a.x, b.x)
+end
+Base.:-(a::WrappedFloat64) = WrappedFloat64(-a.x)
+Base.round(a::WrappedFloat64, r::RoundingMode) = WrappedFloat64(round(a.x, r))
+(::Type{T})(a::WrappedFloat64) where {T<:Union{Int8,Int64}} = T(a.x)
+
 @testset "rationalize float with zero tol" begin
     @test rationalize(Int64, 0.1, tol=0) == 3602879701896397//36028797018963968
     @test rationalize(Int64, -123.456, tol=0) == -8687443681197687//70368744177664
@@ -976,6 +992,22 @@ end
             @test (rationalize(T, x, tol=0) == r) == (r.den ≤ typemax(T))
         end
     end
+
+    # limits of the type
+    @test rationalize(Int8, -128.0, tol=0) === Int8(-128)//Int8(1)
+    @test rationalize(Int8, 127/64, tol=0) === Int8(127)//Int8(64)
+    @test rationalize(UInt8, 1/128, tol=0) === 0x01//0x80
+    @test rationalize(Int128, 2.0^-126, tol=0) === Int128(1)//Int128(2)^126
+    @test rationalize(Integer, 0.75, tol=0) === 3//4
+    # the exact value doesn't fit
+    @test rationalize(Int8, 128.0, tol=0) === Int8(127)//Int8(1)
+    @test rationalize(Int8, 1/128, tol=0) === Int8(1)//Int8(127)
+    @test rationalize(Int32, 0.1, tol=0) === Int32(1)//Int32(10)
+    @test rationalize(Int64, 1e-300, tol=0) == 0
+
+    @test rationalize(Int64, WrappedFloat64(0.1), tol=0) == rationalize(Int64, 0.1, tol=0)
+    @test rationalize(Int64, WrappedFloat64(-2.75), tol=0) == -11//4
+    @test Rational{Int8}(WrappedFloat64(1.5)) === Int8(3)//Int8(2)
 end
 
 @testset "rationalize(Union{}, x) throws MethodError" begin
