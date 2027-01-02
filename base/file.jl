@@ -1544,9 +1544,9 @@ const UV_FS_COPYFILE_FICLONE = 0x0002
 """
     sendfile(src::AbstractString, dst::AbstractString; force::Bool=true)
 
-Copy the file at `src` to `dst` in a single operating system call, which may use efficient
-cloning such as reflinks where the file system supports it. With `force=false` the copy
-fails if `dst` already exists. Returns `nothing`.
+Copy the file at `src` to `dst`, sharing storage (reflink) where the file system supports
+it. An existing file at `dst` is overwritten, unless `force=false`, which makes the copy fail
+with an `IOError` instead. Returns `nothing`.
 """
 function sendfile(src::AbstractString, dst::AbstractString; force::Bool=true)
     flags = force ? UV_FS_COPYFILE_FICLONE : UV_FS_COPYFILE_FICLONE | UV_FS_COPYFILE_EXCL

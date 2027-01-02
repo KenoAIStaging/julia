@@ -180,9 +180,9 @@ Wrap a raw file descriptor as an `IO` handle. The descriptor is not duplicated, 
 the `File` closes the underlying descriptor as well.
 
 A `File` is obtained by wrapping an existing descriptor with `File(fd)`, or by calling
-`open(path, flags)` with one of the `JL_O_*` flag constants. Besides the usual `IO`
-operations, it supports the file descriptor operations of this module such as
-[`sendfile`](@ref), [`futime`](@ref), [`trylockfile`](@ref) and [`unlockfile`](@ref).
+`Base.Filesystem.open(path, flags)` with a combination of the `JL_O_*` flag constants.
+Besides the usual `IO` operations, it supports the file descriptor operations of this module
+such as [`sendfile`](@ref), [`futime`](@ref), [`trylockfile`](@ref) and [`unlockfile`](@ref).
 """
 mutable struct File <: AbstractFile
     open::Bool
