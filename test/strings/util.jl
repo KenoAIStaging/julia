@@ -781,6 +781,9 @@ end
             @test hex2bytes!(zeros(UInt8, 3), s) == expected
             @test_throws ArgumentError hex2bytes!(zeros(UInt8, 2), s)
         end
+        # `dest` may have any shape
+        @test hex2bytes!(zeros(UInt8, 2, 2), "0123abEF") == [0x01 0xab; 0x23 0xef]
+        @test hex2bytes!(zeros(UInt8, 2, 2), b"0123abEF") == [0x01 0xab; 0x23 0xef]
         # Lengths are counted in codeunits, so non-ASCII input may pass the length checks
         @test_throws ArgumentError hex2bytes!(zeros(UInt8, 1), "Ā")
     end

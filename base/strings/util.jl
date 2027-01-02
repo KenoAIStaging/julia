@@ -1264,13 +1264,13 @@ to `dest`. The length of `dest` must be half the length of `itr`.
 
 See also [`hex2bytes`](@ref), [`bytes2hex`](@ref).
 """
-function hex2bytes!(dest::AbstractVector{UInt8}, itr)
+function hex2bytes!(dest::AbstractArray{UInt8}, itr)
     return hex2bytes_len!(dest, itr, length(itr))
 end
 
-hex2bytes!(dest::AbstractVector{UInt8}, s::UTF8String) = hex2bytes_len!(dest, codeunits(s), ncodeunits(s))
+hex2bytes!(dest::AbstractArray{UInt8}, s::UTF8String) = hex2bytes_len!(dest, codeunits(s), ncodeunits(s))
 
-function hex2bytes_len!(dest::AbstractVector{UInt8}, itr, itr_len::Integer)
+function hex2bytes_len!(dest::AbstractArray{UInt8}, itr, itr_len::Integer)
     isodd(itr_len) && throw_odd_hex_len(typeof(itr))
     @boundscheck 2*length(dest) != itr_len && throw_hex_dest_len(typeof(itr))
     iszero(itr_len) && return dest
@@ -1307,7 +1307,7 @@ end
 
 # What the input length counts, for error messages
 function hex_len_unit(T::Type)
-     T <: CodeUnits ? "codeunits" : T <: AbstractString ? "characters" : "elements"
+    T <: CodeUnits ? "codeunits" : T <: AbstractString ? "characters" : "elements"
 end
 
 @noinline function throw_odd_hex_len(::Type{T}) where T
