@@ -387,8 +387,11 @@ end
 toint(x) = x
 toint(x::Rational) = Integer(x)
 
-fmt(buf, pos, arg::AbstractFloat, spec::Spec{T}) where {T <: Ints} =
-    fmt(buf, pos, iszero(round(arg)) ? zero(arg) : arg, floatfmt(spec))
+function fmt(buf, pos, arg::AbstractFloat, spec::Spec{T}) where {T <: Ints}
+    x = tofloat(arg)
+    # an integer zero has no sign
+    return fmt(buf, pos, iszero(round(x)) ? zero(x) : arg, floatfmt(spec))
+end
 
 function fmt(buf, pos, arg, spec::Spec{T}) where {T <: Ints}
     leftalign, plus, space, zero, hash, width, prec =

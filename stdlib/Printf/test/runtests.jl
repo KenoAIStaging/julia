@@ -30,6 +30,20 @@ end
 Printf.fmt(buf, pos, arg::DigitsNumber, spec::Printf.Spec{T}) where {T <: Printf.Floats} =
     Printf.fmtfallback(buf, pos, arg, spec)
 
+# A float type that only has a conversion to `Float64`
+struct WrappedFloat <: AbstractFloat
+    x::Float64
+end
+Base.Float64(w::WrappedFloat) = w.x
+
+# A float type that is formatted by its own method, and has more digits than a `Float64`
+struct LongFloat <: AbstractFloat
+    x::BigInt
+end
+Base.Float64(l::LongFloat) = Float64(l.x)
+Printf.fmt(buf, pos, arg::LongFloat, spec::Printf.Spec{T}) where {T <: Printf.Floats} =
+    Printf.fmt(buf, pos, string(arg.x), only(Printf.format"%s".formats))
+
 @testset "Printf" begin
 
 @testset "%p" begin
@@ -590,6 +604,9 @@ end
     @test @sprintf("%05d", -0.0) == "00000"
     @test @sprintf("%+d", -0.0) == "+0"
     @test @sprintf("%d", -0.6) == "-1"
+    @test @sprintf("%d", WrappedFloat(-0.3)) == "0"
+    @test @sprintf("%d", WrappedFloat(-2.0)) == "-2"
+    @test @sprintf("%d", LongFloat(big"1152921504606846977")) == "1152921504606846977"
 
     # 37539
     @test @sprintf(" %.1e\n", 0.999) == " 1.0e+00\n"
