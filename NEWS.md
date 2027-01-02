@@ -109,6 +109,9 @@ New library features
 * Unary `+` on an `AbstractArray` now applies `+` elementwise, like unary `-`
   does, so `+view(Bool[1, 0], :)` returns an `Int` array rather than the same
   object ([#58295]).
+* `<` on vectors now compares the elements with `==` and `<`, as it does on tuples, instead of
+  being the same as `isless`. So `[-0.0] < [0.0]` and `[1.0] < [NaN]` are now `false`, and
+  `[1] < [missing]` is `missing` ([#40179]).
 * The new macro `@llvmcall` calls an LLVM intrinsic with the syntax of `@ccall`, like `ccall`
   with the `llvmcall` calling convention. The overload suffix of the intrinsic name may be
   omitted, as in `@llvmcall llvm.sqrt(x::Float64)::Float64`.
