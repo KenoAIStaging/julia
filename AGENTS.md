@@ -31,7 +31,7 @@ Run these once, at the end of a task, not after every edit:
 - Changed `jldoctest` blocks: `make -C doc doctest=true revise=true`.
 - Changed `Compiler/`: rebuild and run `make test-Compiler`.
 - Changed `JuliaSyntax/`: also run the JuliaLowering tests.
-- Changed `deps/` patches: `make -C deps distclean-<dep>`, then
+- Changed `deps/` patches: `make -C deps USE_BINARYBUILDER_<DEP>=0 distclean-<dep>`, then
   `make -C deps USE_BINARYBUILDER_<DEP>=0 compile-<dep>`; the patch must apply without fuzz.
 
 ## Buildkite CI logs
