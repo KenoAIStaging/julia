@@ -1,4 +1,4 @@
 LIBCURL_BRANCH = master
-LIBCURL_SHA1 = c8d6bbcf653cac6ecb7fbd6e7042a6a60db62b35
+LIBCURL_SHA1 = c226a82a69f1496b984e3835a5890ab9471ce626
 LIBCURL_GIT_URL := https://github.com/JuliaWeb/LibCURL.jl.git
 LIBCURL_TAR_URL = https://api.github.com/repos/JuliaWeb/LibCURL.jl/tarball/$1
