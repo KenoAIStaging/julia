@@ -785,6 +785,9 @@ calls in the same process will return exactly the same value. This is useful in
 code that will be precompiled, as it allows setting up caches or other state
 which won't get serialized.
 
+The initializer must not call the object itself, since the value does not exist
+yet. Such a call throws a [`ConcurrencyViolationError`](@ref).
+
 !!! compat "Julia 1.12"
     This type requires Julia 1.12 or later.
 
@@ -809,7 +812,7 @@ true
 """
 mutable struct OncePerProcess{T, F} <: Function
     value::Union{Nothing,T}
-    @atomic state::UInt8 # 0=initial, 1=hasrun, 2=error
+    @atomic state::UInt8 # 0=initial, 1=hasrun, 2=error, 3=initializer is running
     @atomic allow_compile_time::Bool
     const initializer::F
     const lock::ReentrantLock
@@ -837,14 +840,22 @@ OncePerProcess(initializer) = OncePerProcess{Base.promote_op(initializer), typeo
                         once, :value, nothing)
                     ccall(:jl_set_precompile_field_replace, Cvoid, (Any, Any, Any),
                         once, :state, PerStateInitial)
+                    @atomic :monotonic once.state = PerStateConcurrent
                     once.value = once.initializer()
                 elseif state == PerStateErrored
                     error("OncePerProcess initializer failed previously")
+                elseif state == PerStateConcurrent
+                    # The lock is reentrant, and the initializer runs with it held,
+                    # so this call comes from the initializer.
+                    throw(ConcurrencyViolationError("OncePerProcess called by its own initializer"))
                 elseif state != PerStateHasrun
                     error("invalid state for OncePerProcess")
                 end
             catch
-                state == PerStateErrored || @atomic :release once.state = PerStateErrored
+                # after a recursive call, the initializer is still running and may yet succeed
+                if state != PerStateErrored && state != PerStateConcurrent
+                    @atomic :release once.state = PerStateErrored
+                end
                 unlock(once.lock)
                 rethrow()
             end

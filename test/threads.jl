@@ -1047,6 +1047,35 @@ let once = OncePerProcess{Int}(() -> error("expected"))
     @test_throws ErrorException("expected") once()
     @test_throws ErrorException("OncePerProcess initializer failed previously") once()
 end
+@testset "OncePerProcess called by its own initializer" begin
+    err = ConcurrencyViolationError("OncePerProcess called by its own initializer")
+    nruns = Ref(0)
+    once = OncePerProcess{Int}() do
+        nruns[] += 1
+        return nruns[] == 1 ? once() : nruns[]
+    end
+    @test_throws err once()
+    @test_throws ErrorException("OncePerProcess initializer failed previously") once()
+    @test nruns[] == 1
+    @test !islocked(once.lock)
+
+    # An initializer that handles the error can still succeed, also for the tasks
+    # that wait for it.
+    nruns[] = 0
+    waiter = Ref{Task}()
+    once = OncePerProcess{Int}() do
+        nruns[] += 1
+        nruns[] == 1 && @test_throws err once()
+        # neither an error nor a value is visible to others yet
+        waiter[] = @async once()
+        yield()
+        @test !istaskdone(waiter[])
+        return nruns[]
+    end
+    @test once() == fetch(waiter[]) == once() == 1
+    @test nruns[] == 1
+    @test !islocked(once.lock)
+end
 
 let e = Base.Event(true),
     started = Channel{Int16}(Inf),
