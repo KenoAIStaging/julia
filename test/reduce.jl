@@ -163,6 +163,14 @@ end
     @test sum(fill(Complex{Int8}(100, -100), 3, 2); dims=1) == Complex{Int}[300-300im 300-300im]
     @test eltype(sum(fill(Complex{Int8}(1, 1), 3, 2); dims=1)) === Complex{Int}
     @test sum(x -> Complex{Int8}(x, x), Int8[100, 100]) === Complex{Int}(200, 200)
+    # cumsum and cumprod use the same operators
+    @test cumsum(fill(Complex{Int8}(100, 1), 3))::Vector{Complex{Int}} == [100+1im, 200+2im, 300+3im]
+    @test cumsum(fill(Complex{UInt8}(200, 1), 2))::Vector{Complex{UInt}} == [200+1im, 400+2im]
+    @test cumsum(Complex{Int8}[])::Vector{Complex{Int}} == []
+    @test cumsum(fill(Complex{Int8}(100, 1), 2, 1); dims=1)::Matrix{Complex{Int}} == [100+1im; 200+2im;;]
+    @test cumsum((Complex{Int8}(100, 1), Complex{Int8}(100, 1))) === (100+1im, 200+2im)
+    @test cumprod(fill(Complex{Int8}(0, 16), 3))::Vector{Complex{Int}} == [16im, -256, -4096im]
+    @test cumprod(fill(Complex{UInt8}(16, 0), 3))::Vector{Complex{UInt}} == [16, 256, 4096]
     # other complex types are unchanged
     @test sum(Complex{Int}[1+im, 2]) === Complex{Int}(3, 1)
     @test sum(ComplexF32[1, 2]) === ComplexF32(3)

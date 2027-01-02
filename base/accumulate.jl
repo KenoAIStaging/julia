@@ -94,7 +94,9 @@ julia> cumsum(a, dims=2)
 
 !!! note
     The return array's `eltype` is `Int` for signed integers of less than system
-    word size  and `UInt` for unsigned integers of less than system word size.
+    word size  and `UInt` for unsigned integers of less than system word size
+    (likewise `Complex{Int}` and `Complex{UInt}` for complex numbers with such
+    components).
     To preserve `eltype` of arrays with small signed or unsigned integer
     `accumulate(+, A)` should be used.
 
