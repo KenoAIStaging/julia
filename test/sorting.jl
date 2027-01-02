@@ -1064,6 +1064,18 @@ end
     # test that we don't have O(n) allocations due to type instability
 end
 
+@testset "sortperm allocations on non-concrete eltype" begin
+    v = Any[isodd(i) ? i : Float64(i) for i in randperm(10000)]
+    by = x -> x > 5000 ? 1 : Float64(x)
+    for x in (v, sort(v)), alg in (Base.Sort.DEFAULT_UNSTABLE, QuickSort, InsertionSort)
+        alg === InsertionSort && (x = x[1:100])
+        sortperm(x; alg), sortperm(Float64.(x); by, alg) # compile
+        @test 50 > @allocations sortperm(x; alg)
+        x = Float64.(x)
+        @test 50 > @allocations sortperm(x; by, alg)
+    end
+end
+
 function test_allocs()
     v = rand(10)
     i = randperm(length(v))

@@ -6,7 +6,7 @@ module Order
 import Base: @__MODULE__, parentmodule
 const Base = parentmodule(@__MODULE__)
 import .Base:
-    AbstractVector, @propagate_inbounds, isless, identity, reverse,
+    AbstractVector, @inline, @propagate_inbounds, isless, identity, reverse,
     !, &, <, |
 
 ## notions of element ordering ##
@@ -147,7 +147,7 @@ prepared with `prepare`.
 
 See also `lt`, `lt_prepared`.
 """
-@propagate_inbounds lt_prepared_1(o::Ordering, a, b) = lt_prepared(o, a, prepare(o, b))
+@propagate_inbounds lt_prepared_1(o::Ordering, a, b) = @inline lt_prepared(o, a, prepare(o, b))
 
 """
     lt_prepared_2(o::Ordering, a, b)
@@ -163,7 +163,7 @@ prepared with `prepare`.
 
 See also `lt`, `lt_prepared`.
 """
-@propagate_inbounds lt_prepared_2(o::Ordering, a, b) = lt_prepared(o, prepare(o, a), b)
+@propagate_inbounds lt_prepared_2(o::Ordering, a, b) = @inline lt_prepared(o, prepare(o, a), b)
 
 """
     prepare(o::Ordering, x)
@@ -205,10 +205,12 @@ lt_prepared(o::By, a, b) = lt_prepared(o.order, a, b)
 lt(o::By, a, b) = lt_prepared(o, prepare(o, a), prepare(o, b))
 
 # Perm
+# `lt_prepared` is inlined into the sorting loops so that the tuples aren't allocated if the
+# type of `prepare(o.order, o.data[i])` isn't concrete
 @propagate_inbounds prepare(o::Perm, i) = (prepare(o.order, o.data[i]), i)
 lt_prepared(p::Perm, (da, a), (db, b)) =
     (lt_prepared(p.order, da, db)::Bool) | (!(lt_prepared(p.order, db, da)::Bool) & (a < b))
-@propagate_inbounds lt(o::Perm, a, b) = lt_prepared(o, prepare(o, a), prepare(o, b))
+@propagate_inbounds lt(o::Perm, a, b) = @inline lt_prepared(o, prepare(o, a), prepare(o, b))
 
 ## Lt
 lt(o::Lt, a, b) = o.lt(a, b)

@@ -858,7 +858,7 @@ function _sort!(v::AbstractVector, ::InsertionSortAlg, o::Ordering, kw)
         x_p = prepare(o, x)
         while j > lo
             y = v[j-1]
-            if !(lt_prepared_1(o, x_p, y)::Bool)
+            if !(@inline(lt_prepared_1(o, x_p, y))::Bool)
                 break
             end
             v[j] = y
@@ -1113,14 +1113,14 @@ function partition!(t::AbstractVector, lo::Integer, hi::Integer, offset::Integer
         pivot_p = prepare(o, pivot)
         while lo < pivot_index
             x = v[lo]
-            fx = rev ? !lt_prepared_2(o, x, pivot_p) : lt_prepared_1(o, pivot_p, x)
+            fx = @inline rev ? !lt_prepared_2(o, x, pivot_p) : lt_prepared_1(o, pivot_p, x)
             t[(fx ? hi : lo) - offset] = x
             offset += fx
             lo += 1
         end
         while lo < hi
             x = v[lo+1]
-            fx = rev ? lt_prepared_1(o, pivot_p, x) : !lt_prepared_2(o, x, pivot_p)
+            fx = @inline rev ? lt_prepared_1(o, pivot_p, x) : !lt_prepared_2(o, x, pivot_p)
             t[(fx ? hi : lo) - offset] = x
             offset += fx
             lo += 1
@@ -2458,8 +2458,8 @@ function partition!(v::AbstractVector, lo::Integer, hi::Integer, o::Ordering)
     i, j = lo, hi
     @inbounds while true
         i += 1; j -= 1
-        while lt_prepared_2(o, v[i], pivot_p); i += 1; end;
-        while lt_prepared_1(o, pivot_p, v[j]); j -= 1; end;
+        while @inline(lt_prepared_2(o, v[i], pivot_p)); i += 1; end;
+        while @inline(lt_prepared_1(o, pivot_p, v[j])); j -= 1; end;
         i >= j && break
         v[i], v[j] = v[j], v[i]
     end
