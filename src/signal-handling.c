@@ -1183,8 +1183,8 @@ void jl_fprint_critical_error(ios_t *s, int sig, int si_code, bt_context_t *cont
             jl_safe_fprintf(s, "\n[%d] signal %d (%d): %s\n", getpid(), sig, si_code, jl_strsignal(sig));
         else
             jl_safe_fprintf(s, "\n[%d] signal %d: %s\n", getpid(), sig, jl_strsignal(sig));
-#ifdef _OS_LINUX_
-        if ((sig == SIGBUS || sig == SIGSEGV) && (si_code <= 0))
+#if defined(_OS_LINUX_) || defined(_OS_FREEBSD_)
+        if ((sig == SIGBUS || sig == SIGSEGV) && jl_signal_from_user(si_code))
             jl_safe_fprintf(s, "Signal triggered by a user call to `kill`, not directly from an application fault.\n");
 #endif
         if (sig == SIGQUIT) {
