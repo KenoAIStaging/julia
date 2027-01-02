@@ -948,6 +948,39 @@ end
     @test longest_wait < compile_time / 4
 end
 
+# When a call that doesn't return ends a JIT-compiled function, Windows can't walk the stack from
+# there, so a safepoint fault in the callee has to be handled before Windows looks for a handler
+# on the stack. If this fails, the child dies with exit code 0xC0000005 and prints nothing.
+@testset "GC while another thread throws" begin
+    program = """
+        @noinline f(x) = x::Int # ends with the call that throws the TypeError
+        const x = Ref{Any}(1.0)
+        const stop = Threads.Atomic{Bool}(false)
+        thrower = Threads.@spawn while !stop[]
+            try
+                f(x[])
+            catch
+            end
+        end
+        t = time()
+        while time() - t < 5
+            GC.gc(false)
+        end
+        stop[] = true
+        wait(thrower)
+        print("done")
+        """
+    cmd = `$(Base.julia_cmd()) --depwarn=error --rr-detach --startup-file=no --threads=2 -e $program`
+    output = IOBuffer()
+    proc = run(pipeline(cmd; stdout=output, stderr); wait=false)
+    t = Timer(300) do _
+        kill(proc, Base.SIGKILL)
+    end
+    @test success(proc)
+    close(t)
+    @test String(take!(output)) == "done"
+end
+
 @testset "event loop thread wakeup with busy workers" begin
     # A timer or `@threadcall` started on a pool whose threads never sleep must still
     # get serviced by the event loop thread (#63882).
