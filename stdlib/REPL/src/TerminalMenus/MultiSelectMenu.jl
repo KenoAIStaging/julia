@@ -48,21 +48,23 @@ MultiSelectMenu(options, pagesize, pageoffset, selected, config) =
 
 Create a MultiSelectMenu object. Use `request(menu::MultiSelectMenu)` to get
 user input. It returns a `Set` containing the indices of options that
-were selected by the user.
+were selected by the user, or the value of `on_cancel` if the user aborts the menu.
 
 # Arguments
 
   - `options::Vector{String}`: Options to be displayed
   - `pagesize::Int=10`: The number of options to be displayed at one time, the menu will scroll if length(options) > pagesize
-  - `selected=Set{Int}()`: pre-selected items. `i ∈ selected` means that `options[i]` is preselected.
+  - `selected=[]`: pre-selected items. `i ∈ selected` means that `options[i]` is preselected.
   - `on_cancel::Union{Nothing, Set{Int}}=Set{Int}()`: Value returned if aborted. Default is empty set for backward compat. It is recommended to set `on_cancel=nothing` to be able to discriminate between "nothing selected" vs. "aborted".
-  - `header::Union{String, Bool}`: Header displayed above menu. Default is `true`, producing "[press: Enter=toggle, a=all, n=none, d=done, q=abort]". `false`
-results in no header. You can provide your own string.
+  - `header::Union{AbstractString, Bool}=true`: Header displayed above the menu. If `true`, the default header "[press: Enter=toggle, a=all, n=none, d=done, q=abort]" is used. If `false`, no header is displayed. A custom header can be provided as a string.
 
 Any additional keyword arguments will be passed to [`TerminalMenus.MultiSelectConfig`](@ref).
 
 !!! compat "Julia 1.6"
     The `selected` argument requires Julia 1.6 or later.
+
+!!! compat "Julia 1.15"
+    The `on_cancel` and `header` arguments require Julia 1.15 or later.
 """
 function MultiSelectMenu(options::Array{String,1};
     on_cancel::Union{Nothing, Set{Int}}=Set{Int}(), header::Union{AbstractString, Bool}=true,

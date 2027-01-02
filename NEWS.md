@@ -160,6 +160,9 @@ Standard library changes
   commands without pipes or redirections through `$SHELL -c` on systems other than Windows. It no
   longer reads the `JULIA_SHELL` environment variable. The new `export NAME=value` and `unset NAME`
   commands in shell mode set and remove environment variables for later commands ([#20401]).
+* `RadioMenu` and `MultiSelectMenu` of `REPL.TerminalMenus` have the new keyword arguments `on_cancel`, the
+  value that `request` returns when the user aborts the menu, and `header`, to replace or remove the header.
+  With `on_cancel=nothing`, aborting a `MultiSelectMenu` differs from selecting nothing ([#60065]).
 
 #### SharedArrays
 

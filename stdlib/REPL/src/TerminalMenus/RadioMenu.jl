@@ -39,13 +39,13 @@ const default_radio_header = "[press: Enter=select, q=abort]"
 
     RadioMenu(options::Vector{String}; pagesize::Int=10,
                                        on_cancel::Union{Nothing, Int}=-1,
-                                       header::Union{String, Bool}=false,
+                                       header::Union{AbstractString, Bool}=false,
                                        keybindings::Vector{Char}=Char[],
                                        kwargs...)
 
 Create a RadioMenu object. Use `request(menu::RadioMenu)` to get user input.
 `request()` returns an `Int` which is the index of the option selected by the
-user.
+user, or the value of `on_cancel` if the user aborts the menu.
 
 # Arguments
 
@@ -53,12 +53,15 @@ user.
   - `pagesize::Int=10`: The number of options to be displayed at one time, the menu will scroll if length(options) > pagesize
   - `keybindings::Vector{Char}=Char[]`: Shortcuts to pick corresponding entry from `options`
   - `on_cancel::Union{Nothing, Int}=-1`: Value returned if aborted. Default is `-1` for backward compat. It is recommended to set `on_cancel=nothing` for consistency.
-  - `header::Union{String, Bool}=false`: Header displayed above the menu. If `true`, the default header "[press: Enter=select, q=abort]" is used. If `false`, no header is displayed. A custom header can be provided as a `String`.
+  - `header::Union{AbstractString, Bool}=false`: Header displayed above the menu. If `true`, the default header "[press: Enter=select, q=abort]" is used. If `false`, no header is displayed. A custom header can be provided as a string.
 
 Any additional keyword arguments will be passed to [`TerminalMenus.Config`](@ref).
 
 !!! compat "Julia 1.8"
     The `keybindings` argument requires Julia 1.8 or later.
+
+!!! compat "Julia 1.15"
+    The `on_cancel` and `header` arguments require Julia 1.15 or later.
 """
 function RadioMenu(options::Array{String,1};
     on_cancel::Union{Nothing, Int}=-1, header::Union{AbstractString, Bool}=false,

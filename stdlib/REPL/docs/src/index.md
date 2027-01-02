@@ -991,8 +991,9 @@ options = ["apple", "orange", "grape", "strawberry",
 
 The RadioMenu allows the user to select one option from the list. The `request`
 function displays the interactive menu and returns the index of the selected
-choice. If a user presses 'q' or `ctrl-c`, `request` will return `nothing`
-(if `on_cancel` not provided, the return on cancel is `-1`, which is legacy).
+choice. If a user presses 'q', `request` will return the value of `on_cancel`, here `nothing`
+(if `on_cancel` is not provided, it is `-1`, which is legacy). `ctrl-c` throws an
+`InterruptException`, or does the same as 'q' if the menu has the option `ctrl_c_interrupt=false`.
 
 ```julia
 # `pagesize` is the number of items to be displayed at a time.
@@ -1032,7 +1033,7 @@ The MultiSelectMenu allows users to select many choices from a list.
 menu = MultiSelectMenu(options, on_cancel=nothing)
 
 # `request` returns a `Set` of selected indices
-# if the menu is canceled (ctrl-c or q), return `nothing`
+# if the menu is canceled (q), return the value of `on_cancel`, here `nothing`
 choices = request("Select the fruits you like:", menu)
 
 if isnothing(choices)
@@ -1074,7 +1075,7 @@ Starting with Julia 1.6, the recommended way to configure menus is via the const
 For instance, the default multiple-selection menu
 
 ```
-julia> menu = MultiSelectMenu(options, on_cancel=nothing, pagesize=5),
+julia> menu = MultiSelectMenu(options, on_cancel=nothing, pagesize=5);
 
 julia> request(menu) # ASCII is used by default
 [press: Enter=toggle, a=all, n=none, d=done, q=abort]
@@ -1121,19 +1122,21 @@ Aside from the overall `charset` option, for `RadioMenu` the configurable option
  - `down_arrow::Char='v'|'↓'`: character to use for down arrow
  - `updown_arrow::Char='I'|'↕'`: character to use for up/down arrow in one-line page
  - `scroll_wrap::Bool=false`: optionally wrap-around at the beginning/end of a menu
- - `ctrl_c_interrupt::Bool=true`: If `false`, return empty on ^C, if `true` throw InterruptException() on ^C
- - `on_cancel::Union{Nothing, Int}`: added in REPL v1.12; recommended value is `nothing` for consistency
- - `header::String`: added in REPL v1.12; default is "".
- Call `RadioMenu` constructor with kwarg `header=true` to set header to "[press: Enter=select, q=abort]"
+ - `ctrl_c_interrupt::Bool=true`: If `false`, return `on_cancel` on ^C, if `true` throw InterruptException() on ^C
+ - `on_cancel::Union{Nothing, Int}=-1`: value to return if the menu is aborted; the recommended value is `nothing` for consistency
+ - `header::Union{AbstractString, Bool}=false`: header to display above the menu; `true` is the default header "[press: Enter=select, q=abort]", `false` is none
 
 In `MultiSelectMenu`, the added/differing fields are:
 
  - `checked::String="[X]"|"✓"`: string to use for checked
  - `unchecked::String="[ ]"|"⬚")`: string to use for unchecked
- - `on_cancel::Union{Nothing, Set{Int}}`: added in REPL v1.12; default is empty set for backward compat.
- It is recommended to set `on_cancel=nothing` to be able to discriminate between "nothing selected" vs. "aborted".
- - `header::String`: added in REPL v1.12; default is "[press: Enter=toggle, a=all, n=none, d=done, q=abort]. "
- Call `MultiSelectMenu` constructor with kwarg `header=false` to display no header.
+ - `on_cancel::Union{Nothing, Set{Int}}=Set{Int}()`: value to return if the menu is aborted; the default is an empty set for backward compat.
+   It is recommended to set `on_cancel=nothing` to be able to discriminate between "nothing selected" vs. "aborted".
+ - `header::Union{AbstractString, Bool}=true`: header to display above the menu; `true` is the default header
+   "[press: Enter=toggle, a=all, n=none, d=done, q=abort]", `false` is none
+
+!!! compat "Julia 1.15"
+    The `on_cancel` and `header` options require Julia 1.15 or later.
 
 You can create new menu types of your own.
 Types that are derived from `TerminalMenus.ConfiguredMenu` configure the menu options at construction time.
