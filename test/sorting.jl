@@ -1195,6 +1195,34 @@ end
     @test cnt[] <= 12999
 end
 
+# An ordering that uses the preparation API, and one that only defines `lt`
+struct PreparedOrdering52033 <: Base.Order.Ordering end
+Base.Order.prepare(::PreparedOrdering52033, x) = (-x, x)
+Base.Order.lt_prepared(::PreparedOrdering52033, a::Tuple, b::Tuple) = isless(a, b)
+Base.Order.lt(o::PreparedOrdering52033, a, b) =
+    Base.Order.lt_prepared(o, Base.Order.prepare(o, a), Base.Order.prepare(o, b))
+struct UnpreparedOrdering52033 <: Base.Order.Ordering end
+Base.Order.lt(::UnpreparedOrdering52033, a, b) = isless(b, a)
+
+@testset "Custom orderings with and without preparation" begin
+    @testset for o in (PreparedOrdering52033(), UnpreparedOrdering52033()), n in (5, 50, 1000)
+        x = rand(1:n, n)
+        sx = sort(x; rev=true)
+        for alg in (Base.Sort.DEFAULT_STABLE, InsertionSort, QuickSort, MergeSort)
+            @test sort(x; order=o, alg) == sx
+            @test sort(x; order=Base.Order.ReverseOrdering(o), alg) == reverse(sx)
+            @test sort(x; by=-, order=o, alg) == reverse(sx)
+            @test sortperm(x; order=o, alg) == sortperm(x; rev=true, alg)
+        end
+        @test partialsort(x, 2; order=o) == sx[2]
+        @test issorted(sx; order=o)
+        @test !issorted(reverse(sx); order=o) || allequal(sx)
+        for i in 0:n÷5:n+1
+            @test searchsorted(sx, i; order=o) == searchsorted(sx, i; rev=true)
+        end
+    end
+end
+
 @testset "By is not called if there is nothing to compare" begin
     by = _ -> error("by should not be called")
     @test issorted([]; by)

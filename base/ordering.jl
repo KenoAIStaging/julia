@@ -155,6 +155,8 @@ See also `lt`, `lt_prepared`.
 Test whether `a` is less than `b` according to the ordering `o`, assuming `b` has been
 prepared with `prepare`.
 
+`lt_prepared_2(o, a, prepare(o, b))` is equivalent to `lt(o, a, b)`.
+
 !!! warning
     Comparing a prepared element `prepare(o1, x)` under a different ordering `o2`
     is undefined behavior and may, for example, result in segfaults.
@@ -172,8 +174,10 @@ Prepare an element `x` for efficient comparison with `lt_prepared`.
 equivalent. They must have indistinguishable behavior and have the same performance
 characteristics.
 
-If you define `prepare` on a custom `Ordering`, you should also define `lt_prepared` and
-should not define `lt` for that order.
+If you define `prepare` on a custom `Ordering`, you should also define `lt_prepared`, and
+define `lt` for that order as
+
+    lt(o::MyOrdering, a, b) = lt_prepared(o, prepare(o, a), prepare(o, b))
 
 !!! warning
     Comparing a prepared element `prepare(o1, x)` under a different ordering `o2`
