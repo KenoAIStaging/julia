@@ -622,6 +622,8 @@ let tp = Channel{Symbol}(0)
     end
 end
 
+@test_throws ArgumentError Timer(identity, 0.01, spawn = :foo)
+
 # Timer callback with spawn=nothing => threadpool is :interactive if available and non-sticky, otherwise :default
 let tp = Channel{Symbol}(0)
     Timer(t -> put!(tp, Threads.threadpool()), 0.01, interval = 0, spawn = nothing)

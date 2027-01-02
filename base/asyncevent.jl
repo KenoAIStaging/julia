@@ -602,6 +602,7 @@ julia> begin
 ```
 """
 function Timer(cb::Function, delay; spawn::Union{Nothing,Bool,Symbol}=nothing, kwargs...)
+    spawn isa Symbol && Threads._sym_to_tpid(spawn) # reject unknown threadpools before starting the timer
     timer = Timer(delay; kwargs...)
     # The callback task carries the timer's lifetime (its preserve is
     # balanced in the body): shield it from the constructing scope's
