@@ -1187,7 +1187,7 @@ readdir(entry::DirEntry, ::Type{DirEntry}; sort::Bool=true) = readdir(joinpath(e
 readdir(entry::DirEntry; kwargs...) = readdir(joinpath(entry); kwargs...)::Vector{String}
 
 function _readdir(dir::AbstractString, ::Type{T}; join::Bool=false, sort::Bool=true) where {T}
-    it = DirEntryIterator{T}(dir, join)
+    it = DirEntryIterator{T}(dir, join, "readdir")
     entries = try
         collect(it)
     finally
@@ -1220,15 +1220,17 @@ mutable struct DirEntryIterator{T}
     const dir::String
     # Yield joinpath(dir, name) instead of the bare name (String eltype only)
     const join::Bool
+    # Name of the function to report errors from
+    const caller::String
     # Opaque uv_dir_t*, C_NULL before opening and after closing. Whoever swaps it to C_NULL closes it.
     @atomic uvdir::Ptr{Cvoid}
     const status::RefValue{Cint}
     closed::Bool
     # The next name, when it was read ahead to check for the end of the directory
     peeked::Union{Nothing, String}
-    function DirEntryIterator{T}(dir::AbstractString, join::Bool=false) where {T}
+    function DirEntryIterator{T}(dir::AbstractString, join::Bool=false, caller::String="eachentry") where {T}
         T === String || T === DirEntry || throw(ArgumentError("element type must be String or DirEntry"))
-        finalizer(close, new{T}(String(dir), join, C_NULL, RefValue{Cint}(0), false, nothing))
+        finalizer(close, new{T}(String(dir), join, caller, C_NULL, RefValue{Cint}(0), false, nothing))
     end
 end
 
@@ -1241,7 +1243,7 @@ function _eachentry_open!(it::DirEntryIterator)
                 it.dir, dir_out)
     if err < 0
         it.closed = true
-        uv_error("eachentry($(repr(it.dir)))", err)
+        uv_error("$(it.caller)($(repr(it.dir)))", err)
     end
     @atomic it.uvdir = dir_out[]
     return
@@ -1269,7 +1271,7 @@ function _eachentry_read!(it::DirEntryIterator)
     # (e.g. on FreeBSD) rather than reading as empty; treat it as the end of the listing.
     if name === nothing && err < 0 && err != Base.UV_ENOENT
         close(it)
-        uv_error("eachentry($(repr(it.dir)))", err)
+        uv_error("$(it.caller)($(repr(it.dir)))", err)
     end
     return name
 end
