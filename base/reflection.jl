@@ -1354,43 +1354,43 @@ macro invoke(ex)
     types = Expr(:curly, :Tuple)
     out = Expr(:call, GlobalRef(Core, :invoke))
     isempty(kwargs) || push!(out.args, Expr(:parameters, Any[esc(kw) for kw in kwargs]...))
-    needs_binding = any(arg -> isexpr(arg, :...) || (!isexpr(arg, :(::)) && arg isa Expr), args)
-    if !needs_binding
-        push!(out.args, esc(f))
-        push!(out.args, types)
-        for arg in args
-            if isexpr(arg, :(::))
-                push!(out.args, esc(arg.args[1]))
-                push!(types.args, esc(arg.args[2]))
-            else
-                push!(out.args, esc(arg))
-                push!(types.args, Expr(:call, GlobalRef(Core, :Typeof), esc(arg)))
-            end
-        end
-        return out
+    # The type of an untyped or splatted argument is computed from its value, so unless it is a
+    # variable or a literal, assign the value to a temporary, and also all that has to be
+    # evaluated before it. Later variables are used directly, since inference does not
+    # refine the type of a variable along with that of its copy.
+    nbind = 0
+    for i in 1:length(args)
+        arg = args[i]
+        arg isa Expr && !isexpr(arg, :(::)) && (nbind = i)
     end
-    f_tmp = gensym(:f)
-    bindings = Any[:($f_tmp = $(esc(f)))]
-    push!(out.args, f_tmp)
-    push!(out.args, types)
-    for arg in args
+    block = Expr(:block)
+    function bind(@nospecialize(value))
         tmp = gensym(:arg)
+        push!(block.args, Expr(:local, Expr(:(=), tmp, value)))
+        return tmp
+    end
+    push!(out.args, nbind == 0 ? esc(f) : bind(esc(f)))
+    push!(out.args, types)
+    for i in 1:length(args)
+        arg = args[i]
         if isexpr(arg, :(::))
-            push!(bindings, :($tmp = $(esc(arg.args[1]))))
-            push!(out.args, tmp)
+            val = esc(arg.args[1])
+            push!(out.args, i <= nbind ? bind(val) : val)
             push!(types.args, esc(arg.args[2]))
         elseif isexpr(arg, :...)
-            push!(bindings, :($tmp = ($(esc(arg.args[1]))...,)))
-            push!(out.args, Expr(:..., tmp))
-            elts = Expr(:call, GlobalRef(Base, :map), GlobalRef(Core, :Typeof), tmp)
+            val = bind(Expr(:tuple, esc(arg)))
+            push!(out.args, Expr(:..., val))
+            elts = Expr(:call, GlobalRef(Base, :map), GlobalRef(Core, :Typeof), val)
             push!(types.args, Expr(:..., elts))
         else
-            push!(bindings, :($tmp = $(esc(arg))))
-            push!(out.args, tmp)
-            push!(types.args, Expr(:call, GlobalRef(Core, :Typeof), tmp))
+            val = i <= nbind ? bind(esc(arg)) : esc(arg)
+            push!(out.args, val)
+            push!(types.args, Expr(:call, GlobalRef(Core, :Typeof), val))
         end
     end
-    return Expr(:let, Expr(:block, bindings...), out)
+    nbind == 0 && return out
+    push!(block.args, out)
+    return block
 end
 
 getglobalref(gr::GlobalRef, world::UInt) = ccall(:jl_eval_globalref, Any, (Any, UInt), gr, world)
