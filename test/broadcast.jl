@@ -43,6 +43,9 @@ check_broadcast_shape((-1:1, 6:9), (-1:1, 1))
 check_broadcast_shape((-1:1, 6:9), (1, 6:9))
 @test_throws DimensionMismatch check_broadcast_shape((-1:1, 6:9), (-1, 6:9))
 @test_throws DimensionMismatch check_broadcast_shape((-1:1, 6:9), (-1:1, 6))
+# the error names the axes, as the lengths can be the same
+@test_throws "got a dimension with axes Base.OneTo(3) and Base.OneTo(2)" zeros(3) .= ones(2)
+@test_throws "got a dimension with axes 6:9 and 5:8" check_broadcast_shape((-1:1, 6:9), (-1:1, 5:8))
 
 ci(x) = CartesianIndex(x)
 @test @inferred(newindex(ci((2,2)), (true, true), (-1,-1)))   == ci((2,2))
