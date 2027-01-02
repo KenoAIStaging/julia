@@ -31,6 +31,9 @@ Base.trunc(t::Time, ::Type{Nanosecond})  = t
 
 Truncates the value of `dt` according to the provided `Period` type.
 
+!!! compat "Julia 1.15"
+    Truncating a `Date` or `DateTime` to a `Week` requires Julia 1.15 or later.
+
 # Examples
 ```jldoctest
 julia> trunc(DateTime("1996-01-01T12:30:00"), Day)

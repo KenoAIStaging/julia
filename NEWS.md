@@ -134,6 +134,9 @@ Standard library changes
 
 #### Dates
 
+* `trunc` now accepts `Week` for a `Date` or `DateTime`, and returns the Monday of that week, as
+  `floor` does ([#64929]).
+
 #### InteractiveUtils
 
 #### JuliaSyntaxHighlighting
