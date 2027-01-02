@@ -585,13 +585,13 @@ end
 Connect to the host `host` on port `port`. The default `host` is `localhost`.
 
 # Examples
-```jldoctest
+```julia-repl
 julia> server = listen(9000);
 
 julia> socket = connect(9000)
 TCPSocket(RawFD(25) open, 0 bytes waiting)
 
-julia> close(socket) # cleanup open socket so that it can be reused
+julia> close(socket)
 
 julia> close(server)
 ```
@@ -695,9 +695,11 @@ called [`accept`](@ref)) before the server will begin to
 reject them. The default value of `backlog` is 511.
 
 # Examples
-```jldoctest
+```julia-repl
 julia> server = listen(9876)
 Sockets.TCPServer(RawFD(24) active)
+
+julia> close(server)
 ```
 """
 function listen(addr; backlog::Integer=BACKLOG_DEFAULT)
@@ -886,13 +888,17 @@ Get the IP address and port that the given socket is bound to.
     `UDPSocket` support requires Julia 1.14.
 
 # Examples
-```jldoctest
+```julia-repl
 julia> server = listen(8000);
 
 julia> socket = connect(8000);
 
 julia> getsockname(socket)
 (ip"127.0.0.1", 0x98f2)
+
+julia> close(socket)
+
+julia> close(server)
 ```
 """
 getsockname(sock::Union{TCPSocket, TCPServer, UDPSocket}) = _sockname(sock, true)
