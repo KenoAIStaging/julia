@@ -668,8 +668,8 @@ function recurse_dict!(l::Parser{<:Any, D}, d::AbstractDict, dotted_keys::Abstra
     return d::D
 end
 
-function check_allowed_add_key(l::Parser, d, check_defined=true)::Err{Nothing}
-    if !(d isa AbstractDict)
+function check_allowed_add_key(l::Parser{<:Any, D}, d, check_defined=true)::Err{Nothing} where D
+    if !(d isa D)
         return ParserError(ErrKeyAlreadyHasValue)
     elseif d in l.inline_tables
         return ParserError(ErrAddKeyToInlineTable)
