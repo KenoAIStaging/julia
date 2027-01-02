@@ -1275,12 +1275,14 @@ function digits!(a::AbstractVector{T}, n::Integer; base::Integer = 10) where T<:
             end
         end
     else
+        # types outside of Base may not support the division of a negative number by `uabs(base)`
+        b = base isa BitSigned ? uabs(base) : -base
         # manually peel one loop iteration for type stability
-        n, d = fldmod(n, uabs(base))
+        n, d = fldmod(n, b)
         a[firstindex(a)] = d
         n = -signed(n)
         for i in firstindex(a)+1:lastindex(a)
-            n, d = fldmod(n, uabs(base))
+            n, d = fldmod(n, b)
             a[i] = d
             n = -n
         end

@@ -572,6 +572,25 @@ end
     end
 end
 
+# signed integers outside of Base may have `uabs`, but not support division by its result
+struct MySigned <: Signed
+    x::Int
+end
+Base.promote_rule(::Type{MySigned}, ::Type{Int}) = Int
+Base.promote_rule(::Type{MySigned}, ::Type{UInt}) = UInt
+Base.Int(a::MySigned) = a.x
+Base.UInt(a::MySigned) = UInt(a.x)
+Base.:(-)(a::MySigned) = MySigned(-a.x)
+Base.abs(a::MySigned) = MySigned(abs(a.x))
+Base.uabs(a::MySigned) = Base.uabs(a.x)
+Base.fldmod(a::MySigned, b::MySigned) = fldmod(a.x, b.x)
+
+@testset "digits with a negative base of a type outside of Base" begin
+    for n in (-77, -1, 77)
+        @test digits!(zeros(Int, 8), MySigned(n); base=MySigned(-3)) == digits(n; base=-3, pad=8)
+    end
+end
+
 @testset "digits/base" begin
     @test digits(5, base = 3) == [2, 1]
     @test digits(5, pad = 3) == [5, 0, 0]
