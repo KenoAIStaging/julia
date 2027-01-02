@@ -3226,6 +3226,17 @@ end
     test_zeros(zeros(Int, 2, 3),   Matrix{Int}, (2,3))
     test_zeros(zeros(Int, (2, 3)), Matrix{Int}, (2,3))
 
+    # the element type is the given one, even if the zero or one is of another type
+    test_zeros(zeros(Real, 2),               Vector{Real},                (2,))
+    test_zeros(zeros(Real, ()),              Array{Real, 0},              ())
+    test_zeros(zeros(Complex, 2, 3),         Matrix{Complex},             (2,3))
+    test_zeros(zeros(Union{Int,Missing}, 2), Vector{Union{Int, Missing}}, (2,))
+    @test ones(Number, 2, 2)::Matrix{Number} == [1 1; 1 1]
+    @test ones(Real, Base.OneTo(2), 1)::Matrix{Real} == [1; 1;;]
+    for f in (zeros, ones), T in (Int, BigInt, Real, Union{Int,Missing})
+        @test Base.infer_return_type(f, Tuple{Type{T}, Tuple{Int,Int}}) == Matrix{T}
+    end
+
     # #19265"
     @test_throws MethodError zeros(Float64, [1.])
     @test_throws MethodError ones(Float64, [0, 0])

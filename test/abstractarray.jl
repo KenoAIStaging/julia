@@ -2230,6 +2230,27 @@ end
     end
 end
 
+# an array that can't be written to, and the axes for which `fill` returns it
+struct ConstArray{T,N} <: AbstractArray{T,N}
+    value::T
+    size::Dims{N}
+end
+Base.size(A::ConstArray) = A.size
+Base.getindex(A::ConstArray{<:Any,N}, ::Vararg{Int,N}) where {N} = A.value
+struct ConstAxis <: AbstractUnitRange{Int}
+    stop::Int
+end
+Base.first(::ConstAxis) = 1
+Base.last(r::ConstAxis) = r.stop
+Base.fill(v, ax::Tuple{ConstAxis, Vararg{ConstAxis}}) = ConstArray(v, map(last, ax))
+
+@testset "zeros and ones use fill for custom axes" begin
+    r = ConstAxis(2)
+    @test zeros(r) === fill(0.0, r) === ConstArray(0.0, (2,))
+    @test zeros(Int, r, r) === ConstArray(0, (2, 2))
+    @test ones(Int8, (r, r)) === ConstArray(Int8(1), (2, 2))
+end
+
 @testset "one" begin
     @test one([1 2; 3 4]) == [1 0; 0 1]
     @test one([1 2; 3 4]) isa Matrix{Int}
