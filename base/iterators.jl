@@ -336,7 +336,9 @@ setindex!(v::Pairs, value, key) = (values(v)[key] = value; v)
 get(v::Pairs, key, default) = get(values(v), key, default)
 get(f::Base.Callable, v::Pairs, key) = get(f, values(v), key)
 
-Base.map(f, v::Pairs) = Base.collect_similar(values(v), Base.Generator(f, v))
+# keep the kind of an array, as `map` over the array itself does; anything else gives an `Array`
+Base.map(f, v::Pairs{<:Any, <:Any, <:Any, <:AbstractArray}) = Base.collect_similar(values(v), Generator(f, v))
+Base.map(f, v::Pairs) = Base.collect(Generator(f, v))
 
 # zip
 

@@ -812,6 +812,28 @@ end
     end
 end
 
+@testset "map over pairs" begin
+    # `f` gets one argument, the pair
+    @test map(identity, pairs([10, 20])) == [1 => 10, 2 => 20]
+    @test map(((i, x),) -> i + x, pairs([10, 20])) == [11, 22]
+    # the kind and the shape of an array are kept, as by `map` over the array itself
+    A = [1 2; 3 4]
+    @test map(((i, x),) -> i[1] * x, pairs(A)) == [1 2; 6 8]
+    @test map(((i, x),) -> i * x, pairs(IndexLinear(), A)) == [1 6; 6 16]
+    @test map(last, pairs(fill(3))) == fill(3)
+    @test map(last, pairs(trues(2, 2)))::BitMatrix == trues(2, 2)
+    O = OffsetArray([10, 20, 30], -2)
+    @test map(((i, x),) -> i + x, pairs(O)) == OffsetArray([9, 20, 31], -2)
+    @test map(last, pairs(Int[]))::Vector{Int} == Int[]
+    # anything else gives an `Array`
+    @test map(((i, x),) -> i * x, pairs((1.5, 2.5)))::Vector{Float64} == [1.5, 5.0]
+    @test map(first, pairs((a=1, b=2)))::Vector{Symbol} == [:a, :b]
+    @test map(last, pairs(Core.svec(1, :a))) == [1, :a]
+    @test ((; kws...) -> map(identity, kws))(x=1, y=2) == [:x => 1, :y => 2]
+    # other dictionaries still have no `map`
+    @test_throws ErrorException map(identity, Dict(1 => 2))
+end
+
 @testset "reverse iterators" begin
     squash(x::Number) = x
     squash(A) = reshape(A, length(A))
