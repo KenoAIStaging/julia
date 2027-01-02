@@ -217,6 +217,7 @@ function seekend(s::IOStream)
 end
 function seekend(s::IOStream, n::Integer)
     n == 0 && return seekend(s)
+    n = Int64(n) # in `skip`, a failing conversion would leave the stream locked
     # Hold the stream's reentrant lock across position/seekend/skip/restore so a
     # concurrent task on the same `IOStream` cannot observe the intermediate EOF
     # state, and so an error in the seek pair restores the original position before

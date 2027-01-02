@@ -573,6 +573,9 @@ for fi in (f1, f2)
     seek(fi, 1)
     @test_throws SystemError seekend(fi, -10)
     @test position(fi) == 1
+    @test_throws InexactError seekend(fi, typemax(UInt64))
+    @test position(fi) == 1
+    fi isa IOStream && @test !islocked(fi.lock)
     @test seekend(fi) == fi
     @test position(fi) == 3
 end
