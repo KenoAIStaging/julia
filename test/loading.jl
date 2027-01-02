@@ -3514,6 +3514,19 @@ end
     end
 end
 
+@testset "bundled depot is searched first for stdlib caches" begin
+    bundled = dirname(dirname(Sys.STDLIB))
+    # juliaup installs Julia inside the user depot, so that both contain `Sys.STDLIB`
+    user = dirname(dirname(bundled))
+    other1, other2 = joinpath(user, "other1"), joinpath(user, "other2")
+    depots = [other2, user, other1, bundled]
+    stdlib_path = joinpath(Sys.STDLIB, "Test", "src", "Test.jl")
+    @test Base.cache_search_depots(stdlib_path, depots) == [bundled, user, other2, other1]
+    @test depots == [other2, user, other1, bundled]
+    # the order of the depots holds for everything else
+    @test Base.cache_search_depots(joinpath(user, "packages", "Foo", "src", "Foo.jl"), depots) == depots
+end
+
 # Precompilation must pick the dependency build that loading picks: the first valid
 # one in depot order, even when a later depot has a newer one.
 @testset "precompile uses the loader's cache order" begin
