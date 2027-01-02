@@ -12,7 +12,7 @@ module IteratorsMD
     import Core: Tuple
     using .Base: to_index, fill_to_length, tail, safe_tail
     using .Base: IndexLinear, IndexCartesian, AbstractCartesianIndex,
-        ReshapedArray, ReshapedArrayLF, OneTo, Fix1
+        ReshapedArray, ReshapedArrayLF, OneTo, Fix1, require_one_based_indexing
     using .Base.Iterators: Reverse, PartitionIterator
     using .Base: @propagate_inbounds
 
@@ -423,6 +423,7 @@ module IteratorsMD
     end
     @inline Base.getindex(iter::CartesianIndices{0}, ::CartesianIndices{0}) = iter
     @inline function Base.getindex(iter::CartesianIndices{N}, r::AbstractRange{CartesianIndex{N}}) where {N}
+        require_one_based_indexing(r)
         @boundscheck checkbounds(iter, r)
         start = first(iter) + CartesianIndex((Tuple(first(r)) .- first.(axes(iter))) .* Tuple(step(iter)))
         stepsz = CartesianIndex(Tuple(step(iter)) .* Tuple(step(r)))

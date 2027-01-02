@@ -289,6 +289,17 @@ end
     end
 end
 
+# a range of `CartesianIndex`es whose axis doesn't start at 1
+struct OffsetCartesianRange{N} <: AbstractRange{CartesianIndex{N}}
+    parent::StepRangeLen{CartesianIndex{N},CartesianIndex{N},CartesianIndex{N},Int}
+    offset::Int
+end
+Base.length(r::OffsetCartesianRange) = length(r.parent)
+Base.first(r::OffsetCartesianRange) = first(r.parent)
+Base.last(r::OffsetCartesianRange) = last(r.parent)
+Base.step(r::OffsetCartesianRange) = step(r.parent)
+Base.axes(r::OffsetCartesianRange) = (Base.IdentityUnitRange((1:length(r)) .+ r.offset),)
+
 @testset "Indexing CartesianIndices as an nD range" begin
     for (m, n) in [(4, 6), (4, 4), (6,4)]
         C = CartesianIndices((m, n))
@@ -315,6 +326,11 @@ end
     C = CartesianIndices((3:8, 3:8, Base.IdentityUnitRange(3:8)))
     r = StepRangeLen(CartesianIndex(1,1,3), CartesianIndex(1,1,1), 6)
     @test C[r] == StepRangeLen(CartesianIndex(3,3,3), CartesianIndex(1,1,1), 6)
+
+    # the result has the axis of a `StepRangeLen`, which starts at 1
+    @test C[OffsetCartesianRange(r, 0)] === C[r]
+    @test_throws ArgumentError C[OffsetCartesianRange(r, 2)]
+    @test_throws BoundsError C[StepRangeLen(CartesianIndex(1,1,3), CartesianIndex(1,1,1), 7)]
 end
 
 @testset "LinearIndices" begin
