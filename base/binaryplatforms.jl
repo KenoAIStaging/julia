@@ -204,7 +204,7 @@ function Base.show(io::IO, p::Platform)
     # Sort tags so that the output does not depend on `Dict` iteration order
     other_tags = sort!(filter!(kv -> kv[1] ∉ ("arch", "os"), collect(tags(p))); by=first)
     isempty(other_tags) || print(io, "; ")
-    join(io,("$(k) = $(repr(v))" for (k, v) in other_tags), ", ")
+    join(io, ("$(k) = $(repr(v))" for (k, v) in other_tags), ", ")
     print(io, ")")
 end
 
