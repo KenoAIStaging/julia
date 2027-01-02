@@ -41,6 +41,48 @@ get(t::Tuple, i::Integer, default) = i in 1:length(t) ? getindex(t, i) : default
 get(f::Callable, t::Tuple, i::Integer) = i in 1:length(t) ? getindex(t, i) : f()
 
 """
+    setindex(collection, value, key...)
+
+Create a new object similar to `collection` with the value at the given index or key set to
+`value`. The original `collection` is not changed.
+
+For indices, throws a [`BoundsError`](@ref) when out of bounds. For keys, expands the
+collection if possible.
+
+Base implements this function for [`Tuple`](@ref) and [`CartesianIndex`](@ref) with an integer
+index, for [`NamedTuple`](@ref) with a `Symbol` as the key, and for
+[`ImmutableDict`](@ref Base.ImmutableDict).
+
+See also [`setindex!`](@ref), which changes a collection in place.
+
+!!! note
+    This is a copying operation on mutable (and some immutable) objects. Consequently it
+    typically has ``O(n)`` runtime, where ``n`` is the length of the collection.
+
+!!! compat "Julia 1.15"
+    This function was made public in Julia 1.15.
+
+# Examples
+```jldoctest
+julia> t = (1, 2, 3);
+
+julia> Base.setindex(t, 10, 2)
+(1, 10, 3)
+
+julia> t
+(1, 2, 3)
+
+julia> Base.setindex(t, 10, 4)
+ERROR: BoundsError: attempt to access Tuple{Int64, Int64, Int64} at index [4]
+[...]
+
+julia> Base.setindex((a = 1, b = 2), 10, :c)
+(a = 1, b = 2, c = 10)
+```
+"""
+function setindex end
+
+"""
     setindex(t::Tuple, v, i::Integer)
 
 Create a new tuple similar to `t` with the value at index `i` set to `v`.
