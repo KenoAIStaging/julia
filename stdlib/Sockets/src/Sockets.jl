@@ -243,8 +243,22 @@ const UV_UDP_REUSEADDR = 4
 
 function _bind(sock::Union{TCPServer, TCPSocket}, host::Union{IPv4, IPv6}, port::UInt16, flags::UInt32=UInt32(0))
     host_in = Ref(hton(host.host))
-    return ccall(:jl_tcp_bind, Int32, (Ptr{Cvoid}, UInt16, Ptr{Cvoid}, Cuint, Cint),
+    err = ccall(:jl_tcp_bind, Int32, (Ptr{Cvoid}, UInt16, Ptr{Cvoid}, Cuint, Cint),
             sock, hton(port), host_in, flags, host isa IPv6)
+    return err == 0 && _bound_addr_in_use(sock) ? Int32(UV_EADDRINUSE) : err
+end
+
+# Whether `uv_tcp_bind` found the address in use. It returns 0 in that case, and libuv reports
+# the error from the functions that use the socket later: `uv_listen`, `uv_tcp_connect` and
+# `uv_tcp_getsockname`.
+function _bound_addr_in_use(sock::Union{TCPServer, TCPSocket})
+    sock.handle === C_NULL && return false # e.g. a deserialized socket
+    iolock_begin()
+    err = ccall(:jl_tcp_getsockname, Int32,
+                (Ptr{Cvoid}, Ref{Cushort}, Ptr{Cvoid}, Ref{Cuint}),
+                sock, Ref{Cushort}(0), zeros(UInt8, 16), Ref{Cuint}(0))
+    iolock_end()
+    return err == UV_EADDRINUSE
 end
 
 function _bind(sock::UDPSocket, host::Union{IPv4, IPv6}, port::UInt16, flags::UInt32=UInt32(0))
@@ -257,6 +271,11 @@ end
     bind(socket::Union{TCPServer, UDPSocket, TCPSocket}, host::IPAddr, port::Integer; ipv6only=false, reuseaddr=false, kws...)
 
 Bind `socket` to the given `host:port`. Note that `0.0.0.0` will listen on all devices.
+
+Return `true` if this succeeds, and `false` if the address is already in use, is not an
+address of this machine, or requires privileges that the process does not have. Other errors
+are thrown. For a `TCPServer`, [`listen`](@ref) can still fail after `bind` returned `true`,
+if another socket has started to listen on the same address.
 
 * The `ipv6only` parameter disables dual stack mode. If `ipv6only=true`, only an IPv6 stack is created.
 * For a `UDPSocket`, `reuseaddr=true` allows multiple sockets to bind the same address and
@@ -684,7 +703,9 @@ reject them. The default value of `backlog` is 511.
 """
 function listen(addr; backlog::Integer=BACKLOG_DEFAULT)
     sock = TCPServer()
-    bind(sock, addr) || error("cannot bind to port; may already be in use or access denied")
+    # if the address is in use, `listen(sock)` throws that error
+    bind(sock, addr) || _bound_addr_in_use(sock) ||
+        error("cannot bind to port; may already be in use or access denied")
     listen(sock; backlog=backlog)
     return sock
 end
@@ -714,7 +735,10 @@ end
 
 function trylisten(sock::LibuvServer; backlog::Integer=BACKLOG_DEFAULT)
     iolock_begin()
-    check_open(sock)
+    # if `bind` failed because the address is in use, `uv_listen` returns that error
+    if !(sock isa TCPServer && sock.status == StatusInit && _bound_addr_in_use(sock))
+        check_open(sock)
+    end
     err = ccall(:uv_listen, Cint, (Ptr{Cvoid}, Cint, Ptr{Cvoid}),
                 sock, backlog, @cfunction(uv_connectioncb, Cvoid, (Ptr{Cvoid}, Cint)))
     if err == 0

@@ -795,6 +795,40 @@ end
     @test eof(P)
 end
 
+@testset "bind to an address in use" begin
+    srv = listen(ip"127.0.0.1", 0)
+    port = getsockname(srv)[2]
+    for T in (TCPSocket, Sockets.TCPServer)
+        sock = T()
+        @test !bind(sock, ip"127.0.0.1", port)
+        # as after other failures, the socket can be bound to another address
+        @test bind(sock, ip"127.0.0.1", 0)
+        @test getsockname(sock)[2] != port
+        close(sock)
+    end
+
+    # the error isn't lost if the result of `bind` is ignored
+    server = Sockets.TCPServer()
+    bind(server, ip"127.0.0.1", port)
+    @test_throws Base._UVError("listen", Base.UV_EADDRINUSE) listen(server)
+    close(server)
+    client = TCPSocket()
+    bind(client, ip"127.0.0.1", port)
+    @test_throws Base._UVError("connect", Base.UV_EADDRINUSE) connect(client, ip"127.0.0.1", port)
+    close(client)
+    @test_throws Base._UVError("listen", Base.UV_EADDRINUSE) listen(ip"127.0.0.1", port)
+    close(srv)
+
+    # a server that was never bound, or has no handle, still can't listen
+    server = Sockets.TCPServer()
+    @test_throws ArgumentError listen(server)
+    handle = server.handle
+    server.handle = C_NULL # like a deserialized server
+    @test_throws ArgumentError listen(server)
+    server.handle = handle
+    close(server)
+end
+
 @testset "connect!" begin
     # test the method matching connect!(::TCPSocket, ::Sockets.InetAddr{T<:Base.IPAddr})
     let srv = listen(Sockets.InetAddr(ip"127.0.0.1", 0))
