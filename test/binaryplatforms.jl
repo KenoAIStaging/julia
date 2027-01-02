@@ -780,5 +780,8 @@ end
     @test sprint(show, MIME("text/plain"), p) == "Linux armv7l {call_abi=eabihf, cxxlib=libstdcxx, cxxstring_abi=cxx11, libc=musl, libgfortran_version=3.0.0}"
     # Unrecognized OS without strict validation
     weirdos = Platform("x86", "winnt")
-    @test sprint(show, MIME("text/plain"), weirdos) == "winnt x86"
+    @test sprint(show, MIME("text/plain"), weirdos) == "Unknown platform winnt x86"
+    @test sprint(show, weirdos) == "Platform(\"x86\", \"winnt\")"
+    weirdos = Platform("x86_64", "winnt"; libc="msvcrt")
+    @test sprint(show, MIME("text/plain"), weirdos) == "Unknown platform winnt x86_64 {libc=msvcrt}"
 end

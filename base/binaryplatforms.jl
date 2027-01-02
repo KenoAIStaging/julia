@@ -213,6 +213,8 @@ end
 
 # Make showing the platform a bit more palatable
 function Base.show(io::IO, ::MIME"text/plain", p::Platform)
+    # `platform_name()` is only the plain `os` tag if we don't know the OS; say so
+    haskey(platform_names, os(p)) || print(io, "Unknown platform ")
     print(io, platform_name(p), ' ', arch(p))
     # Add on all the other tags not covered by os/arch:
     other_tags = _other_tags(p)
