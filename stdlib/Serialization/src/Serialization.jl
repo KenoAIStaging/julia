@@ -1380,17 +1380,29 @@ function symbol_to_globalref(@nospecialize(x), m::Module)
     end
 end
 
+# v1.12 disallows `Expr(:isdefined, ::GlobalRef)`, but older CodeInfos might still have it
+function isdefined_to_isdefinedglobal(@nospecialize(x))
+    if x isa Expr && x.head === :isdefined
+        g = x.args[1]
+        if g isa GlobalRef
+            return Expr(:call, GlobalRef(Core, :isdefinedglobal), g.mod, QuoteNode(g.name))
+        end
+    end
+    return x
+end
+
 function deserialize(s::AbstractSerializer, ::Type{CodeInfo})
     ci = ccall(:jl_new_code_info_uninit, Ref{CodeInfo}, ())
     deserialize_cycle(s, ci)
     code = deserialize(s)::Vector{Any}
     ci.code = code
     ci.debuginfo = NullDebugInfo
-    # allow older-style IR with return and gotoifnot Exprs
     cm = current_module[]
     if cm !== nothing
         map!(x->symbol_to_globalref(x, cm), code)
     end
+    # allow older-style IR with return and gotoifnot Exprs, assignments to GlobalRefs,
+    # and `isdefined` of GlobalRefs
     for i in 1:length(code)
         stmt = code[i]
         if isa(stmt, Expr)
@@ -1400,13 +1412,15 @@ function deserialize(s::AbstractSerializer, ::Type{CodeInfo})
             elseif ex.head === :gotoifnot
                 code[i] = GotoIfNot(ex.args[1], ex.args[2])
             elseif ex.head === :(=) && ex.args[1] isa GlobalRef
-                # An explicit declaration is required before calling setglobal!, so doing this eval
-                # might make some code more likely to work. Clearly we do not want to do this kind of
-                # side effect during deserialization, but you can try it if you're desperate.
-                #Core.eval(ex.args[1].mod, Expr(:global, ex.args[1]))
+                # An explicit declaration is required before calling setglobal!, so evaluating
+                # `Expr(:global, ex.args[1])` in `ex.args[1].mod` might make some code more likely to
+                # work. Clearly we do not want to do this kind of side effect during deserialization,
+                # but you can try it if you're desperate.
                 code[i] = Expr(:call, GlobalRef(Core, :setglobal!), ex.args[1].mod, QuoteNode(ex.args[1].name), ex.args[2])
-            elseif ex.head === :isdefined && ex.args[1] isa GlobalRef
-                code[i] = Expr(:call, GlobalRef(Core, :isdefinedglobal), ex.args[1].mod, QuoteNode(ex.args[1].name))
+            elseif ex.head === :(=)
+                ex.args[2] = isdefined_to_isdefinedglobal(ex.args[2])
+            else
+                code[i] = isdefined_to_isdefinedglobal(ex)
             end
         end
     end
