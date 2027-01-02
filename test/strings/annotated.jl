@@ -98,6 +98,14 @@ end
     @test uppercase(chr) == Base.AnnotatedChar('C')
     @test titlecase(chr) == Base.AnnotatedChar('C')
     @test lowercase(Base.AnnotatedChar('C')) == chr
+    # overlong and malformed characters are neither uppercase nor lowercase, as for `Char`
+    for c in ('\xc1\x81', '\xc1\xa1', '\xc0')
+        achr = Base.AnnotatedChar(c)
+        @test !isuppercase(achr) && !islowercase(achr)
+    end
+    for c in ('\xc1\x81', '\xc1\xa1'), f in (uppercase, lowercase, titlecase)
+        @test f(Base.AnnotatedChar(c)).char === c
+    end
     str = Base.AnnotatedString("hmm", [(1:1, :attr, "h0h0"),
                                (1:2, :attr, "h0m1"),
                                (2:3, :attr, "m1m2")])

@@ -434,6 +434,8 @@ function islowercase(c::AbstractChar)
         !iszero(@assume_effects :foldable :nothrow @ccall utf8proc_islower(unsafe_codepoint(c)::UInt32)::Cint)
 end
 
+islowercase(c::AnnotatedChar) = islowercase(c.char)
+
 # true for Unicode upper and mixed case
 
 """
@@ -462,6 +464,8 @@ function isuppercase(c::AbstractChar)
     ismalformed(c) || isoverlong(c) ? false :
         !iszero(@assume_effects :foldable :nothrow @ccall utf8proc_isupper(unsafe_codepoint(c)::UInt32)::Cint)
 end
+
+isuppercase(c::AnnotatedChar) = isuppercase(c.char)
 
 """
     iscased(c::AbstractChar)::Bool
