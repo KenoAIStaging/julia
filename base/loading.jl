@@ -1749,17 +1749,18 @@ function __require(into::Module, mod::Symbol)
                 stale_hint = stale_manifest_dep_hint(where, mod)
                 manifest_warnings = collect_manifest_warnings()
                 # If we can pinpoint a stale developed-package manifest, lead with
-                # that specific fix rather than the generic checklist below.
-                extra = stale_hint === nothing ? "" : stale_hint
+                # that specific fix, in place of the general advice for such packages.
+                lead, dev_advice = stale_hint !== nothing ? (stale_hint, "") : ("", """
+                    - Or, if you have $(where.name) checked out for development and have
+                      added $mod as a dependency but haven't updated your primary
+                      environment's manifest file, try `Pkg.resolve()`.
+                    """)
                 throw(ArgumentError("""
                 Cannot load (`using/import`) module $mod into module $into in package $(where.name)
                 because package $(where.name) does not have $mod in its dependencies:
-                $extra$manifest_warnings- You may have a partially installed environment. Try `Pkg.instantiate()`
+                $lead$manifest_warnings- You may have a partially installed environment. Try `Pkg.instantiate()`
                   to ensure all packages in the environment are installed.
-                - Or, if you have $(where.name) checked out for development and have
-                  added $mod as a dependency but haven't updated your primary
-                  environment's manifest file, try `Pkg.resolve()`.
-                - Otherwise you may need to report an issue with $(where.name)"""))
+                $(dev_advice)- Otherwise you may need to report an issue with $(where.name)"""))
             end
         end
         uuidkey, env = uuidkey_env

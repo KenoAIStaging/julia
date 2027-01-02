@@ -3789,7 +3789,7 @@ end
             [deps]
             $project_deps
             """)
-        write(joinpath(devdir, "src", "DevPkg.jl"), "module DevPkg end")
+        write(joinpath(devdir, "src", "DevPkg.jl"), "module DevPkg\nusing DepPkg\nend\n")
 
         env = joinpath(tmp, "env")
         mkpath(env)
@@ -3816,6 +3816,14 @@ end
         return env, devdir
     end
 
+    # what loading `DevPkg` in `env` prints
+    function load_error(env)
+        cmd = `$(Base.julia_cmd()) --startup-file=no --compiled-modules=no --project=$env -e 'using DevPkg'`
+        err = IOBuffer()
+        @test !success(pipeline(addenv(cmd, "JULIA_LOAD_PATH" => "@"); stderr=err))
+        return String(take!(err))
+    end
+
     where = Base.PkgId(Base.UUID(devuuid), "DevPkg")
     stale_hint(mod) = @lock Base.require_lock Base.stale_manifest_dep_hint(where, mod)
     old_load_path = copy(LOAD_PATH)
@@ -3832,6 +3840,12 @@ end
             @test occursin(joinpath(env, "Manifest.toml"), hint)
             @test occursin(devdir, hint)
             @test occursin("--project=\"$env\"", hint)
+
+            # The error has it in place of the general advice for a developed package.
+            msg = load_error(env)
+            @test occursin(hint, msg)
+            @test !occursin("checked out for development", msg)
+            @test occursin("- Otherwise you may need to report an issue with DevPkg", msg)
 
             # An environment before it that does not have `DevPkg` is not the stale one.
             other = mkpath(joinpath(tmp, "other"))
@@ -3870,11 +3884,16 @@ end
         # Negative: the dependency is not declared in DevPkg's Project.toml either,
         # so `Pkg.resolve()` would not help and the generic message is right.
         mktempdir() do tmp
-            env, _ = make_env(tmp;
+            env, devdir = make_env(tmp;
                 manifest_deps = "deps = [\"Dates\"]",
                 project_deps  = "DepPkg = \"$depuuid\"")
             copy!(LOAD_PATH, [env])
             @test stale_hint(:NotADep) === nothing
+
+            write(joinpath(devdir, "Project.toml"), "name = \"DevPkg\"\nuuid = \"$devuuid\"\n")
+            msg = load_error(env)
+            @test !occursin("is out of date", msg)
+            @test occursin("- Or, if you have DevPkg checked out for development", msg)
         end
     finally
         copy!(LOAD_PATH, old_load_path)
