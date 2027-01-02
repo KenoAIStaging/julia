@@ -73,6 +73,10 @@ Multi-threading changes
   the default control state, so for example unmasking floating-point exceptions with
   `feenableexcept` no longer makes compilation fail. The sticky exception status flags are not
   preserved across task switches, nor across any of those runtime entries ([#51277], [#63570]).
+* `Timer(callback, delay)` now accepts the name of a threadpool for its `spawn` keyword argument,
+  as in `spawn=:default`. When `spawn=true`, or when `spawn=nothing` (the default) and the parent
+  task is not sticky, the callback task is now spawned on the interactive threadpool whenever this
+  is available. Previously, it stayed on the threadpool of the parent task ([#61485]).
 
 Build system changes
 --------------------
@@ -127,10 +131,6 @@ New library features
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
-
-* Spawning behavior for the overload `Timer(f, ...)` has been enhanced. When `spawn=nothing` (the
-  default), the callback task now spawns on the interactive threadpool whenever the parent task is not sticky and the interactive threadpool is available. Previously, `spawn=nothing` would spawn on the
-  default threadpool if the parent task were not sticky. Similarly, the interactive threadpool will also be used to spawn a task when `spawn=true`. To spawn on a different threadpool, pass the threadpool name to the `spawn` keyword argument (e.g., `spawn=:default`) ([#61485]).
 
 Standard library changes
 ------------------------
