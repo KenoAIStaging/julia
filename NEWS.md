@@ -124,6 +124,9 @@ New library features
   once and shares it between both streams, as in ``` `cmd >x 2>&1` ```. Before, the streams
   could overwrite each other's output, and a not-yet-open `PipeEndpoint` received only one of them.
 * `Base.enumerate(itr; from=1)` now accepts an optional starting point `from` for the enumeration.
+* `size(A, d)` and `axes(A, d)` now work for every `A` whose `Base.IteratorSize` is `HasShape`, such
+  as `Iterators.product`, a multidimensional generator or a lazy `Broadcasted`, and not only for
+  arrays ([#59512]).
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.

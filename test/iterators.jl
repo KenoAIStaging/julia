@@ -1309,3 +1309,29 @@ end == Vector{Int}
     # a greedy algorithm
     @test_throws MethodError last(zip(Iterators.filter(x -> x > 0, -5:5), Iterators.filter(x -> x % 2 == 0, -5:5)))  # (5, 4)
 end
+
+@testset "2-arg size and axes of iterators with a shape" begin
+    A = [1 2 3; 4 5 6]
+    for itr in (product(1:2, 1:3), (x for x in A), enumerate(A), zip(A, A), pairs(A),
+                Iterators.reverse(A), Iterators.accumulate(+, A))
+        @test (@inferred size(itr, 1)) === 2
+        @test (@inferred size(itr, 2)) === 3
+        @test (@inferred size(itr, 3)) === 1
+        @test (@inferred axes(itr, 1)) === Base.OneTo(2)
+        @test (@inferred axes(itr, 0x2)) === Base.OneTo(3)
+        @test (@inferred axes(itr, 3)) === Base.OneTo(1)
+        @test_throws BoundsError size(itr, 0)
+        @test_throws BoundsError axes(itr, 0)
+    end
+    O = OffsetArray(A, 10, 20)
+    for itr in ((x for x in O), zip(O, O))
+        @test axes(itr, 1) == 11:12
+        @test axes(itr, 2) == 21:23
+        @test axes(itr, 3) == 1:1
+    end
+    @test size(Ref(0), 1) === 1
+    @test axes(Ref(0), 1) === Base.OneTo(1)
+    # no shape
+    @test_throws MethodError size(Iterators.filter(isodd, A), 1)
+    @test_throws MethodError axes(Iterators.take(A, 2), 1)
+end

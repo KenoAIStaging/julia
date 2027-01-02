@@ -31,8 +31,8 @@ Non-`AbstractArray` arguments `A` to the two-argument `size` must satisfy
 Note that `size` may not be defined for arrays with non-standard indices, in which case [`axes`](@ref)
 may be useful. See the manual chapter on [arrays with custom indices](@ref man-custom-indices).
 
-!!! compat "Julia 1.13"
-    `size(A, d)` where `A` is not an `AbstractArray` requires at least Julia 1.13.
+!!! compat "Julia 1.15"
+    `size(A, dim)` where `A` is not an `AbstractArray` requires at least Julia 1.15.
 
 See also [`length`](@ref), [`ndims`](@ref), [`eachindex`](@ref), [`sizeof`](@ref).
 
@@ -65,11 +65,14 @@ end
 """
     axes(A, d)
 
-Return the valid range of indices for an `AbstractArray` (or a mutidimensional iterator)
+Return the valid range of indices for an `AbstractArray` (or a multidimensional iterator)
 `A` along dimension `d`.
 
 Non-`AbstractArray` arguments `A` to the two-argument `axes` must satisfy
 `Base.IteratorSize(A) isa Base.HasShape`.
+
+!!! compat "Julia 1.15"
+    `axes(A, d)` where `A` is not an `AbstractArray` requires at least Julia 1.15.
 
 See also [`size`](@ref), and the manual chapter on [arrays with custom indices](@ref man-custom-indices).
 
@@ -90,9 +93,6 @@ true
 Each of the indices has to be an `AbstractUnitRange{<:Integer}`, but at the same time can be
 a type that uses custom indices. So, for example, if you need a subset, use generalized
 indexing constructs like `begin`/`end` or [`firstindex`](@ref)/[`lastindex`](@ref):
-
-!!! compat "Julia 1.13"
-    `axes(A, d)` where `A` is not an `AbstractArray` requires at least Julia 1.13.
 
 ```julia
 ix = axes(v, 1)
