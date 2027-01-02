@@ -1770,3 +1770,13 @@ end
 @test Bug60871(1).x == 1
 @test_throws AssertionError Bug60871(2)
 @test length(fieldnames(Bug60871)) == 1
+
+# The error for an undocumentable expression shows a string literal through `invokelatest`, so a
+# new `show` method for a string type doesn't invalidate `docerror`, and with it `@doc`.
+struct String59651 <: AbstractString end
+@test_throws "cannot document the following expression:\n\n\"str\"" @eval @doc "doc" "str"
+let ci = Base.method_instance(Docs.docerror, (Any,)).cache
+    @test ci.max_world == typemax(UInt)
+    @eval Base.show(io::IO, ::String59651) = print(io, "String59651()")
+    @test ci.max_world == typemax(UInt)
+end
