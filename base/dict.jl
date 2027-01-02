@@ -788,7 +788,7 @@ end
 `ImmutableDict` is a dictionary implemented as an immutable linked list,
 which is optimal for small dictionaries that are constructed over many individual insertions.
 It is meant for mappings with a few entries, where the overhead of accessing a hash table is
-higher than that of a linear search of a linked list. Keys are compared with [`isequal`](@ref).
+higher than that of a linear search of a linked list.
 Note that it is not possible to remove a value, but a new value with the same
 key may be added. Calling `getindex` will return the most recent value for a
 particular key, but iterating will show all `key => value` pairs.
@@ -800,6 +800,8 @@ particular key, but iterating will show all `key => value` pairs.
   Iteration is in reverse order, from most recently added to least recently
   added.
 
+Keys are compared with [`isequal`](@ref).
+
     ImmutableDict{K,V}()
 
 Create an empty `ImmutableDict` with keys of type `K` and values of type `V`.
@@ -807,13 +809,13 @@ Create an empty `ImmutableDict` with keys of type `K` and values of type `V`.
     ImmutableDict(KV::Pair...)
 
 Create a new `ImmutableDict` containing the provided `key => value` pairs.
-The first pair sets the type of the keys and values.
+The first pair sets the types of the keys and values, and the others are converted to them.
 
     ImmutableDict(d::ImmutableDict, KV::Pair...)
 
 Return a new `ImmutableDict` containing all of the `key => value` pairs of `d`
 as well as new entries for the provided `key => value` pairs.
-The original `ImmutableDict` becomes the tail of the new list.
+`d` itself does not change, and becomes the tail of the new list.
 
 # Examples
 
