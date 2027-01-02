@@ -9525,6 +9525,17 @@ end
 @test (Tuple{Vararg{T}} where T) === (Union{Tuple{T, T, Vararg{T}}, Tuple{}, Tuple{T}} where T)
 @test_broken (Tuple{Vararg{T}} where T) === Union{Tuple{T, T, Vararg{T}} where T, Tuple{}, Tuple{T} where T}
 
+# a stored hash may only tell types apart if both have one (#60264)
+struct EgalHash60264{S<:Union{Nothing,Int}} end
+let wrapper = Tuple{T} where T<:EgalHash60264,
+    copied = Tuple{T} where T<:(EgalHash60264{S} where S<:Union{Nothing,Int}),
+    other = Tuple{T} where T<:(EgalHash60264{S} where S<:Union{Nothing,Int8})
+    @test wrapper === copied
+    @test copied === wrapper
+    @test wrapper !== other
+    @test copied !== other
+end
+
 @test sizeof(Pair{Union{typeof(Union{}),Nothing}, Union{Type{Union{}},Nothing}}(Union{}, Union{})) == 2
 
 # Codegen of a Type{Union{}} isbits-union component.

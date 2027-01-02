@@ -202,6 +202,8 @@ static int egal_types(const jl_value_t *a, const jl_value_t *b, jl_typeenv_t *en
     if (dtag == jl_datatype_tag << 4) {
         jl_datatype_t *dta = (jl_datatype_t*)a;
         jl_datatype_t *dtb = (jl_datatype_t*)b;
+        // A hash of 0 means that none is stored, which may be so for only one of two
+        // equal types: `type_hash` hashes a typename wrapper, but not an equal copy of it
         if (dta->hash && dtb->hash && dta->hash != dtb->hash)
             return 0;
         if (dta->name != dtb->name)
