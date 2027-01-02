@@ -514,6 +514,24 @@ end
     end
 end
 
+@testset "error in an AsyncCondition callback" begin
+    oldstderr = stderr
+    newstderr = redirect_stderr()
+    report = @async readuntil(newstderr[1], "callback failed", keep=true)
+    async = Base.AsyncCondition(_ -> error("callback failed"))
+    try
+        ccall(:uv_async_send, Cvoid, (Ptr{Cvoid},), async)
+        timedwait(() -> istaskdone(report), 60)
+    finally
+        redirect_stderr(oldstderr)
+        close(newstderr[2])
+    end
+    @test endswith(fetch(report), "callback failed")
+    # C code may still hold the handle, so the error must not close it.
+    @test isopen(async)
+    close(async)
+end
+
 struct CustomError <: Exception end
 
 @testset "check_channel_state" begin
@@ -875,6 +893,39 @@ end
                 println("alive")
                 """
             @test readchomp(`$(Base.julia_cmd()) --startup-file=no -e $script`) == "alive"
+        end
+
+        @testset "error in the callback" begin
+            script = """
+                s = Base.SignalCondition(_ -> error("callback failed"), Base.SIGHUP; intercept=true)
+                callback_task = first(s.cond.waitq).task::Task
+                println("ready")
+                wait(callback_task; throw=false)
+                println("open: ", isopen(s))
+                sleep(60)
+                """
+            err = Pipe()
+            p = open(pipeline(`$(Base.julia_cmd()) --startup-file=no -e $script`, stderr=err), "r")
+            close(err.in)
+            watchdog = Timer(300) do _
+                kill(p, Base.SIGKILL)
+            end
+            try
+                @test readline(p) == "ready"
+                kill(p, Base.SIGHUP)
+                @test readline(p) == "open: false"
+                # Read the report before the next signal, which has its usual effect again.
+                report = @async readuntil(err, "callback failed", keep=true)
+                timedwait(() -> istaskdone(report), 60)
+                kill(p, Base.SIGHUP)
+                wait(p)
+                @test p.termsignal == Base.SIGHUP
+                @test endswith(fetch(report), "callback failed")
+            finally
+                close(watchdog)
+                kill(p, Base.SIGKILL)
+                close(err)
+            end
         end
 
         @testset "--handle-signals=no" begin

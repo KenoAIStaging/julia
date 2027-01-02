@@ -42,7 +42,8 @@ end
     AsyncCondition(callback::Function)
 
 Create an async condition that calls the given `callback` function. The `callback` is passed one argument,
-the async condition object itself.
+the async condition object itself. If `callback` throws an error, the error is printed to `stderr` and
+`callback` is not called again, but the condition is not closed.
 """
 AsyncCondition(cb::Function) = run_callback_task(cb, AsyncCondition())
 
@@ -58,6 +59,7 @@ function run_callback_task(cb::Function, async)
             end
         end
     end
+    errormonitor(t) # nobody else can see that the callback failed
     # here we are mimicking parts of _trywait, in coordination with task `t`
     preserve_handle(async)
     @lock async.cond begin
@@ -209,7 +211,8 @@ end
 Create a [`SignalCondition`](@ref) that calls `callback` when the process receives the
 signal `signum`. See there for what `intercept` does. Several deliveries that arrive before the callback runs are reported once,
 so the number of calls is not a count of signals. The `callback` is passed one argument, the
-condition object itself.
+condition object itself. If `callback` throws an error, the error is printed to `stderr` and
+the condition is closed, so that a signal it intercepted has its usual effect again.
 
 # Examples
 ```julia
@@ -218,8 +221,18 @@ Base.SignalCondition(Base.SIGHUP; intercept=true) do _
 end
 ```
 """
-SignalCondition(cb::Function, signum::Integer; intercept::Bool=false) =
-    run_callback_task(cb, SignalCondition(signum; intercept))
+function SignalCondition(cb::Function, signum::Integer; intercept::Bool=false)
+    return run_callback_task(SignalCondition(signum; intercept)) do s
+        try
+            cb(s)
+        catch
+            # The error ends the callback task, so nothing handles the signal anymore. Close the
+            # condition, or an intercepted signal would have no effect at all from now on.
+            close(s)
+            rethrow()
+        end
+    end
+end
 
 function show(io::IO, s::SignalCondition)
     state = isopen(s) ? "open" : "closed"
