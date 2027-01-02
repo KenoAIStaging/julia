@@ -124,6 +124,8 @@ New library features
   once and shares it between both streams, as in ``` `cmd >x 2>&1` ```. Before, the streams
   could overwrite each other's output, and a not-yet-open `PipeEndpoint` received only one of them.
 * `Base.enumerate(itr; from=1)` now accepts an optional starting point `from` for the enumeration.
+* `map(f, pairs(A))` now works, and calls `f` with each `index => value` pair. It returns an array
+  similar to `A` if `A` is an array, and else an `Array` ([#38150]).
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.
