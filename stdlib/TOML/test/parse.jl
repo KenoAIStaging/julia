@@ -84,6 +84,17 @@ Base.haskey(d::OrderedTestDict, k) = findfirst(==(k), d.keys) !== nothing
 Base.length(d::OrderedTestDict) = length(d.keys)
 Base.iterate(d::OrderedTestDict, i=1) = i > length(d.keys) ? nothing : (d.keys[i] => d.vals[i], i + 1)
 
+# `WrappedTestDict` is not a concrete type, like `LittleDict{String, Any}` of OrderedCollections
+struct WrappedTestDict{D <: AbstractDict{String, Any}} <: AbstractDict{String, Any}
+    d::D
+end
+WrappedTestDict() = WrappedTestDict(Dict{String, Any}())
+Base.setindex!(d::WrappedTestDict, v, k) = (d.d[k] = v; d)
+Base.get(d::WrappedTestDict, k, default) = get(d.d, k, default)
+Base.haskey(d::WrappedTestDict, k) = haskey(d.d, k)
+Base.length(d::WrappedTestDict) = length(d.d)
+Base.iterate(d::WrappedTestDict, s...) = iterate(d.d, s...)
+
 @testset "dicttype" begin
     str = """
     zebra = 1
@@ -120,6 +131,11 @@ Base.iterate(d::OrderedTestDict, i=1) = i > length(d.keys) ? nothing : (d.keys[i
         @test TOML.parsefile(path; dicttype=OrderedTestDict) isa OrderedTestDict
         @test TOML.tryparsefile(path; dicttype=OrderedTestDict) isa OrderedTestDict
     end
+    # a dict type that is not concrete
+    d = TOML.parse("a = [{b = 1}, {c = 2}]\n[[t]]\nx.y = 3"; dicttype=WrappedTestDict)
+    @test d == Dict("a" => [Dict("b" => 1), Dict("c" => 2)], "t" => [Dict("x" => Dict("y" => 3))])
+    @test d isa WrappedTestDict
+    @test all(x -> x isa WrappedTestDict, [d["a"]; d["t"]; d["t"][1]["x"]])
     err = TOML.tryparse("a = 1\na = 2"; dicttype=OrderedTestDict)
     @test err isa ParserError
     @test err.table isa OrderedTestDict
