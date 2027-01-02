@@ -986,4 +986,10 @@ end
             @test abs(rationalize(BigInt, x, 0) - x) == 0
         end
     end
+    @test abs(rationalize(BigInt, 1e-310) - 1e-310) ≤ eps(1e-310)
+    # a quotient that doesn't fit, in a type without `typemax`
+    setprecision(BigFloat, precision(Float64)) do
+        @test rationalize(BigInt, 1e-310) == 0
+    end
+    @test rationalize(Integer, 1e300) == 1//0
 end
