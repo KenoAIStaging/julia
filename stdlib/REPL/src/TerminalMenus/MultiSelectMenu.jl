@@ -107,21 +107,29 @@ end
 
 options(m::MultiSelectMenu) = m.options
 
-cancel(m::MultiSelectMenu) = m.selected = m.on_cancel
+# Store a copy, because using the menu again changes the set in `selected`
+cancel(m::MultiSelectMenu) = m.selected = m.on_cancel === nothing ? nothing : copy(m.on_cancel)
+
+# Return the set of selected options to change it. A menu that was cancelled with
+# `on_cancel=nothing` has none; using it again starts with an empty one.
+selection!(m::MultiSelectMenu) = @something m.selected (m.selected = Set{Int}())
+
+isselected(m::MultiSelectMenu, idx::Int) = idx in something(m.selected, ())
 
 # Do not exit menu when a user selects one of the options
 function pick(menu::MultiSelectMenu, cursor::Int)
-    if cursor in menu.selected
-        delete!(menu.selected, cursor)
+    selection = selection!(menu)
+    if cursor in selection
+        delete!(selection, cursor)
     else
-        push!(menu.selected, cursor)
+        push!(selection, cursor)
     end
 
     return false #do not break out of the menu
 end
 
 function writeline(buf::IOBuffer, menu::MultiSelectMenu{MultiSelectConfig}, idx::Int, iscursor::Bool)
-    if idx in menu.selected
+    if isselected(menu, idx)
         print(buf, menu.config.checked, " ")
     else
         print(buf, menu.config.unchecked, " ")
@@ -135,6 +143,7 @@ end
 # n: Deselect all
 function keypress(menu::MultiSelectMenu, key::UInt32)
     if key == UInt32('d') || key == UInt32('D')
+        selection!(menu) # done with nothing selected is not a cancel
         return true # break
     elseif key == UInt32('a') || key == UInt32('A')
         menu.selected = Set(1:length(menu.options))
@@ -149,7 +158,7 @@ end
 function TerminalMenus.writeLine(buf::IOBuffer, menu::MultiSelectMenu{<:Dict}, idx::Int, cursor::Bool)
     # print a ">" on the selected entry
     cursor ? print(buf, menu.config[:cursor]," ") : print(buf, "  ")
-    if idx in menu.selected
+    if isselected(menu, idx)
         print(buf, menu.config[:checked], " ")
     else
         print(buf, menu.config[:unchecked], " ")
