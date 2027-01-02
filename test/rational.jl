@@ -583,9 +583,14 @@ end
 @test_throws InexactError Rational(2.0^63)
 @test_throws InexactError Rational(-2.0^63)
 @test_throws InexactError Rational{Int32}(2f0^31)
+@test_throws InexactError Rational{Int16}(Float16(2)^15)
+@test_throws InexactError Rational{UInt64}(2.0^64)
+@test_throws InexactError Rational{Bool}(2.0)
 # inside the range, the result only has to round back to the float
 @test Rational{Int32}(0.1) === Int32(1)//Int32(10)
 @test Float64(Rational(1.5e-19)) == 1.5e-19
+@test Float16(Rational{Integer}(Float16(1.55e-5))) == Float16(1.55e-5)
+@test Rational(-Inf) == -1//0
 
 @testset "issue 6712" begin
     @test convert(Rational{BigInt},Float64(pi)) == Float64(pi)
