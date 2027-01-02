@@ -368,6 +368,22 @@ let ir = modified(ir -> push!(ir.cfg.blocks[2].succs, 3)),
     @test occursin("Method instance: $mi", err.msg)
     @test occursin("goto #3 if not true", out)
 end
+# Test the simple printer, which is used while IRShow isn't loaded during bootstrapping
+let ir = make_ircode(Any[GotoIfNot(Argument(2), 3), ReturnNode(1), ReturnNode(2)]; slottypes=Any[Nothing, Bool])
+    Compiler.insert_node!(ir, 3, Compiler.NewInstruction(tuple_call(), Tuple{}))
+    Compiler.insert_node!(ir, 1, Compiler.NewInstruction(nothing, Nothing), #=attach_after=#true)
+    ir.stmts.type[1] = Any
+    resize!(ir.stmts.type, 2) # invalid, but shouldn't stop it
+    _, out = verifier_output(() -> Compiler.show_ir_simple(ir))
+    lines = split(out, '\n'; keepempty=false)
+    @test length(lines) == 8
+    @test lines[2:3] == ["    _1::Nothing", "    _2::Bool"]
+    @test startswith(lines[4], "[1] %1 = ") && endswith(lines[4], "::Any")
+    @test startswith(lines[5], "[2] %2 = ")
+    @test startswith(lines[6], "[3] %3 = ") && endswith(lines[6], "::#undef")
+    @test startswith(lines[7], "[3] %4 = ") && endswith(lines[7], "::Tuple{} (new node before %3)")
+    @test lines[8] == "[1] %5 = nothing::Nothing (new node after %1)"
+end
 # Test that nothing is printed when printing is turned off
 let ir = modified(ir -> push!(ir.cfg.blocks[2].succs, 3))
     err, out = verifier_output(() -> Compiler.verify_ir(ir, false))
