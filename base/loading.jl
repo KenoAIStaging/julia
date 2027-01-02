@@ -1825,64 +1825,39 @@ function collect_manifest_warnings()
     return msg
 end
 
-# When `where` fails to load `mod`, the most common cause for a developed
-# package is a stale manifest: `where`'s Project.toml declares `mod`, but the
-# manifest entry for `where` in the active environment was resolved before that
-# dependency was added, so the loader does not see it. Detect exactly that case
-# and return a targeted hint naming the offending manifest, or `nothing` if this
-# specific situation does not apply (in which case the generic message is used).
-# This is best-effort diagnostics: any failure here must never mask the original
-# load error, so the whole body is guarded.
+# When a dependency is added to a package that is checked out for development, its project
+# file has it, but the manifest of an environment that was resolved before does not, so that
+# the package cannot load it. Returns what to do about that if it is why `where` does not
+# have `mod`, and `nothing` otherwise.
 function stale_manifest_dep_hint(where::PkgId, mod::Symbol)
-    where.uuid === nothing && return nothing
-    modname = String(mod)
-    try
-        for env in load_path()
-            project_file = env_project_file(env)
-            project_file isa String || continue
-            manifest_file = project_file_manifest_path(project_file)
-            manifest_file isa String || continue
-            d = get_deps(parsed_toml(manifest_file))
-            entries = get(d, where.name, nothing)::Union{Nothing, Vector{Any}}
-            entries === nothing && continue
-            for entry in entries
-                entry = entry::Dict{String, Any}
-                uuid = get(entry, "uuid", nothing)::Union{String, Nothing}
-                (uuid === nothing || UUID(uuid) !== where.uuid) && continue
-                # `where` is present in this manifest. If it already lists `mod`
-                # as a dependency the problem lies elsewhere; leave it alone.
-                deps = get(entry, "deps", nothing)::Union{Vector{String}, Dict{String, Any}, Nothing}
-                deps === nothing || (deps isa Vector ? modname in deps : haskey(deps, modname)) && return nothing
-                # Only developed (path-referenced) packages can be repaired by a
-                # plain `Pkg.resolve()`; registered ones would need `Pkg.instantiate`.
-                path = get(entry, "path", nothing)::Union{String, Nothing}
-                path === nothing && return nothing
-                pkgdir = normpath(abspath(dirname(manifest_file), path))
-                # Confirm the developed package's Project.toml actually declares
-                # `mod`; otherwise the fix really is to add the dependency there.
-                for proj in project_names
-                    dev_project = joinpath(pkgdir, proj)
-                    isfile_casesensitive(dev_project) || continue
-                    pd = parsed_toml(dev_project)
-                    projdeps = get(pd, "deps", nothing)::Union{Dict{String, Any}, Nothing}
-                    if projdeps !== nothing && haskey(projdeps, modname)
-                        return """
-                        - The developed package $(where.name) (at $(pkgdir)) declares $mod in its
-                          Project.toml, but the manifest at
-                            $(manifest_file)
-                          is out of date and does not list it. Run `Pkg.resolve()` with that
-                          environment active to update the manifest:
-                            julia --project=$(dirname(manifest_file)) -e 'using Pkg; Pkg.resolve()'
-                        """
-                    end
-                    return nothing
-                end
-                return nothing
-            end
+    assert_havelock(require_lock)
+    uuid = where.uuid
+    uuid === nothing && return nothing
+    name = String(mod)
+    for (env, _) in loading_env_stack()
+        dep = _identify_package(env, where, name)
+        dep === nothing && continue # this environment does not have `where`
+        dep === missing && env isa ExplicitEnv || return nothing
+        manifest_file = env.manifest_path
+        path = get(env.lookup_strategy, uuid, nothing)
+        # only a package with a `path` entry can have changed since the manifest was resolved
+        manifest_file isa String && path isa String || return nothing
+        project_file = locate_project_file(path)
+        project_file isa String || return nothing
+        deps = try
+            project_deps_weakdeps(parsed_toml(project_file))[1]
+        catch
+            return nothing # the load error matters more than what is wrong with this file
         end
-    catch
-        # Diagnostics must never replace the real error with a new one.
-        return nothing
+        haskey(deps, name) || return nothing
+        return """
+        - The developed package $(where.name) (at $path) declares $mod in its
+          Project.toml, but the manifest at
+            $manifest_file
+          is out of date and does not list it as a dependency of $(where.name). Run
+          `Pkg.resolve()` with that environment active to update the manifest:
+            julia --project="$(dirname(env.path))" -e "using Pkg; Pkg.resolve()"
+        """
     end
     return nothing
 end

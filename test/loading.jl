@@ -3805,11 +3805,19 @@ end
             $manifest_deps
             uuid = "$devuuid"
             path = "../DevPkg"
+
+            [[deps.Dates]]
+            uuid = "ade2ca70-3891-5945-98fb-dc099432e06a"
+
+            [[deps.DepPkg]]
+            uuid = "$depuuid"
+            path = "../DepPkg"
             """)
         return env, devdir
     end
 
     where = Base.PkgId(Base.UUID(devuuid), "DevPkg")
+    stale_hint(mod) = @lock Base.require_lock Base.stale_manifest_dep_hint(where, mod)
     old_load_path = copy(LOAD_PATH)
     try
         # Positive: manifest resolved before `DepPkg` was added; Project.toml has it.
@@ -3818,11 +3826,36 @@ end
                 manifest_deps = "deps = [\"Dates\"]",
                 project_deps  = "DepPkg = \"$depuuid\"")
             copy!(LOAD_PATH, [env])
-            hint = Base.stale_manifest_dep_hint(where, :DepPkg)
+            hint = stale_hint(:DepPkg)
             @test hint !== nothing
             @test occursin("Pkg.resolve()", hint)
             @test occursin(joinpath(env, "Manifest.toml"), hint)
             @test occursin(devdir, hint)
+            @test occursin("--project=\"$env\"", hint)
+
+            # An environment before it that does not have `DevPkg` is not the stale one.
+            other = mkpath(joinpath(tmp, "other"))
+            write(joinpath(other, "Project.toml"), "")
+            copy!(LOAD_PATH, [other, env])
+            @test stale_hint(:DepPkg) == hint
+
+            # A weak dependency is not one that the package can load.
+            copy!(LOAD_PATH, [env])
+            project = read(joinpath(devdir, "Project.toml"), String)
+            write(joinpath(devdir, "Project.toml"), project, "[weakdeps]\nDepPkg = \"$depuuid\"\n")
+            @test stale_hint(:DepPkg) === nothing
+
+            # A project file that cannot be read does not replace the load error.
+            write(joinpath(devdir, "Project.toml"), project, "[deps\n")
+            @test stale_hint(:DepPkg) === nothing
+
+            # A `path` entry can be the source file of the package.
+            write(joinpath(devdir, "Project.toml"), project)
+            @test stale_hint(:DepPkg) == hint
+            manifest = read(joinpath(env, "Manifest.toml"), String)
+            write(joinpath(env, "Manifest.toml"),
+                  replace(manifest, "../DevPkg" => "../DevPkg/src/DevPkg.jl"))
+            @test stale_hint(:DepPkg) === nothing
         end
 
         # Negative: the manifest already lists `DepPkg`, so nothing is stale.
@@ -3831,7 +3864,7 @@ end
                 manifest_deps = "deps = [\"DepPkg\"]",
                 project_deps  = "DepPkg = \"$depuuid\"")
             copy!(LOAD_PATH, [env])
-            @test Base.stale_manifest_dep_hint(where, :DepPkg) === nothing
+            @test stale_hint(:DepPkg) === nothing
         end
 
         # Negative: the dependency is not declared in DevPkg's Project.toml either,
@@ -3841,7 +3874,7 @@ end
                 manifest_deps = "deps = [\"Dates\"]",
                 project_deps  = "DepPkg = \"$depuuid\"")
             copy!(LOAD_PATH, [env])
-            @test Base.stale_manifest_dep_hint(where, :NotADep) === nothing
+            @test stale_hint(:NotADep) === nothing
         end
     finally
         copy!(LOAD_PATH, old_load_path)
