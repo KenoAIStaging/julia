@@ -1,3 +1,6 @@
+/* Print what the tasks and threads of a Julia process do.
+ * Usage: sudo dtrace -s contrib/dtrace/rt_all.d -p PID */
+
 BEGIN
 {
     printf("Tracing Julia Task events... Hit Ctrl-C to end.");

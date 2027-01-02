@@ -1,3 +1,6 @@
+/* Show how long the garbage collections of a Julia process take, as histograms.
+ * Usage: sudo dtrace -s contrib/dtrace/gc_all.d -p PID */
+
 BEGIN
 {
     printf("Tracing Julia GC times... Hit Ctrl-C to end and print results.\n");

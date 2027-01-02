@@ -21,6 +21,8 @@ WITH_DTRACE=1
 
 to enable USDT probes.
 
+On macOS, `dtrace` is part of the system, so only the `Make.user` file is needed.
+
 ### Verifying
 
 ```
@@ -317,6 +319,28 @@ path to the library or the PID, the provider name `julia`
 and the probe name `gc__begin`. Note that I am using a
 relative path to the `libjulia-internal.so`, but this might
 need to be an absolute path on a production system.
+
+## Notes on using `dtrace` on macOS
+
+There are scripts for the `dtrace` of macOS in `contrib/dtrace`. They are run with
+the PID of a Julia process, and stopped with Ctrl-C:
+
+```
+> sudo dtrace -s contrib/dtrace/gc_all.d -p 997825
+```
+
+An example probe in the `dtrace` format looks like:
+
+```
+julia$target:::gc-begin
+{
+    start[pid] = timestamp;
+}
+```
+
+The provider name `julia` is followed by the PID, for which `$target` stands,
+and each `__` in the name of the probe is written as `-`: `gc__stop_the_world`
+becomes `gc-stop_the_world`. It is not necessary to disable System Integrity Protection.
 
 ## Useful references:
 
