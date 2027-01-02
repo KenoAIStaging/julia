@@ -302,7 +302,6 @@ end
 function mergewith_fallback(combine, a::NamedTuple, b::NamedTuple,
                             an::Tuple{Vararg{Symbol}}, bn::Tuple{Vararg{Symbol}})
     @nospecialize
-    @_foldable_meta
     names = merge_names(an, bn)
     n = length(names)
     A = Memory{Any}(undef, n)
@@ -312,11 +311,11 @@ function mergewith_fallback(combine, a::NamedTuple, b::NamedTuple,
             combine(getfield(a, n), getfield(b, n))
         elseif sym_in(n, an)
             getfield(a, n)
-        elseif sym_in(n, bn)
+        else
             getfield(b, n)
         end
     end
-    NamedTuple{names}(A...)
+    NamedTuple{names}((A...,))
 end
 
 # This is `Experimental.@max_methods 4 function merge end`, which is not
@@ -407,7 +406,7 @@ function mergewith(combine, a::NamedTuple{an}, b::NamedTuple{bn}) where {an, bn}
                 :(combine(a.$n, b.$n))
             elseif sym_in(n, an)
                 :(a.$n)
-            elseif sym_in(n, bn)
+            else
                 :(b.$n)
             end
         end

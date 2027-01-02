@@ -170,6 +170,16 @@ end
 @test mergewith(+, (b=2,), (a=10,)) == (b=2, a=10)
 @test mergewith(+, (a=1, b=2), (a=10,)) == (a=11, b=2)
 @test mergewith((a,b) -> error(), NamedTuple(), NamedTuple()) == NamedTuple()
+@testset "mergewith" begin
+    a, b = (a=1, b=2.0), (c="c", b=3)
+    # the version that is used when the generator can't run
+    for (x, y) in ((a, b), (b, a), (a, a), (a, (;)), ((;), a), ((;), (;)))
+        @test Base.mergewith_fallback(tuple, x, y, keys(x), keys(y)) === mergewith(tuple, x, y)
+    end
+    @test only(Base.return_types((x, y) -> mergewith(-, x, y), (NamedTuple, NamedTuple))) == NamedTuple
+    # `combine` may have side effects
+    @test !Core.Compiler.is_effect_free(Base.infer_effects(mergewith, (Any, NamedTuple, NamedTuple)))
+end
 
 @test keys((a=1, b=2, c=3)) == (:a, :b, :c)
 @test keys(NamedTuple()) == ()
