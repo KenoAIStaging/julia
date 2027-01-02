@@ -1013,34 +1013,34 @@ end
 
 !!! note
     `@inbounds` eliminates bounds checks in methods called within a given block, but not
-    those that are syntactically within the given block.
+    those that are syntactically within the given block. The methods must be inlined into
+    the block for this.
     However, keep in mind that the `@inbounds` context propagates only one function call
     layer deep. For example, if an `@inbounds` block includes a call to `f()`, which in turn
     calls `g()`, bounds checks that are syntactically within `f()` will be eliminated,
     while ones within `g()` will not.
-    If you want to eliminates bounds checks within `g()` also,
+    If you want to eliminate bounds checks within `g()` also,
     you need to annotate [`Base.@propagate_inbounds`](@ref) on `f()`.
 
-# Example
+See also [`@boundscheck`](@ref), which marks the bounds checks of custom [`getindex`](@ref)
+and [`setindex!`](@ref) methods, and [Propagating inbounds](@ref) in the developer
+documentation.
 
-```julia-repl
-julia> code_typed((Vector{Any},Int)) do a, i
-           a[i]
-       end |> only
-CodeInfo(
-1 ─ %1 = Base.arrayref(true, a, i)::Any
-└──      return %1
-) => Any
+# Examples
+```jldoctest
+julia> @inline g(x) = (@boundscheck println("checking bounds"); x);
 
-julia> code_typed((Vector{Any},Int)) do a, i
-           @inbounds a[i] # The bounds check for `arrayref` is turned off.
-       end |> only
-CodeInfo(
-1 ─ %1 = Base.arrayref(false, a, i)::Any
-└──      return %1
-) => Any
+julia> f1(x) = g(x);
+
+julia> f2(x) = @inbounds g(x);
+
+julia> f1(1)
+checking bounds
+1
+
+julia> f2(1)
+1
 ```
-
 """
 macro inbounds(blk)
     return Expr(:block,
