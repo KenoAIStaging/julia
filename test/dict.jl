@@ -807,6 +807,27 @@ end
     @test length(d) == 1
 end
 
+@testset "`get!` with a function that mutates the $D" for D in (Dict, IdDict, WeakKeyDict)
+    ks = [[i] for i in 1:100] # mutable keys, for `WeakKeyDict`
+    d = D{Vector{Int},Int}(ks[1] => 1, ks[2] => 2)
+    GC.@preserve ks begin
+        v = get!(d, ks[3]) do
+            delete!(d, ks[1])
+            d[ks[2]] = 20
+            for i in 3:100 # the table has to grow
+                d[ks[i]] = -i
+            end
+            return 3
+        end
+        @test v == 3
+        @test length(d) == 99
+        @test !haskey(d, ks[1])
+        @test d[ks[2]] == 20
+        @test d[ks[3]] == 3
+        @test all(i -> d[ks[i]] == -i, 4:100)
+    end
+end
+
 @testset "iteration" begin
     d = Dict('a'=>1, 'b'=>1, 'c'=> 3)
     @test [d[k] for k in keys(d)] == [d[k] for k in eachindex(d)] ==
