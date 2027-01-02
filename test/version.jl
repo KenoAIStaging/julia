@@ -69,6 +69,9 @@ using Random
 @test_throws ArgumentError VersionNumber(4, 3, 2, (1, "nonalphanumeric!"), ())
 @test_throws ArgumentError VersionNumber(4, 3, 2, ("newline\n",), ())
 @test_throws ArgumentError VersionNumber(4, 3, 2, (), ("newline\n",))
+# KELVIN SIGN and LATIN SMALL LETTER LONG S are case variants of `k` and `s`, but not ASCII
+@test_throws ArgumentError VersionNumber(4, 3, 2, ("\u212a",), ())
+@test_throws ArgumentError VersionNumber(4, 3, 2, (), ("\u017f",))
 
 @test_throws ArgumentError VersionNumber(4, 3, 2, ("", 1), ())
 @test_throws ArgumentError VersionNumber(4, 3, 2, (1, ""), ())
@@ -85,6 +88,7 @@ using Random
 @test parse(VersionNumber, "1.2.3") == v"1.2.3"
 @test_throws ArgumentError parse(VersionNumber, "not a version")
 @test tryparse(VersionNumber, "3.2.1") == v"3.2.1"
+@test tryparse(VersionNumber, "V1.2.3") == v"1.2.3"
 @test tryparse(VersionNumber, "not a version") === nothing
 @test tryparse(VersionNumber, "1.2.3\n") == v"1.2.3"
 @test tryparse(VersionNumber, "1.2.3\n\n") === nothing
