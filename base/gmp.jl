@@ -205,10 +205,11 @@ invert!(x::BigInt, a::BigInt, b::BigInt) =
 invert!(x::BigInt, b::BigInt) = invert!(x, x, b)
 invert(a::BigInt, b::BigInt) = (ret=BigInt(); invert!(ret, a, b); ret)
 
-fma!(x::BigInt, a::BigInt, b::BigInt) = ccall((:__gmpz_addmul, :libgmp), Cvoid, (mpz_t, mpz_t, mpz_t), x, a, b)
+# x += a*b
+addmul!(x::BigInt, a::BigInt, b::BigInt) = (@ccall gc_safe=true libgmp.__gmpz_addmul(x::mpz_t, a::mpz_t, b::mpz_t)::Cvoid; x)
 function Base.fma(a::BigInt, b::BigInt, c::BigInt)
     res = set(c)
-    fma!(res, a, b)
+    addmul!(res, a, b)
     res
 end
 Base.muladd(a::BigInt, b::BigInt, c::BigInt) = fma(a, b, c)
