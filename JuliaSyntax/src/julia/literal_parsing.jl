@@ -155,6 +155,18 @@ end
             break
         end
     end
+    @static if isdefined(Base, :Parsers) && isdefined(Base.Parsers, :UNDERFLOW)
+        # Julia 1.14 and later parse floats without the C library. This rounds
+        # correctly on all systems, unlike jl_strtof_c, which converts the result
+        # of strtod on Windows and OpenBSD, so that the number is rounded twice.
+        bytes = unsafe_wrap(Vector{UInt8}, ptr, strsize)
+        y = Base.Parsers.parsevalue(Float32, bytes)
+        y isa Float32 && return (y, :ok)
+        @check y !== Base.Parsers.INVALID
+        isneg = bytes[1] == UInt8('-')
+        y === Base.Parsers.OVERFLOW && return (isneg ? -Inf32 : Inf32, :overflow)
+        return (isneg ? -0.0f0 : 0.0f0, :underflow)
+    end
     Libc.errno(0)
     endptr = Ref{Ptr{UInt8}}(C_NULL)
     status = :ok

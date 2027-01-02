@@ -23,10 +23,20 @@ using .JuliaSyntax:
     # Float32
     @test parse_float_literal(Float32, "123", 1, 4) === (123.0f0, :ok)
     @test parse_float_literal(Float32, "1.3f2", 1, 6) === (1.3f2, :ok)
-    if !Sys.iswindows()
-        @test parse_float_literal(Float32, "1.0f-50", 1, 8) === (0.0f0, :underflow)
-    end
     @test parse_float_literal(Float32, "1.0f+50", 1, 8) === (Inf32, :overflow)
+    @test parse_float_literal(Float32, "-1.0f+50", 1, 9) === (-Inf32, :overflow)
+    if !Sys.iswindows() || isdefined(Base, :Parsers)
+        # Before Julia 1.14, these go through Float64 on Windows
+        @test parse_float_literal(Float32, "1.0f-50", 1, 8) === (0.0f0, :underflow)
+        @test parse_float_literal(Float32, "-1.0f-50", 1, 9) === (-0.0f0, :underflow)
+        # The nearest `Float64` is the midpoint of two `Float32`s
+        @test parse_float_literal(Float32, "17.328679084777833f0", 1, 21) ===
+            (reinterpret(Float32, 0x418aa123), :ok)
+        @test parse_float_literal(Float32, "7.038531f-26", 1, 13) ===
+            (reinterpret(Float32, 0x15ae43fd), :ok)
+        @test parse_float_literal(Float32, "3.4028235677973366f38", 1, 22) ===
+            (floatmax(Float32), :ok)
+    end
 
     # Assertions
     @test_throws ErrorException parse_float_literal(Float64, "x", 1, 2)
