@@ -1092,10 +1092,10 @@ end
     end
     Base.@propagate_inbounds f(args...) = ...
 
-Tells the compiler to inline `f` while retaining the caller's inbounds context.
+Tells the compiler to inline this method of `f` while retaining the caller's inbounds context.
 
 An [`@inbounds`](@ref) block only elides the [`@boundscheck`](@ref) blocks of functions that
-are inlined directly into it, i.e. one level of inlining deep. Marking a function with
+are inlined directly into it, i.e. one level of inlining deep. Marking a method with
 `@propagate_inbounds` makes it pass on its caller's inbounds context, so that `@boundscheck`
 blocks in the functions it calls are elided too when it is called from an `@inbounds` block.
 This is useful e.g. for an indexing method that forwards to the indexing of another array.
