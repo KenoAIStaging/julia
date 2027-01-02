@@ -192,7 +192,7 @@ function Base.show(io::IO, t::Fail)
     printstyled(io, something(extract_file(t.source), "none"), ":", t.source.line, "\n"; bold=true, color=:default)
     print(io, "  Expression: ", t.orig_expr)
     value, data = t.value, t.data
-    if data == "Union{}"
+    if t.test_type === :test_throws_wrong && data == "Union{}"
         data = "No exception thrown"
     end
     if t.test_type === :test_throws_wrong
@@ -941,8 +941,8 @@ a matching function, or a value.
 !!! compat "Julia 1.14"
     The `broken` and `skip` keyword arguments require at least Julia 1.14.
 
-!!! compat "Julia 1.11"
-    Using `@test_throws Union{} expr` to test for no exception requires Julia v1.11 or later.
+!!! compat "Julia 1.15"
+    Using `@test_throws Union{} expr` to test for no exception requires Julia v1.15 or later.
 
 # Examples
 ```jldoctest

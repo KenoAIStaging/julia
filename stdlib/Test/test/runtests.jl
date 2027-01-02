@@ -260,6 +260,32 @@ end
     @test_throws ErrorException error("test") skip=false
 end
 
+@testset "@test_throws Union{}" begin
+    let results = @testset NoThrowTestSet begin
+            # 1 - Pass - no exception
+            @test_throws Union{} 1+1
+            # 2 - Error - no exception, unexpectedly
+            @test_throws Union{} 1+1 broken=true
+            # 3 - Broken - exception
+            @test_throws Union{} error("test") broken=true
+            # 4 - Fail - a pattern requires an exception
+            @test_throws Union{} "test" 1+1
+            # 5 - Fail - the string "Union{}" is a pattern, not the type
+            @test_throws "Union{}" 1+1
+        end
+        @test length(results) == 5
+        @test results[1] isa Test.Pass
+        @test sprint(show, results[1]) == "Test Passed\n  No exception thrown"
+        @test results[2] isa Test.Error
+        @test results[2].test_type === :test_unbroken
+        @test results[3] isa Test.Broken
+        @test results[4] isa Test.Fail
+        @test results[4].test_type === :test_throws_nothing
+        @test results[5] isa Test.Fail
+        @test occursin("Expected: Union{}\n", sprint(show, results[5]))
+    end
+end
+
 @testset "@test_throws context keyword" begin
     # context should be included in failure output
     let fails = @testset NoThrowTestSet begin
