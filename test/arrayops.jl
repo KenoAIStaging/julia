@@ -419,6 +419,14 @@ end
 
     @test isequal(reshape(reshape(1:27, 3, 3, 3), Val(2))[1,:], [1,  4,  7,  10,  13,  16,  19,  22,  25])
 end
+
+# a real number that can be compared, but not be looked up in a Set
+struct UnhashableReal <: Real
+    x::Int
+end
+Base.isless(a::UnhashableReal, b::UnhashableReal) = isless(a.x, b.x)
+Base.hash(::UnhashableReal, ::UInt) = error("UnhashableReal has no hash")
+
 @testset "find(in(b), a)" begin
     # unsorted inputs
     a = [3, 5, -7, 6]
@@ -452,6 +460,24 @@ end
         a = [1 + 1im, 1 - 1im]
         @test findall(in(1 + 1im), a) == [1]
         @test findall(in(a), a)       == [1,2]
+
+        # ordered element types, but not with each other
+        @test findall(in([:a, :b]), view(["a", "b"], :)) == Int[]
+        @test findall(in(["b", "c"]), view(["a", "b"], :)) == [2]
+    end
+
+    # Two sorted collections are traversed together, others are looked up in a Set
+    @testset "findall(in(b), a) for AbstractArrays of real numbers" begin
+        v = [-Inf, -1.0, -0.0, 0.0, 1.0, 1.0, 2.0, 5.0, 6.5, NaN]
+        m = Memory{Float64}(undef, 4); copyto!(m, [0, 1, 5, NaN])
+        for a in (view(v, 2:10), view(v, 9:-2:1), reshape(v, 2, 5), OffsetArray(v, -3), m, 0:5, 5:-1:0),
+            b in (v, view(v, 4:10), view(v, 8:-2:2), m, 1:5, 5:-2:1, Int[], 1, (5, 1), Set([1, 5]))
+            @test findall(in(b), a) == findall(in(Set(b)), a)
+        end
+
+        s = UnhashableReal.([1, 2, 2, 5])
+        @test findall(in(view(s, 2:3)), s) == findall(in(s[2:3]), view(s, :)) == [2, 3]
+        @test_throws ErrorException findall(in(s), view(s, 4:-1:1))
     end
 
     @test findall(in([1, 2]), 2) == [1]
