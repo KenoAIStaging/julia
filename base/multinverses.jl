@@ -17,7 +17,7 @@ julia> unsigned(UInt64)
 UInt64
 ```
 """
-function unsigned(::Type{<:Integer}) end
+unsigned(::Type{<:Integer})
 
 unsigned(::Type{Bool}) = UInt
 unsigned(::Type{Int8}) = UInt8
