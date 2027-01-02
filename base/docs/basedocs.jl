@@ -313,7 +313,7 @@ julia> function foo()
                local (; x, y) = values
                x, y
            end
-           (x, y), bar((; x= 1, y = 2))
+           (x, y), bar((; x = 1, y = 2))
        end
 foo (generic function with 1 method)
 
@@ -360,7 +360,7 @@ julia> function foo(values)
 foo (generic function with 1 method)
 
 julia> foo((; x = 2, y = 3))
-(2, 3)
+(x = 2, y = 3)
 
 julia> x, y
 (2, 3)
