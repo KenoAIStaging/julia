@@ -325,6 +325,10 @@ tests = [
         "+₁ x"   => "(call-pre (error +₁) x)"
         ".<: x"  => "(dotcall-pre (error (. <:)) x)"
         "?\"str\"" => """(call-pre (error ?) (string "str"))"""
+        # Invalid operators
+        "**x"    => "(call-pre (Error**) x)"
+        "--x"    => "(call-pre (ErrorInvalidOperator) x)"
+        ".**x"   => "(dotcall-pre (Error**) x)"
     ],
     JuliaSyntax.parse_factor => [
         "x^y"      =>  "(call-i x ^ y)"

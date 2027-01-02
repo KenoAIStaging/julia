@@ -1393,6 +1393,12 @@ function parse_unary(ps::ParseState)
             # - 2  ==> (call-pre - 2)
             # .-2  ==> (dotcall-pre - 2)
             op_pos = bump_dotted(ps, op_dotted, op_t, remap_kind=K"Identifier")
+        elseif is_error(op_k)
+            # `validate_tokens` reports invalid operators
+            # **x    ==>  (call-pre (Error**) x)
+            # --x    ==>  (call-pre (ErrorInvalidOperator) x)
+            # .**x   ==>  (dotcall-pre (Error**) x)
+            op_pos = bump_dotted(ps, op_dotted, op_t)
         else
             # /x     ==>  (call-pre (error /) x)
             # +₁ x   ==>  (call-pre (error +₁) x)

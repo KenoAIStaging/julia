@@ -31,6 +31,12 @@ end
 
     @test diagnostic("0x") == Diagnostic(1, 2, :error, "invalid numeric constant")
     @test diagnostic("0x0.1") == Diagnostic(1, 5, :error, "hex float literal must contain `p` or `P`")
+
+    starstar_hint = "use `x^y` instead of `x**y` for exponentiation, and `x...` instead of `**x` for splatting"
+    @test diagnostic("x**y") == Diagnostic(2, 3, :error, starstar_hint)
+    @test diagnostic("f(a, **kw)") == Diagnostic(6, 7, :error, starstar_hint)
+    @test diagnostic("[**a]") == Diagnostic(2, 3, :error, starstar_hint)
+    @test diagnostic("--x") == Diagnostic(1, 2, :error, "invalid operator")
 end
 
 @testset "parser errors" begin
