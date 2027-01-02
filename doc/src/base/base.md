@@ -134,6 +134,8 @@ Base.Docs
 Base.Iterators
 Base.Libc
 Base.Meta
+Base.ScopedValues
+Base.Sort
 Base.StackTraces
 Base.Sys
 Base.Threads

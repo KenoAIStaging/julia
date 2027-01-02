@@ -114,6 +114,7 @@ and returns `true` if and only if the first argument is "less than" the second. 
 Base.sort!
 Base.sort
 Base.sortperm
+Base.Sort.Algorithm
 Base.InsertionSort
 Base.MergeSort
 Base.QuickSort
