@@ -353,7 +353,7 @@ end
     @test_throws ArgumentError Dates.DateTime("18/05/2009", "mm/dd/yyyy")
     @test_throws ArgumentError Dates.DateTime("18/05/2009 16", "mm/dd/yyyy hh")
     # Used "mm" for months AND minutes
-    @test_throws ArgumentError Dates.DateTime("18/05/2009 16:12", "mm/dd/yyyy hh:mm")
+    @test_throws ArgumentError Dates.DateTime("18/05/2009 16:12", "mm/dd/yyyy HH:mm")
     # Date string has different delimiters than format string
     @test_throws ArgumentError Dates.DateTime("18:05:2009", "mm/dd/yyyy")
 
@@ -369,6 +369,42 @@ end
     @test Dates.Date("1 2", f) == Dates.Date(1, 2)
     # can't find space delimiter (finds '/'), so fails
     @test_throws ArgumentError Dates.Date("2000/1", f)
+end
+
+@testset "repeated format codes" begin
+    # Different values for one code: here `mm` instead of `MM` for the minutes
+    df = dateformat"mm/dd/yyyy HH:mm"
+    str = "05/12/2020 10:07"
+    for T in (Date, DateTime, Dates.Timestamp)
+        @test_throws ArgumentError("Format code `m` is repeated with different values: 5 and 7") parse(T, str, df)
+        @test tryparse(T, str, df) === nothing
+    end
+    @test Dates.parse_components(str, df) == Any[
+        Dates.Month(5), Dates.Day(12), Dates.Year(2020), Dates.Hour(10), Dates.Month(7)
+    ]
+    @test_throws ArgumentError Time("10:07:33.012", dateformat"HH:MM:SS.SSS")
+    @test_throws ArgumentError DateTime("2020 .5 .6", dateformat"yyyy .n .n")
+    @test_throws ArgumentError Date("5/5/6", dateformat"m/m/m")
+
+    # The same value each time
+    df = dateformat"yyyy/mm/yyyy-mm-dd"
+    @test Dates.format(Date(2020, 5, 12), df) == "2020/05/2020-05-12"
+    @test Date("2020/05/2020-05-12", df) == Date(2020, 5, 12)
+    @test DateTime("2020 .5 .5", dateformat"yyyy .n .n") == DateTime(2020, 1, 1, 0, 0, 0, 500)
+    # The text can end before a code occurs again
+    @test Date("2020/05", df) == Date(2020, 5)
+    @test Date("2020/05/2020", df) == Date(2020, 5)
+
+    # Codes for fields that the type doesn't have
+    df = dateformat"yyyy-mm-dd HH:MM-HH:MM"
+    @test Date("2020-05-12 10:07-11:08", df) == Date(2020, 5, 12)
+    @test_throws ArgumentError DateTime("2020-05-12 10:07-11:08", df)
+
+    # Different codes for the same field: the last one counts
+    @test DateTime("2020-05-12 13:07 (1:07 PM)", dateformat"yyyy-mm-dd HH:MM (I:MM p)") ==
+        DateTime(2020, 5, 12, 13, 7)
+    @test Date("12 May 2020 (5)", dateformat"d u yyyy (m)") == Date(2020, 5, 12)
+    @test Date("12 May 2020", dateformat"d u yyyy (m)") == Date(2020, 5, 12)
 end
 
 @testset "formerly vectorized Date/DateTime/format methods" begin

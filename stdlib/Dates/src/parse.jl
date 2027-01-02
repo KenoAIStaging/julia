@@ -41,7 +41,8 @@ If successful, return a 3-element tuple `(values, pos, num_parsed)`:
     letters = character_codes(directives)
 
     tokens = Type[CONVERSION_SPECIFIERS[letter] for letter in letters]
-    value_names = Symbol[genvar(t) for t in tokens]
+    # Numbered, because a type can occur more than once
+    value_names = Symbol[Symbol(genvar(t), i) for (i, t) in enumerate(tokens)]
     value_defaults = Any[CONVERSION_DEFAULTS[t] for t in tokens]
 
     # Pre-assign variables to defaults. Allows us to use `@goto done` without worrying about
@@ -135,7 +136,6 @@ If successful, returns a 2-element tuple `(values, pos)`:
     letters = character_codes(df)
 
     tokens = Type[CONVERSION_SPECIFIERS[letter] for letter in letters]
-    value_names = Symbol[genvar(t) for t in tokens]
 
     output_tokens = conversion_translations(T)
     output_names = Symbol[genvar(t) for t in output_tokens]
@@ -151,8 +151,30 @@ If successful, returns a 2-element tuple `(values, pos)`:
         for (name, default) in zip(output_names, output_defaults)
     ]
 
-    # Unpacks the value tuple returned by `tryparsenext_core` into separate variables.
-    value_tuple = Expr(:tuple, value_names...)
+    # Unpacks the value tuple returned by `tryparsenext_core` into separate variables. If
+    # several codes set the same field, the last one that was parsed counts. But when one
+    # code occurs more than once, different values are an error: the text contradicts
+    # itself, or the format is wrong, such as `mm` for the minutes.
+    assign_values = Expr[]
+    for (i, letter) in enumerate(letters)
+        name = genvar(tokens[i])
+        assign = :($name = values[$i])
+        if tokens[i] in tokens[1:i-1]
+            first_i = findfirst(==(letter), letters)
+            is_used = name in output_names || (T === DateTime && tokens[i] === Nanosecond)
+            assign = quote
+                if num_parsed >= $i
+                    if $is_used && !isequal(values[$first_i], values[$i])
+                        raise && throw(ArgumentError(string("Format code `", $letter,
+                            "` is repeated with different values: ", values[$first_i], " and ", values[$i])))
+                        return nothing
+                    end
+                    $assign
+                end
+            end
+        end
+        push!(assign_values, assign)
+    end
 
     # DateTime has no nanosecond field, so add an `n` field to the milliseconds. It must
     # be a whole number of milliseconds.
@@ -175,7 +197,7 @@ If successful, returns a 2-element tuple `(values, pos)`:
         val === nothing && return nothing
         values, pos, num_parsed = val
         $(assign_defaults...)
-        $value_tuple = values
+        $(assign_values...)
         $normalize_fraction
         return $(Expr(:tuple, output_names...)), pos
     end

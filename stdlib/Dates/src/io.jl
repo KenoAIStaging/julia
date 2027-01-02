@@ -424,6 +424,9 @@ string:
 
 When parsing a `DateTime`, an `n` field must be a whole number of milliseconds.
 
+If a code occurs more than once in a format, as `m` in "yyyy/mm/yyyy-mm-dd", the text to parse
+must have the same value for it each time.
+
 Characters not listed above are normally treated as delimiters between date and time slots.
 For example a `dt` string of "1996-01-15T00:00:00.0" would have a `format` string like
 "y-m-dTH:M:S.s". If you need to use a code character as a delimiter you can escape it using
