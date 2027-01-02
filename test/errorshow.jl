@@ -19,6 +19,7 @@ _register_if_missing(Base.string_replace_hint_handler, MethodError)
 _register_if_missing(Base.methods_on_iterable, MethodError)
 _register_if_missing(Base.nonsetable_type_hint_handler, MethodError)
 _register_if_missing(Base.transpose_adjoint_hint_handler, MethodError)
+_register_if_missing(Base.convert_constructor_hint_handler, MethodError)
 _register_if_missing(Base.fielderror_listfields_hint_handler, FieldError)
 _register_if_missing(Base.fielderror_dict_hint_handler, FieldError)
 _register_if_missing(Base.apply_type_unionall_hint_handler, TypeError)
@@ -815,6 +816,35 @@ let err_str
         err_str,
     )
     @test occursin("ParametricOuterBareInner(::Any)", err_str)
+end
+
+# `convert(T, x)` and `T(x)` are suggested for each other, but are not each other's candidates
+struct ConstructibleFromInt; x::Int; end
+struct ConvertibleFromInt; ConvertibleFromInt() = new(); end
+Base.convert(::Type{ConvertibleFromInt}, ::Int) = ConvertibleFromInt()
+@testset "hints for `convert` and constructor MethodErrors" begin
+    C, V = ConstructibleFromInt, ConvertibleFromInt
+    # showing the error must not log that a handler failed
+    err_str = @test_logs @except_str convert(C, 1) MethodError
+    hint = "\n\nHint: Did you mean to call `$C(::$Int)`?\n"
+    @test occursin(hint, err_str)
+    @test !occursin("  $C(", err_str)
+    @test occursin(r"Closest candidates are:.*Did you mean to call"s, err_str)
+    err_str = @test_logs @except_str Base.invoke(convert, Tuple{Type{C}, Int}, C, 1) MethodError
+    @test occursin(hint, err_str)
+
+    err_str = @test_logs @except_str V(1) MethodError
+    @test occursin("\n\nHint: Did you mean to call `convert($V, ::$Int)`?\n", err_str)
+    @test !occursin("  convert(", err_str)
+    # `convert` takes no keyword arguments
+    err_str = @test_logs @except_str V(1; a=2) MethodError
+    @test !occursin("Did you mean to call", err_str)
+
+    # no hint if the other one doesn't have a method either
+    err_str = @test_logs @except_str convert(V, "a") MethodError
+    @test !occursin("Did you mean to call", err_str)
+    err_str = @test_logs @except_str V("a") MethodError
+    @test !occursin("Did you mean to call", err_str)
 end
 
 # Custom hints

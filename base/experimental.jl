@@ -316,9 +316,11 @@ Then if you call `Hinter.only_int` on something that isn't an `Int` (thereby tri
 julia> Hinter.only_int(1.0)
 ERROR: MethodError: no method matching only_int(::Float64)
 The function `only_int` exists, but no method is defined for this combination of argument types.
-Did you mean to call `any_number`?
+
 Closest candidates are:
     ...
+
+Did you mean to call `any_number`?
 ```
 
 !!! compat "Julia 1.5"

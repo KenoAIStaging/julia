@@ -421,17 +421,6 @@ function showerror_methoderror(io::IOContext{IOBuffer}, ex::MethodError)
     nothing
 end
 
-Experimental.register_error_hint(MethodError) do io, exc, argtypes, kwargs
-    if exc.f == convert && Core._hasmethod(Tuple{argtypes...}) && length(argtypes) ≥ 1 && isType(argtypes[1]) && !has_free_typevars(at1) && at1.parameters[1] isa Type
-        args = join(("::$(T)" for T ∈ argtypes[2:end]), ", ")
-        fstr = argtypes[1].parameters[1]
-        println(io, "\nHint: Did you mean to call $(fstr)($args) ?")
-    elseif exc.f isa Type && hasmethod(convert, Tuple{Type{exc.f}, argtypes...})
-        args = join(("::$(T)" for T ∈ argtypes), ", ")
-        println(io, "\nHint: Did you mean to call convert($(exc.f), $args) ?")
-    end
-end
-
 function showerror(io::IO, exc::FieldError)
     @nospecialize
     print(io, "FieldError: type $(exc.type.name.wrapper) has no field `$(exc.field)`")
@@ -1557,6 +1546,29 @@ function transpose_adjoint_hint_handler(io, ex, arg_types, kwargs)
 end
 
 Experimental.register_error_hint(transpose_adjoint_hint_handler, MethodError)
+
+# Display a hint in case the user confused `convert(T, x)` with `T(x)`: if the one that was
+# called has no method for these arguments, suggest the other one if that has a method
+function convert_constructor_hint_handler(io, ex, arg_types, kwargs)
+    @nospecialize
+    isempty(kwargs) || return
+    f = ex.f
+    if f === convert && !isempty(arg_types)
+        at1 = arg_types[1]
+        isType(at1) && !has_free_typevars(at1) || return
+        T = type_parameter(at1)
+        if T isa Type && hasmethod(T, Tuple{arg_types[2:end]...})
+            args = join(("::$A" for A in arg_types[2:end]), ", ")
+            println(io, "\nHint: Did you mean to call `$T($args)`?")
+        end
+    elseif f isa Type && hasmethod(convert, Tuple{Type{f}, arg_types...})
+        args = join(("::$A" for A in arg_types), ", ")
+        println(io, "\nHint: Did you mean to call `convert($f, $args)`?")
+    end
+    nothing
+end
+
+Experimental.register_error_hint(convert_constructor_hint_handler, MethodError)
 
 # Display a hint in case the user tries to access non-member fields of container type datastructures
 function fielderror_dict_hint_handler(io, exc)
