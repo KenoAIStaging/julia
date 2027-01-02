@@ -96,7 +96,11 @@ end
 # See AbstractMenu.jl
 #######################################
 
+header(m::RadioMenu) = m.header
+
 options(m::RadioMenu) = m.options
+
+cancel(m::RadioMenu) = m.selected = m.on_cancel
 
 function pick(menu::RadioMenu, cursor::Int)
     menu.selected = cursor

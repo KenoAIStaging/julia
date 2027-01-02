@@ -1182,6 +1182,7 @@ Any subtype must also implement the following functions:
 
 ```@docs
 REPL.TerminalMenus.pick
+REPL.TerminalMenus.cancel
 REPL.TerminalMenus.writeline
 ```
 
@@ -1201,7 +1202,6 @@ REPL.TerminalMenus.selected
 The following are optional but can allow additional customization:
 
 ```@docs
-REPL.TerminalMenus.cancel
 REPL.TerminalMenus.header
 REPL.TerminalMenus.keypress
 ```

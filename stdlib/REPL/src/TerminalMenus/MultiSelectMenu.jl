@@ -105,6 +105,8 @@ end
 # See AbstractMenu.jl
 #######################################
 
+header(m::MultiSelectMenu) = m.header
+
 options(m::MultiSelectMenu) = m.options
 
 # Store a copy, because using the menu again changes the set in `selected`
