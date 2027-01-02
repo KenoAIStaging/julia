@@ -2249,9 +2249,9 @@ end
     # mod used to be computed as `mod(i - first(r), length(r)) + first(r)`,
     # where `i - first(r)` can overflow (wrong residue) and, for ranges of more
     # than `typemax` values, `length(r)` wraps (results outside the range).
-    @test mod(typemax(Int), -10:10) == 7
-    @test mod(typemin(Int), 3:23) == 13
-    @test mod(typemax(Int), typemin(Int):typemin(Int)+8) == typemin(Int) + 6
+    @test mod(typemax(Int64), Int64(-10):Int64(10)) == 7
+    @test mod(typemin(Int64), Int64(3):Int64(23)) == 13
+    @test mod(typemax(Int64), typemin(Int64):typemin(Int64)+8) == typemin(Int64) + 6
     @test mod(5, 0:typemax(Int)) == 5
     @test mod(-5, 0:typemax(Int)) == typemax(Int) - 4
     @test mod(5, typemin(Int):typemax(Int)) == 5
@@ -2271,6 +2271,37 @@ end
     # a dividend wider than the range's element type is reduced exactly
     @test mod(Int128(2)^100, -3:11) == mod(Int128(2)^100 + 3, 15) - 3
     @test mod(typemax(Int64), Int8(-10):Int8(10)) == 7
+end
+
+@testset "mod with ranges of another type" begin
+    # a signed dividend with an unsigned range, and the reverse
+    @test mod(UInt(5), -3:3) === -2
+    @test mod(0xc8, Int8(-5):Int8(5)) == 2
+    @test mod(-1, UInt(1):UInt(5)) === UInt(4)
+    @test mod(typemax(UInt), typemin(Int):typemin(Int)+1) === typemin(Int) + 1
+    @test mod(typemin(Int128), UInt128(1):typemax(UInt128)) === UInt128(2)^127 - 1
+    @test mod(true, UInt(3):UInt(7)) === UInt(6)
+    @test mod(false, Int8(-128):Int8(-118)) == -121
+    @test_throws DivideError mod(-1, UInt(1):UInt(0))
+    function first_wrong_mod(::Type{X}, ::Type{T}) where {X, T}
+        for lo in typemin(T):typemax(T), hi in lo:typemax(T), x in typemin(X):typemax(X)
+            y = mod(x, lo:hi)
+            y in lo:hi && mod(Int(x) - Int(y), Int(hi) - Int(lo) + 1) == 0 || return (x, lo, hi, y)
+        end
+        return nothing
+    end
+    @test first_wrong_mod(UInt8, UInt8) === nothing
+    @test first_wrong_mod(UInt8, Int8) === nothing
+    @test first_wrong_mod(Int8, UInt8) === nothing
+
+    # the type of the result is that of `mod(i - first(r), length(r)) + first(r)`
+    @test mod(UInt(5), 1:3) === 2
+    @test mod(UInt(2), 1:3) === 2
+    @test mod(Int128(5), UInt64(1):UInt64(3)) === UInt128(2)
+    for X in (Bool, Base.BitInteger_types..., BigInt), T in (Bool, Base.BitInteger_types..., BigInt)
+        x, r = one(X), one(T):one(T)
+        @test typeof(mod(x, r)) === typeof(mod(x - first(r), length(r)) + first(r))
+    end
 end
 
 @testset "clamp with unitrange" begin

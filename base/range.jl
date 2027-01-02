@@ -1575,17 +1575,23 @@ function mod(i::Integer, r::AbstractUnitRange{<:Integer})
     # divide 2^nbits) and, for ranges of more than `typemax` values, uses a
     # wrapped `length` (yielding results outside the range).
     fst, lst = first(r), last(r)
-    R = promote_type(typeof(i), eltype(r), typeof(length(r)))
+    R = typeof(mod(zero(i) - zero(fst), oneunit(length(r))) + fst) # type of the naive formula
     # no division at all when `i` is already a member
     fst <= i <= lst && return convert(R, i)
-    if i isa BitInteger && eltype(r) <: BitInteger
+    if i isa Union{Bool, BitInteger} && eltype(r) <: Union{Bool, BitInteger}
+        P = promote_type(typeof(i), eltype(r))
+        if P <: Unsigned && (i isa Signed || eltype(r) <: Signed)
+            # Mixed signs: `P` cannot hold negative values, and the distance from `i` to
+            # the range may not fit in `P` either, but all differences fit in `W`.
+            W = widen(signed(P))
+            return convert(R, mod(W(i) - W(fst), W(lst) - W(fst) + one(W)) + W(fst))
+        end
         # Reduce the DISTANCE from `i` to the range instead of `i - first(r)`:
         # unsigned differences of promoted values are exact, so a single
         # unsigned `rem` is overflow-free for EVERY span (`i ∉ r` rules out the
         # full range; the empty range gives `nu == 0` and throws DivideError,
         # as before).  The results below are members of `r`, so the wrapping
         # `% P` arithmetic reproduces them exactly.
-        P = promote_type(typeof(i), eltype(r))
         U = unsigned(P)
         ip, fstp, lstp = P(i), P(fst), P(lst)
         nu = ((lstp % U) - (fstp % U)) + one(U)         # == length(r), exactly
