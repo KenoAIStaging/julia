@@ -48,7 +48,8 @@ user.
 Any additional keyword arguments will be passed to [`TerminalMenus.Config`](@ref).
 Passing a configuration keyword such as `charset=:ascii` or `charset=:unicode`
 uses the configured-menu interface. If no configuration keyword is passed, the
-deprecated legacy interface is used, which emits a deprecation warning by default.
+deprecated legacy interface is used, which prints a deprecation warning if Julia
+was started with `--depwarn=yes`.
 
 `charset` can be `:ascii` (the default) or `:unicode`; it selects the default
 characters used for the cursor and scrolling indicators. Other configuration

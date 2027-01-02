@@ -998,7 +998,7 @@ choice. If a user presses 'q' or `ctrl-c`, `request` will return a `-1`.
 # `pagesize` is the number of items to be displayed at a time.
 #  The UI will scroll if the number of options is greater
 #   than the `pagesize`
-menu = RadioMenu(options, pagesize=4)
+menu = RadioMenu(options, pagesize=4, charset=:ascii)
 
 # `request` displays the menu and returns the index after the
 #   user has selected a choice
@@ -1029,7 +1029,7 @@ The MultiSelectMenu allows users to select many choices from a list.
 
 ```julia
 # here we use the default `pagesize` 10
-menu = MultiSelectMenu(options)
+menu = MultiSelectMenu(options, charset=:ascii)
 
 # `request` returns a `Set` of selected indices
 # if the menu us canceled (ctrl-c or q), return an empty set
@@ -1069,12 +1069,12 @@ You like the following fruits:
 #### ConfiguredMenu subtypes
 
 Starting with Julia 1.6, the recommended way to configure menus is via the constructor.
-For instance, the default multiple-selection menu
+For instance, the multiple-selection menu with the default ASCII characters
 
-```
-julia> menu = MultiSelectMenu(options, pagesize=5);
+```julia-repl
+julia> menu = MultiSelectMenu(options, pagesize=5, charset=:ascii);
 
-julia> request(menu) # ASCII is used by default
+julia> request(menu)
 [press: Enter=toggle, a=all, n=none, d=done, q=abort]
    [ ] apple
    [X] orange
