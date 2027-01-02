@@ -129,6 +129,8 @@ end
 
 
 ## Legacy interface
+writeline(buf::IO, menu::MultiSelectMenu{<:Dict}, idx::Int, iscursor::Bool) = writeLine(buf, menu, idx, iscursor)
+
 function TerminalMenus.writeLine(buf::IO, menu::MultiSelectMenu{<:Dict}, idx::Int, cursor::Bool)
     # print a ">" on the selected entry
     cursor ? print(buf, menu.config[:cursor]," ") : print(buf, "  ")

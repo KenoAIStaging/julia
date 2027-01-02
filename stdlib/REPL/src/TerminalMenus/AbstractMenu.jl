@@ -119,6 +119,8 @@ Otherwise the callee is expected to handle such printing.
     This older function is supported on all Julia 1.x versions but will be dropped in Julia 2.0.
 """
 function writeline(buf::IO, m::AbstractMenu, idx::Int, iscursor::Bool)
+    # `printmenu` passes an `IOContext`, but menus defined elsewhere may have methods only for `IOBuffer`
+    buf isa IOContext{IOBuffer} && return writeline(buf.io, m, idx, iscursor)
     # error("unimplemented")    # TODO: use this in Julia 2.0
     writeLine(buf, m, idx, iscursor)
 end

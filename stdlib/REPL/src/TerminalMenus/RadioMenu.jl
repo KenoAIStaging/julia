@@ -98,6 +98,8 @@ function keypress(m::RadioMenu, i::UInt32)
 end
 
 # Legacy interface
+writeline(buf::IO, menu::RadioMenu{<:Dict}, idx::Int, iscursor::Bool) = writeLine(buf, menu, idx, iscursor)
+
 function writeLine(buf::IO, menu::RadioMenu{<:Dict}, idx::Int, cursor::Bool)
     # print the cursor on the selected entry
     cursor ? print(buf, menu.config[:cursor] ," ") : print(buf, "  ")

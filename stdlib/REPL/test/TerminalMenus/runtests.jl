@@ -45,6 +45,7 @@ include("pager.jl")
 # Legacy tests
 include("legacytests/old_radio_menu.jl")
 include("legacytests/old_multiselect_menu.jl")
+include("legacytests/old_custom_menu.jl")
 include("legacytests/config.jl")
 
 @testset "readkey ESC H and ESC F" begin

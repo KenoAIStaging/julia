@@ -47,7 +47,8 @@ function TerminalMenus.pick(menu::MultiSelectWithSkipMenu, cursor::Int)
     return false
 end
 
-function TerminalMenus.writeline(buf::IO,
+# The documented signature has `buf::IO`, but methods for `IOBuffer` only must work, too.
+function TerminalMenus.writeline(buf::IOBuffer,
                                  menu::MultiSelectWithSkipMenu,
                                  idx::Int, iscursor::Bool)
     if idx in menu.selected
