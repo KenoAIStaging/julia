@@ -281,7 +281,10 @@ You can write multiple values with the same `write` call, i.e. the following are
     write(io, x) + write(io, y...)
 
 Writing an array `a` writes out consecutively all `length(a)` elements
-of `a[:]`, but no information about its dimension or axes.
+of `a[:]`, but no information about its dimension or axes. The elements
+must be plain data (see [`isbitstype`](@ref)) and are written in their
+in-memory representation. A [`BitArray`](@ref) is written as its packed
+64-bit chunks.
 
 # Examples
 Consistent serialization:
@@ -319,7 +322,7 @@ julia> takestring!(io)
 ```
 Arrays:
 ```jldoctest
-julia> write(stdout, [0x41 0x42; 0x43 0x44], 0x0a)
+julia> write(stdout, UInt8['A' 'B'; 'C' 'D'], '\\n')
 ACBD
 5
 ```
@@ -590,14 +593,12 @@ read(filename::AbstractString, ::Type{T}) where {T} = open(io->read(io, T), conv
 Read `length(a)` consecutive values of type `T` from an I/O stream or
 file into `a`, returning `a`.
 
-If `a` is an `Array` and `isbitstype(T)` is true, this function reads
-`size(a)` bytes directly into memory. Otherwise, each element of
-`a::AbstractArray{T}` is read with a call to `read(stream, T)`.
+If `isbitstype(T)` is true, this function reads `sizeof(T) * length(a)`
+bytes directly into memory. Otherwise, each element of `a` is populated
+sequentially by a call to `read(stream, T)`. A [`BitArray`](@ref) is read
+as its packed 64-bit chunks, as written by [`write`](@ref).
 
-The `Ref{T}` variant is not intended for use if `isbitstype(T)` is
-false.
-
-Example:
+# Examples
 ```jldoctest
 julia> read!(IOBuffer("Julia"), Vector{UInt8}(undef, 5))
 5-element Vector{UInt8}:
@@ -613,9 +614,8 @@ julia> read!(IOBuffer("Julia"), Matrix{UInt8}(undef, 2, 2))
  0x75  0x69
 
 julia> read!(IOBuffer("Julia"), Ref{Complex{UInt8}}(0))
-Base.RefValue{Complex{UInt8}}(0x4a + 0x75im)
+Base.RefValue{Complex{UInt8}}(0x4a + 0x75*im)
 ```
-
 """
 function read! end
 typeof(read!).name.max_methods = UInt8(1)
