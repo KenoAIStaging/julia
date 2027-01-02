@@ -1109,6 +1109,20 @@ Base.methodloc_callback[] = nothing
     @test replstr([zeros(3,0),zeros(2,0)]) == "2-element Vector{Matrix{Float64}}:\n 3×0 Matrix{Float64}\n 2×0 Matrix{Float64}"
 end
 
+struct UnsignedSizeArray{S<:Unsigned,T,N} <: AbstractArray{T,N}
+    data::Array{T,N}
+end
+UnsignedSizeArray{S}(data::Array{T,N}) where {S,T,N} = UnsignedSizeArray{S,T,N}(data)
+Base.IndexStyle(::Type{<:UnsignedSizeArray}) = IndexLinear()
+Base.size(x::UnsignedSizeArray{S}) where {S} = map(S, size(x.data))
+Base.getindex(x::UnsignedSizeArray, i::Int) = x.data[i]
+@testset "vertical ellipsis for arrays with unsigned size" begin
+    rows(x, kv...) = split(replstr(x, kv...), '\n')[2:end]
+    # issue #53907
+    x = fill(missing, 100)
+    @test rows(UnsignedSizeArray{UInt}(x)) == rows(x)
+end
+
 # string show with elision
 @testset "string show with elision" begin
     @testset "elision logic" begin
