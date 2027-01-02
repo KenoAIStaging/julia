@@ -124,6 +124,8 @@ New library features
   once and shares it between both streams, as in ``` `cmd >x 2>&1` ```. Before, the streams
   could overwrite each other's output, and a not-yet-open `PipeEndpoint` received only one of them.
 * `Base.enumerate(itr; from=1)` now accepts an optional starting point `from` for the enumeration.
+* `@atomic`, `@atomicswap`, `@atomicreplace` and `@atomiconce` now work on an `AtomicMemoryRef`, as in
+  `@atomic ref[] += 1`, like they do on the elements of an `AtomicMemory` ([#62589]).
 
 * In a command literal, a redirection to `/dev/null` now means `devnull` on every system,
   including Windows, so that, for example, ``` `cmd 2>/dev/null` ``` is portable.

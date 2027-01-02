@@ -46,6 +46,9 @@ Fetching of any of its individual elements is performed atomically
     `Base.setindex_atomic!`, `Base.setindexonce_atomic!`,
     `Base.swapindex_atomic!`, `Base.modifyindex_atomic!`, and `Base.replaceindex_atomic!`.
 
+The same macros and functions, without an index, access the element that an `AtomicMemoryRef`
+refers to, as in `@atomic ref[] = x` for `ref = memoryref(mem, i)`.
+
 For details, see [Atomic Operations](@ref man-atomic-operations) as well as macros
 [`@atomic`](@ref), [`@atomiconce`](@ref), [`@atomicswap`](@ref), and [`@atomicreplace`](@ref).
 
@@ -54,6 +57,9 @@ For details, see [Atomic Operations](@ref man-atomic-operations) as well as macr
 
 !!! compat "Julia 1.12"
     Lower level interface functions or `@atomic` macro requires Julia 1.12 or later.
+
+!!! compat "Julia 1.15"
+    Using them on an `AtomicMemoryRef` requires Julia 1.15 or later.
 """
 AtomicMemory
 
