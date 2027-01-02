@@ -184,16 +184,34 @@ end
 # but before returning, because of wait().  If the invoke must return for the
 # CodeInstance address to be unregistered from the JIT, this will crash.  Credit
 # to @vtjnash for this example.
+#
+# A batch of tasks must have started before the collection: there is nothing to collect
+# before that, and tasks that are still to run when the function returns would do so during
+# the next test, all at once, which takes more stacks than Windows allows
+# (`MAX_STACK_MAPPINGS`).
 function test_gc_codeinst()
+    # `@async` keeps the tasks on this thread, so these need no lock
+    nstarted = Ref(0)
+    errors = Any[]
+    batch_started = Base.Event(true)
     for i=1:10000
-        @async eval(:(ccall(:sqrt, Float64, (Float64,), $i); wait()))
-        # yield() so that the Tasks have a chance to be scheduled and then
-        # available for recollection by the GC
-        i % 100 == 0 && (yield(); GC.gc())
+        @async begin
+            # Before the `eval`, as that doesn't return
+            (nstarted[] += 1) % 100 == 0 && notify(batch_started)
+            try
+                eval(:(ccall(:sqrt, Float64, (Float64,), $i); wait()))
+            catch err
+                push!(errors, err)
+            end
+        end
+        if i % 100 == 0
+            wait(batch_started)
+            GC.gc()
+        end
     end
-    true
+    return errors
 end
-@test test_gc_codeinst()
+@test isempty(test_gc_codeinst())
 
 # A small cache must evict in bounded transactions and still exit with writes pending.
 @testset "object-cache bounded eviction and shutdown" begin
