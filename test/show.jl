@@ -1053,9 +1053,9 @@ end
     @test functionloc(MethodShowMod.g) == functionloc(m) == (@__FILE__, m.line)
     mi = Base.specialize_method(m, Tuple{typeof(MethodShowMod.g)}, Core.svec())
     @test functionloc(mi) == functionloc(m)
-    @test_throws "function has multiple methods" functionloc(MethodShowMod.f)
-    @test_throws "object is not callable" functionloc(1)
-    @test_throws "function has no definitions" functionloc(Core.eval(Module(), :(function nodefs end)))
+    @test_throws ArgumentError("function has multiple methods; please specify a type signature") functionloc(MethodShowMod.f)
+    @test_throws ArgumentError("object is not callable") functionloc(1)
+    @test_throws ArgumentError("function has no definitions") functionloc(Core.eval(Module(), :(function nodefs end)))
     @test_throws "could not determine location" functionloc(MethodShowMod.noline)
 end
 

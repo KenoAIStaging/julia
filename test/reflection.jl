@@ -420,6 +420,7 @@ let
     @test parentmodule(foo7648, (Any,)) == TestMod7648
     @test parentmodule(foo7648) == TestMod7648
     @test parentmodule(foo7648_nomethods) == TestMod7648
+    @test_throws ArgumentError("no matching methods") parentmodule(foo7648_nomethods, (Any,))
     @test parentmodule(f9475, (Any,)) == TestMod7648.TestModSub9475
     @test parentmodule(f9475) == TestMod7648.TestModSub9475
     @test parentmodule(Foo7648) == TestMod7648
@@ -443,14 +444,14 @@ import Base.isexported
 global this_is_not_defined
 export this_is_not_defined
 public this_is_public
-@test_throws ErrorException("\"this_is_not_defined\" is not defined in module Main") which(Main, :this_is_not_defined)
-@test_throws ErrorException("\"this_is_not_exported\" is not defined in module Main") which(Main, :this_is_not_exported)
+@test_throws ArgumentError("\"this_is_not_defined\" is not defined in module Main") which(Main, :this_is_not_defined)
+@test_throws ArgumentError("\"this_is_not_exported\" is not defined in module Main") which(Main, :this_is_not_exported)
 @test isexported(@__MODULE__, :this_is_not_defined)
 @test !isexported(@__MODULE__, :this_is_not_exported)
 @test !isexported(@__MODULE__, :this_is_public)
 const a_value = 1
 @test which(@__MODULE__, :a_value) === @__MODULE__
-@test_throws ErrorException("\"a_value\" is not defined in module Main") which(Main, :a_value)
+@test_throws ArgumentError("\"a_value\" is not defined in module Main") which(Main, :a_value)
 @test which(Main, :Core) === Main
 @test !isexported(@__MODULE__, :a_value)
 @test !Base.ispublic(@__MODULE__, :a_value)

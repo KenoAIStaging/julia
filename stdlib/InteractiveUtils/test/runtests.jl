@@ -285,7 +285,7 @@ const curmod = @__MODULE__
 const curmod_name = fullname(curmod)
 const curmod_str = curmod === Main ? "Main" : join(curmod_name, ".")
 
-@test_throws ErrorException("\"this_is_not_defined\" is not defined in module $curmod_str") @which this_is_not_defined
+@test_throws ArgumentError("\"this_is_not_defined\" is not defined in module $curmod_str") @which this_is_not_defined
 # issue #13264
 @test (@which vcat(1...)).name === :vcat
 
@@ -719,8 +719,8 @@ end # module ReflectionTest
 
 @test_throws ArgumentError("argument is not a generic function") code_llvm(===, Tuple{Int, Int})
 @test_throws ArgumentError("argument is not a generic function") code_native(===, Tuple{Int, Int})
-@test_throws ErrorException("argument tuple type must contain only types") code_native(sum, (Int64,1))
-@test_throws ErrorException("expected tuple type") code_native(sum, Vector{Int64})
+@test_throws ArgumentError("argument tuple type must contain only types") code_native(sum, (Int64,1))
+@test_throws ArgumentError("expected tuple type") code_native(sum, Vector{Int64})
 
 # Issue #18883, code_llvm/code_native for generated functions
 @generated f18883() = nothing
