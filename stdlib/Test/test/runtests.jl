@@ -123,6 +123,8 @@ end
             "@test_throws expects 2 or 3 positional arguments" => :(@test_throws ErrorException 1 2 3),
             "invalid @test_throws call: cannot set both skip and broken keywords" =>
                 :(@test_throws ErrorException f() broken=true skip=true),
+            "Incorrect usage of the `@test_warn` macro, expected format: `@test_warn msg expr`" =>
+                :(@test_warn f()),
             "invalid @test_warn call: expected keyword argument, got foo" => :(@test_warn "x" f() foo),
             "Expected function call, begin/end block or for loop as argument to @testset" => :(@testset 1),
             "Malformed `let` expression is given" => :(@testset let x; end),
@@ -167,9 +169,6 @@ end
         @test_nowarn a = 1
         @test a === 1
     end
-    warn_help = @macroexpand(@test_warn foo)
-    @test warn_help.head == :call
-    @test warn_help.args == [GlobalRef(Test, :error), "Incorrect usage of the `@test_warn` macro, expected format: `@test_warn msg expr`"]
 end
 @testset "@test and elements of an array" begin
     a = Array{Float64, 5}(undef, 2, 2, 2, 2, 2)
