@@ -161,6 +161,11 @@ Standard library changes
   longer reads the `JULIA_SHELL` environment variable. The new `export NAME=value` and `unset NAME`
   commands in shell mode set and remove environment variables for later commands ([#20401]).
 
+#### Serialization
+
+* `serialize(value)` returns the serialized value as a `Vector{UInt8}`, and `deserialize(data)` reads
+  a value from such a vector, so that neither needs an `IOBuffer` ([#60315]).
+
 #### SharedArrays
 
 #### Sockets
