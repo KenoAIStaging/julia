@@ -1123,6 +1123,25 @@ Base.methodloc_callback[] = nothing
                                                                        0     0
                                                                        0     0
                                                                        0     1"""
+
+    # the same with more rows than the screen has
+    a = fill(big(1), 30, 30)
+    a[1] = big(10)^70
+    lines = split(replstr(a), '\n')[2:end]
+    @test lines[1] == " 1" * "0"^70 * "  …  1"
+    @test lines[11] == " "^71 * "⋮  ⋱  "
+    @test maximum(textwidth, lines) == 78
+
+    # columns that fit next to a first column wider than half of the screen are kept
+    a = fill(big(1), 2, 30)
+    a[1] = big(10)^39
+    @test replstr(a) == """
+2×30 Matrix{BigInt}:
+ 1000000000000000000000000000000000000000  …  1  1  1  1  1  1  1  1  1  1  1  1
+                                        1     1  1  1  1  1  1  1  1  1  1  1  1"""
+
+    # a screen that is too narrow for any column
+    @test replstr([1 2 3; 4 5 6], :displaysize=>(24, 3)) == "2×3 Matrix{$Int}:\n   …  \n      "
 end
 
 # string show with elision
