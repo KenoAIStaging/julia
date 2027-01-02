@@ -4342,7 +4342,8 @@ end
 # when a different package with the same name exists in the manifest (as happens for
 # distinct workspace members that share a package name). Name-based resolution would
 # resolve the name against the active project's direct deps and pick the wrong UUID.
-@testset "precompilepkgs Vector{PkgId} disambiguates same-name packages" begin
+# The same holds for a request that is merged into a running session.
+@testset "precompilepkgs Vector{PkgId} disambiguates same-name packages (merged=$merged)" for merged in (false, true)
     mkdepottempdir() do depot
         function devpkg(dirname, name, uuid, body; deps="")
             dir = joinpath(depot, "dev", dirname)
@@ -4355,19 +4356,28 @@ end
         a = "aaaaaaaa-0000-0000-0000-000000000001" # "Shared", precompiles cleanly
         b = "bbbbbbbb-0000-0000-0000-000000000002" # "Shared", errors if precompiled
         w = "cccccccc-0000-0000-0000-000000000003" # "Wrapper", depends on Shared (UUID a)
+        k = "dddddddd-0000-0000-0000-000000000004" # "BlockingPkg", keeps a session running
 
         # Both "Shared" packages live under distinct directories to avoid a path clash.
         devpkg("SharedA", "Shared", a, "module Shared\nend\n")
         devpkg("SharedB", "Shared", b, "module Shared\nerror(\"UUID B must not be precompiled\")\nend\n")
         devpkg("Wrapper", "Wrapper", w, "module Wrapper\nend\n"; deps="\n[deps]\nShared = \"$a\"\n")
+        started = joinpath(depot, "started")
+        signal = joinpath(depot, "signal")
+        devpkg("BlockingPkg", "BlockingPkg", k, "")
+        write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
 
         project = joinpath(depot, "testenv")
         mkpath(project)
         # The active project's direct `Shared` is UUID B, so name resolution picks it.
-        write(joinpath(project, "Project.toml"), "[deps]\nWrapper = \"$w\"\nShared = \"$b\"\n")
+        write(joinpath(project, "Project.toml"), "[deps]\nWrapper = \"$w\"\nShared = \"$b\"\nBlockingPkg = \"$k\"\n")
         write(joinpath(project, "Manifest.toml"),
               """
               manifest_format = "2.0"
+
+              [[deps.BlockingPkg]]
+              uuid = "$k"
+              path = "../dev/BlockingPkg/"
 
               [[deps.Shared]]
               uuid = "$a"
@@ -4389,11 +4399,32 @@ end
             push!(empty!(DEPOT_PATH), depot)
             Base.set_active_project(project)
             shared_a = Base.PkgId(Base.UUID(a), "Shared")
-            r = Base.Precompilation.precompilepkgs([shared_a]; io=IOContext{IO}(IOBuffer()),
-                                                   fancyprint=false, manifest=true)
-            # Only Shared (UUID A) is precompiled; Shared (UUID B) would have errored.
+            precompile_to(io, pkgs) = Base.Precompilation.precompilepkgs(pkgs; io=IOContext(io, :color => false),
+                                                                         fancyprint=false, manifest=true)
+            session_io = IOBuffer() # also gets what is printed about the packages of a merged request
+            if merged
+                session = @async precompile_to(session_io, ["BlockingPkg"])
+                local request
+                try
+                    wait_until(() -> isfile(started))
+                    request = @async precompile_to(IOBuffer(), [shared_a])
+                    wait_until(() -> has_cachefile(depot, "Shared"))
+                finally
+                    touch(signal)
+                end
+                fetch(session)
+                r = fetch(request)
+            else
+                r = precompile_to(session_io, [shared_a])
+            end
             @test r isa Vector{String}
             @test length(r) == 1
+            # Only Shared (UUID A) is precompiled. The error of Shared (UUID B) would only be
+            # printed and not thrown, as that package was not requested.
+            output = takestring!(session_io)
+            @test !occursin("UUID B must not be precompiled", output)
+            @test occursin(merged ? "2 dependencies successfully precompiled in" :
+                                    "1 dependency successfully precompiled in", output)
         finally
             Base.set_active_project(old_proj)
             append!(empty!(DEPOT_PATH), original_depot_path)
