@@ -1494,10 +1494,17 @@ function _in_range(x, r::AbstractRange)
     n = round(Integer, (x - f) / step(r)) + 1
     n >= 1 && n <= length(r) && r[n] == x
 end
+# Estimate the index of the element of `r` closest to `x`, which must be between the endpoints,
+# by inverting `lerpi` in the type that it interpolates in.
 function _linrange_index(r::LinRange, x)
-    f, l = first(r), last(r)
     s = one(r.lendiv / r.lendiv)
-    round(Integer, (s*x - s*f) / (s*l - s*f) * r.lendiv) + 1
+    f, l, x = s*first(r), s*last(r), s*x
+    Δ = l - f
+    t = isfinite(Δ) ? (x - f) / Δ : (x/2 - f/2) / (l/2 - f/2)
+    j = t * r.lendiv
+    # The index has the type of the length whatever the type of `x`, since `r[i]` can depend on
+    # the type of `i`. The comparison is false if `j` is NaN or rounded to more than `lendiv`.
+    return (j < r.lendiv ? round(typeof(r.lendiv), j) : r.lendiv) + oneunit(r.lendiv)
 end
 function _in_range(x, r::LinRange)
     isempty(r) && return false
@@ -1505,7 +1512,7 @@ function _in_range(x, r::LinRange)
     f <= x <= l || l <= x <= f || return false
     f == l && return true
     n = _linrange_index(r, x)
-    any(k -> r[k] == x, max(n - 1, 1):min(n + 1, length(r)))
+    return r[n] == x || (n > 1 && r[n-1] == x) || (n < length(r) && r[n+1] == x)
 end
 in(x::Real, r::AbstractRange{<:Real}) = _in_range(x, r)
 # This method needs to be defined separately since -(::T, ::T) can be implemented

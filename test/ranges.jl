@@ -1920,6 +1920,34 @@ end
     end
 end
 
+@testset "LinRange lookup with other types and extreme endpoints" begin
+    # lengths that aren't an `Int`, in a range with long runs of equal elements
+    for L in (UInt64, Int128, BigInt)
+        r = LinRange{Float16}(1000, 1001, L(200))
+        v = collect(r)
+        @test length(r) isa L
+        @test all(x -> searchsortedfirst(r, x) == searchsortedfirst(v, x), v)
+        @test all(x -> searchsortedlast(r, x) == searchsortedlast(v, x), v)
+    end
+    # the length is the `typemax` of its type
+    r = LinRange{Float16,UInt8}(1000, 1001, typemax(UInt8))
+    v = [r[i] for i in 1:255]
+    @test all(x -> searchsortedfirst(r, x) == searchsortedfirst(v, x), v)
+    @test all(x -> searchsortedlast(r, x) == searchsortedlast(v, x), v)
+    # `r[big(k)]` can differ from `r[k]`
+    r = LinRange(-1.6876244646300733, 1.0, 2514)
+    @test all(i -> big(r[i]) in r, eachindex(r))
+    @test all(i -> searchsortedfirst(r, big(r[i])) == searchsortedlast(r, big(r[i])) == i, eachindex(r))
+    # `last(r) - first(r)` overflows
+    r = LinRange(-floatmax(), floatmax(), 10)
+    @test all(in(r), r)
+    @test searchsortedfirst.(Ref(r), r) == searchsortedlast.(Ref(r), r) == eachindex(r)
+    # the index of the last element is `typemax(Int)`
+    r = LinRange(0.0, 1.0, typemax(Int))
+    @test last(r) in r
+    @test searchsortedlast(r, prevfloat(1.0)) < searchsortedfirst(r, 1.0)
+end
+
 @testset "Issue #26532" begin
     x = range(3, stop=3, length=5)
     @test step(x) == 0.0

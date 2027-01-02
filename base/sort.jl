@@ -284,7 +284,8 @@ function searchsortedlast(a::LinRange{<:AbstractFloat}, x::Real, o::FastRangeOrd
             return n
         end
     end
-    searchsortedlast(a, x, 1, length(a), o)
+    # `x` is before the last element, and the binary search may not end if `hi` is a `typemax`
+    searchsortedlast(a, x, firstindex(a), lastindex(a) - one(n), o)
 end
 
 function searchsortedfirst(a::LinRange{<:AbstractFloat}, x::Real, o::FastRangeOrderings)::keytype(a)
@@ -300,7 +301,8 @@ function searchsortedfirst(a::LinRange{<:AbstractFloat}, x::Real, o::FastRangeOr
             return n
         end
     end
-    searchsortedfirst(a, x, 1, length(a), o)
+    # as above, except that `x` may be equivalent to the last element
+    searchsortedfirst(a, x, firstindex(a), lastindex(a) - one(n), o)
 end
 
 function searchsortedlast(a::AbstractRange{<:Integer}, x::Real, o::FastRangeOrderings)::keytype(a)
