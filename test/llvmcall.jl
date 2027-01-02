@@ -717,3 +717,24 @@ end
         @test_throws ErrorException Base.invokelatest(f)
     end
 end
+
+# A function that receives its pgcstack as an argument can inline an `llvmcall` that gets the
+# pgcstack. The safepoints before the inlined body still need the roots of the function.
+get_pgcstack() = Base.llvmcall(("""
+    declare ptr @julia.get_pgcstack()
+    define ptr @entry() alwaysinline {
+        %pgcstack = call ptr @julia.get_pgcstack()
+        ret ptr %pgcstack
+    }""", "entry"), Ptr{Cvoid}, Tuple{})
+@noinline make_finalized(finalized) = finalizer(_ -> finalized[] = true, Ref(1))
+@noinline function get_pgcstack_after_gc(finalized)
+    x = make_finalized(finalized)
+    GC.gc()
+    pgcstack = get_pgcstack()
+    return pgcstack, finalized[], x[]
+end
+let (pgcstack, finalized, x) = get_pgcstack_after_gc(Ref(false))
+    @test pgcstack == ccall(:jl_get_pgcstack, Ptr{Cvoid}, ())
+    @test !finalized
+    @test x == 1
+end
