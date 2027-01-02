@@ -24,6 +24,7 @@ pipe_writer(io::AnnotatedIOBuffer) = io.io
 position(io::AnnotatedIOBuffer) = position(io.io)
 seek(io::AnnotatedIOBuffer, n::Integer) = (seek(io.io, n); io)
 seekend(io::AnnotatedIOBuffer) = (seekend(io.io); io)
+seekend(io::AnnotatedIOBuffer, n::Integer) = (seekend(io.io, n); io)
 skip(io::AnnotatedIOBuffer, n::Integer) = (skip(io.io, n); io)
 copy(io::AnnotatedIOBuffer) = AnnotatedIOBuffer(copy(io.io), copy(io.annotations))
 
