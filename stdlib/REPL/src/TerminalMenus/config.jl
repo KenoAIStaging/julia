@@ -41,6 +41,9 @@ as needed, your `writeline` method should not print them.
 
 !!! compat "Julia 1.6"
     `Config` is available as of Julia 1.6. On older releases use the global `CONFIG`.
+
+!!! compat "Julia 1.15"
+    Characters that are not of type `Char`, such as those of a styled string, require Julia 1.15 or later.
 """
 function Config(;
                 charset::Symbol = :ascii,
@@ -83,6 +86,9 @@ your `writeline` method.
 
 !!! compat "Julia 1.6"
     `MultiSelectConfig` is available as of Julia 1.6. On older releases use the global `CONFIG`.
+
+!!! compat "Julia 1.15"
+    Strings that are not of type `String`, such as styled strings, require Julia 1.15 or later.
 """
 function MultiSelectConfig(;
                            charset::Symbol = :ascii,

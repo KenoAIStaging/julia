@@ -49,6 +49,9 @@ Any additional keyword arguments will be passed to [`TerminalMenus.Config`](@ref
 
 !!! compat "Julia 1.8"
     The `keybindings` argument requires Julia 1.8 or later.
+
+!!! compat "Julia 1.15"
+    Options that are not of type `String`, such as styled strings, require Julia 1.15 or later.
 """
 function RadioMenu(options::Vector{<:AbstractString}; pagesize::Int=10, warn::Bool=true, keybindings::Vector{Char}=Char[], kwargs...)
     length(options) < 1 && error("RadioMenu must have at least one option")

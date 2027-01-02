@@ -1114,17 +1114,29 @@ julia> request(menu)
 
 Aside from the overall `charset` option, for `RadioMenu` the configurable options are:
 
- - `cursor::Char='>'|'→'`: character to use for cursor
- - `up_arrow::Char='^'|'↑'`: character to use for up arrow
- - `down_arrow::Char='v'|'↓'`: character to use for down arrow
- - `updown_arrow::Char='I'|'↕'`: character to use for up/down arrow in one-line page
+ - `cursor::AbstractChar='>'|'→'`: character to use for cursor
+ - `up_arrow::AbstractChar='^'|'↑'`: character to use for up arrow
+ - `down_arrow::AbstractChar='v'|'↓'`: character to use for down arrow
+ - `updown_arrow::AbstractChar='I'|'↕'`: character to use for up/down arrow in one-line page
  - `scroll_wrap::Bool=false`: optionally wrap-around at the beginning/end of a menu
  - `ctrl_c_interrupt::Bool=true`: If `false`, return empty on ^C, if `true` throw InterruptException() on ^C
 
 `MultiSelectMenu` adds:
 
- - `checked::String="[X]"|"✓"`: string to use for checked
- - `unchecked::String="[ ]"|"⬚")`: string to use for unchecked
+ - `checked::AbstractString="[X]"|"✓"`: string to use for checked
+ - `unchecked::AbstractString="[ ]"|"⬚")`: string to use for unchecked
+
+The options of a menu, the strings `checked` and `unchecked`, and the characters above can also be styled:
+
+```julia
+using StyledStrings
+
+options = [styled"{red:apple}", styled"{yellow:lemon}", styled"{green:lime}"]
+menu = MultiSelectMenu(options, checked=styled"[{bold:X}]", cursor=only(styled"{cyan:>}"))
+```
+
+!!! compat "Julia 1.15"
+    Styled strings and characters require Julia 1.15 or later.
 
 You can create new menu types of your own.
 Types that are derived from `TerminalMenus.ConfiguredMenu` configure the menu options at construction time.

@@ -160,6 +160,8 @@ Standard library changes
   commands without pipes or redirections through `$SHELL -c` on systems other than Windows. It no
   longer reads the `JULIA_SHELL` environment variable. The new `export NAME=value` and `unset NAME`
   commands in shell mode set and remove environment variables for later commands ([#20401]).
+* The menus of `REPL.TerminalMenus` now accept styled strings, and any other `AbstractString`, as
+  options, and styled characters, and any other `AbstractChar`, as cursor and arrows ([#60492]).
 
 #### SharedArrays
 

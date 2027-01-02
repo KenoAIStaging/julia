@@ -56,6 +56,8 @@ radio_menu = RadioMenu(["single option"], charset=:ascii)
 @test simulate_input(radio_menu, :up, :up, :down, :up, :enter) == 1
 radio_menu = RadioMenu(string.(1:3), pagesize=1, charset=:ascii)
 @test simulate_input(radio_menu, :down, :down, :down, :down, :enter) == 3
+radio_menu = RadioMenu(["apple", "banana", "cherry"]; keybindings=collect('a':'c'), charset=:ascii)
+@test simulate_input(radio_menu, 'b') == 2
 radio_menu = RadioMenu([styled"{green:apple}", styled"{yellow:banana}", styled"{red:cherry}"];
     keybindings=collect('a':'c'), charset=:ascii)
 @test simulate_input(radio_menu, 'b') == 2

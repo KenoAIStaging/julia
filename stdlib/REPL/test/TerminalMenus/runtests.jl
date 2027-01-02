@@ -41,6 +41,7 @@ include("multiselect_menu.jl")
 include("dynamic_menu.jl")
 include("multiselect_with_skip_menu.jl")
 include("pager.jl")
+include("styled_menus.jl")
 
 # Legacy tests
 include("legacytests/old_radio_menu.jl")

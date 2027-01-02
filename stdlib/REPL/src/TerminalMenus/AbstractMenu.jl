@@ -108,6 +108,8 @@ item is at the current cursor position (the one that will be selected by hitting
 If `m` is a `ConfiguredMenu`, `TerminalMenus` will print the cursor indicator.
 Otherwise the callee is expected to handle such printing.
 
+`buf` has the `:color` property of the output, so that styled strings appear with their colors.
+
 !!! compat "Julia 1.6"
     `writeline` requires Julia 1.6 or higher.
 

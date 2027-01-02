@@ -54,6 +54,9 @@ Any additional keyword arguments will be passed to [`TerminalMenus.MultiSelectCo
 
 !!! compat "Julia 1.6"
     The `selected` argument requires Julia 1.6 or later.
+
+!!! compat "Julia 1.15"
+    Options that are not of type `String`, such as styled strings, require Julia 1.15 or later.
 """
 function MultiSelectMenu(options::Vector{<:AbstractString}; pagesize::Int=10, selected=Int[], warn::Bool=true, kwargs...)
     length(options) < 1 && error("MultiSelectMenu must have at least one option")
