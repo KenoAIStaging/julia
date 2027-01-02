@@ -1891,25 +1891,21 @@ But the `unfold` version may produce a more strictly typed vector and can be eas
 
 In Haskell and some other functional programming environments, this function is known as `unfoldr`.
 """
-function unfold(f, initialstate; eltype::Type{Eltype}) where {Eltype}
-    Iterators.rest(Unfold{Eltype}(f), initialstate)
-end
-function unfold(f, initialstate)
-    Iterators.rest(Unfold{nothing}(f), initialstate)
-end
-struct Unfold{Eltype, FuncType}
-    f::FuncType
+unfold(f, initialstate; eltype::Union{Type, Nothing}=nothing) =
+    Unfold{eltype, typeof(f), typeof(initialstate)}(f, initialstate)
 
-    Unfold{Eltype}(f) where {Eltype} = new{Eltype, typeof(f)}(f)
+# `Eltype` is `nothing` if the element type is unknown
+struct Unfold{Eltype, F, S}
+    f::F
+    initialstate::S
 end
-Unfold(f) = Unfold{nothing}(f)
 
-Base.eltype(::Type{Unfold{Eltype, F}}) where {Eltype, F} = Eltype
-Base.eltype(::Type{<:Unfold{nothing}}) = Any
-Base.IteratorEltype(::Type{<:Unfold{nothing}}) = EltypeUnknown()
-Base.IteratorEltype(::Type{<:Unfold}) = HasEltype()
-Base.IteratorSize(::Type{<:Unfold}) = SizeUnknown()
+eltype(::Type{<:Unfold{Eltype}}) where {Eltype} = Eltype
+eltype(::Type{<:Unfold{nothing}}) = Any
+IteratorEltype(::Type{<:Unfold{nothing}}) = EltypeUnknown()
+IteratorEltype(::Type{<:Unfold}) = HasEltype()
+IteratorSize(::Type{<:Unfold}) = SizeUnknown()
 
-Base.iterate(it::Unfold, state) = it.f(state)
+iterate(it::Unfold, state=it.initialstate) = it.f(state)
 
 end

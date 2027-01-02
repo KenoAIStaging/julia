@@ -1347,4 +1347,33 @@ end
         fibs,
         (fibO1(x) for x in Iterators.countfrom(1))
     ), 111) |> collect |> findfirst
+
+    @testset "element type and size" begin
+        countdown(n) = n > 0 ? (n, n - 1) : nothing
+
+        itr = Iterators.unfold(countdown, 3)
+        @test Base.IteratorSize(itr) == Base.SizeUnknown()
+        @test Base.IteratorEltype(itr) == Base.EltypeUnknown()
+        @test eltype(itr) == Any
+        @test collect(itr)::Vector{Int} == [3, 2, 1]
+        @test collect(itr) == [3, 2, 1] # starts again from the initial state
+
+        itr = Iterators.unfold(countdown, 3; eltype=Integer)
+        @test Base.IteratorSize(itr) == Base.SizeUnknown()
+        @test Base.IteratorEltype(itr) == Base.HasEltype()
+        @test eltype(itr) == Integer
+        @test collect(itr)::Vector{Integer} == [3, 2, 1]
+        itr = Iterators.unfold(countdown, 0; eltype=String)
+        @test isempty(collect(itr)::Vector{String})
+
+        # the type `Nothing` is an element type like any other
+        itr = Iterators.unfold(n -> n > 0 ? (nothing, n - 1) : nothing, 3; eltype=Nothing)
+        @test Base.IteratorEltype(itr) == Base.HasEltype()
+        @test collect(itr)::Vector{Nothing} == [nothing, nothing, nothing]
+
+        # a constant `eltype` is visible to inference, although it is a keyword argument
+        @test Base.infer_return_type((Int,)) do n
+            collect(Iterators.unfold(countdown, n; eltype=Integer))
+        end == Vector{Integer}
+    end
 end
