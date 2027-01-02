@@ -94,8 +94,12 @@ function authenticate_ssh(libgit2credptr::Ptr{Ptr{Cvoid}}, p::CredentialPayload,
         if haskey(ENV, "SSH_KEY_PATH")
             cred.prvkey = ENV["SSH_KEY_PATH"]
         elseif isempty(cred.prvkey)
-            for keytype in ("rsa", "ecdsa")
-                private_key_file = joinpath(homedir(), ".ssh", "id_$keytype")
+            # Look for the key that `NetworkOptions.ssh_key_path()` names, and also for an
+            # ECDSA key unless the user has chosen a name
+            key_names = haskey(ENV, "SSH_KEY_NAME") ? [NetworkOptions.ssh_key_name()] :
+                                                      ["id_rsa", "id_ecdsa"]
+            for key_name in key_names
+                private_key_file = joinpath(NetworkOptions.ssh_dir(), key_name)
                 if isfile(private_key_file)
                     cred.prvkey = private_key_file
                     break

@@ -2623,6 +2623,8 @@ mktempdir() do dir
             withenv("SSH_KEY_PATH" => nothing,
                     "SSH_PUB_KEY_PATH" => nothing,
                     "SSH_KEY_PASS" => nothing,
+                    "SSH_KEY_NAME" => nothing,
+                    "SSH_DIR" => nothing,
                     HOME => dir) do
 
                 # Set the USERPROFILE / HOME above to be a directory that does not contain
@@ -2910,13 +2912,13 @@ mktempdir() do dir
                 passphrase = "secret"
                 valid_p_cred = LibGit2.SSHCredential("git", passphrase, valid_p_key, valid_p_key * ".pub")
 
-                function gen_ex(cred)
+                function gen_ex(cred; key=default_key)
                     quote
                         valid_cred = $cred
 
                         default_cred = deepcopy(valid_cred)
-                        default_cred.prvkey = $default_key
-                        default_cred.pubkey = $default_key * ".pub"
+                        default_cred.prvkey = $key
+                        default_cred.pubkey = $key * ".pub"
 
                         cp(valid_cred.prvkey, default_cred.prvkey)
                         cp(valid_cred.pubkey, default_cred.pubkey)
@@ -2934,6 +2936,8 @@ mktempdir() do dir
                 withenv("SSH_KEY_PATH" => nothing,
                         "SSH_PUB_KEY_PATH" => nothing,
                         "SSH_KEY_PASS" => nothing,
+                        "SSH_KEY_NAME" => nothing,
+                        "SSH_DIR" => nothing,
                         HOME => home_dir) do
 
                     # Automatically use the default key
@@ -2952,6 +2956,48 @@ mktempdir() do dir
                     ]
                     err, auth_attempts, _p = challenge_prompt(ex, challenges)
                     @test err == git_ok
+                    @test auth_attempts == 1
+                end
+
+                # If the user has set a directory or a name for SSH keys, use the key there
+                # and not the one at the usual place
+                invalid_key = joinpath(KEY_DIR, "invalid")
+                cp(invalid_key, default_key)
+                cp(invalid_key * ".pub", default_key * ".pub")
+                ssh_dir = joinpath(home_dir, "keys")
+                mkdir(ssh_dir)
+                @testset "SSH_DIR=$dir, SSH_KEY_NAME=$name" for (dir, name, key) in [
+                        (ssh_dir, nothing, joinpath(ssh_dir, "id_rsa")),
+                        (ssh_dir, nothing, joinpath(ssh_dir, "id_ecdsa")),
+                        (nothing, "mykey", joinpath(home_dir, ".ssh", "mykey")),
+                        (ssh_dir, "mykey", joinpath(ssh_dir, "mykey"))]
+                    withenv("SSH_KEY_PATH" => nothing,
+                            "SSH_PUB_KEY_PATH" => nothing,
+                            "SSH_KEY_PASS" => nothing,
+                            "SSH_KEY_NAME" => name,
+                            "SSH_DIR" => dir,
+                            HOME => home_dir) do
+                        err, auth_attempts, p = challenge_prompt(gen_ex(valid_cred; key), [])
+                        @test err == git_ok
+                        @test auth_attempts == 1
+                        @test p.credential.prvkey == key
+                        @test p.credential.pubkey == key * ".pub"
+                    end
+                end
+
+                # Don't use another key than the one that the user has chosen
+                withenv("SSH_KEY_PATH" => nothing,
+                        "SSH_PUB_KEY_PATH" => nothing,
+                        "SSH_KEY_PASS" => nothing,
+                        "SSH_KEY_NAME" => "missing",
+                        "SSH_DIR" => nothing,
+                        HOME => home_dir) do
+                    challenges = [
+                        "Private key location for 'git@github.com': " => "\x04",
+                    ]
+                    ex = gen_ex(valid_cred, key=joinpath(ssh_dir, "id_rsa"))
+                    err, auth_attempts, _p = challenge_prompt(ex, challenges)
+                    @test err == abort_prompt
                     @test auth_attempts == 1
                 end
 
@@ -2978,6 +3024,8 @@ mktempdir() do dir
             withenv("SSH_KEY_PATH" => nothing,
                     "SSH_PUB_KEY_PATH" => nothing,
                     "SSH_KEY_PASS" => nothing,
+                    "SSH_KEY_NAME" => nothing,
+                    "SSH_DIR" => nothing,
                     HOME => KEY_DIR) do
 
                 # Expand tilde during the private key prompt
