@@ -729,6 +729,19 @@ end # module ReflectionTest
 @test !isempty(sprint(code_native, f18883, Tuple{}))
 @test !isempty(sprint(code_native, (typeof(f18883),)))
 
+# `raw` only selects what is printed, and doesn't change the generated code (issue #59645)
+@testset "`raw` doesn't affect code generation" begin
+    for raw in (false, true)
+        ir = sprint(io -> code_llvm(io, Threads.atomic_max!, (Threads.Atomic{Int}, Int); raw))
+        @test occursin("fence syncscope(\"singlethread\")", ir) # safepoint at entry
+        @test occursin("pgcstack_arg", ir)
+        @test occursin("atomicrmw max", ir)
+        @test !occursin("cmpxchg", ir)
+        asm = sprint(io -> code_native(io, Threads.atomic_max!, (Threads.Atomic{Int}, Int); raw))
+        @test !occursin(r"j(ulia)?_max_\d", asm) # not a call in a loop
+    end
+end
+
 ix86 = r"i[356]86"
 
 if Sys.ARCH === :x86_64 || occursin(ix86, string(Sys.ARCH))

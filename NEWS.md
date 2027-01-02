@@ -136,6 +136,10 @@ Standard library changes
 
 #### InteractiveUtils
 
+* `code_llvm` and `code_native` now show the code as it is generated also without `raw=true`,
+  including the safepoint at the entry of the function. The `raw` keyword argument only selects
+  whether metadata, such as CFI directives in native code, is printed ([#62062]).
+
 #### JuliaSyntaxHighlighting
 
 #### Libdl

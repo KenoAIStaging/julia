@@ -126,14 +126,25 @@ calls and expand argument types automatically:
 
 ```julia-repl
 julia> @code_llvm +(1,1)
-;  @ int.jl:87 within `+`
-; Function Attrs: sspstrong uwtable
-define i64 @"julia_+_476"(i64 signext %0, i64 signext %1) #0 {
+; Function Signature: var"+"(Int64, Int64)
+;  @ essentials.jl:1311 within `+`
+define swiftcc i64 @"julia_+_0"(ptr nonnull swiftself "gcstack" %pgcstack_arg, i64 signext %"x::Int64", i64 signext %"y::Int64") local_unnamed_addr #0 {
 top:
-  %2 = add i64 %1, %0
-  ret i64 %2
+  %ptls_field = getelementptr inbounds nuw i8, ptr %pgcstack_arg, i64 24
+  %ptls_load = load ptr, ptr %ptls_field, align 8
+  %safepoint_addr = getelementptr inbounds nuw i8, ptr %ptls_load, i64 16
+  %safepoint = load atomic ptr, ptr %safepoint_addr monotonic, align 8
+  fence syncscope("singlethread") seq_cst
+  %0 = load volatile i64, ptr %safepoint, align 8
+  fence syncscope("singlethread") seq_cst
+  %1 = add i64 %"y::Int64", %"x::Int64"
+  ret i64 %1
 }
 ```
+
+This is the code of a standalone version of the method. All but the last two instructions are
+the safepoint at the entry of the function, where the thread can be stopped for garbage collection.
+Where `+` is inlined into its caller, as it usually is, only the `add` remains.
 
 For more information see [`@code_lowered`](@ref), [`@code_typed`](@ref), [`@code_warntype`](@ref),
 [`@code_llvm`](@ref), and [`@code_native`](@ref).

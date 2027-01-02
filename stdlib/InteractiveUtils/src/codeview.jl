@@ -339,7 +339,8 @@ Prints the LLVM bitcodes generated for running the method matching the given gen
 function and type signature to `io`.
 
 If the `optimize` keyword is `false`, the code will be shown before LLVM optimizations.
-All metadata and dbg.* calls are removed from the printed bitcode. For the full IR, set the `raw` keyword to true.
+All metadata, dbg.* calls and address spaces are removed from the printed bitcode. For the full IR, set the `raw` keyword to true.
+The `raw` keyword only affects how the code is printed, not how it is generated.
 To dump the entire module that encapsulates the function (with declarations), set the `dump_module` keyword to true.
 Keyword argument `debuginfo` may be one of source (default) or none, to specify the verbosity of code comments.
 
@@ -351,6 +352,11 @@ Supported options include:
 - `-print-before=<passname>`: Print IR before a specific pass. Comma-separated lists and repeated flags are supported.
 - `-print-module-scope`: Print entire module instead of just the function
 - `-filter-print-funcs=<name>`: Only print IR for functions matching the name
+
+The code shown is that of a standalone version of the method, as it is called from other
+functions. It includes prologue and epilogue code, such as the safepoint at the entry of the
+function. Where the method is inlined into its caller, as is typical for small operations
+like `+(1, 1)`, the code that runs is different.
 
 See also: [`@code_llvm`](@ref), [`code_warntype`](@ref), [`code_typed`](@ref), [`code_lowered`](@ref), [`code_native`](@ref).
 """
@@ -380,6 +386,11 @@ generic function and type signature to `io`.
 * If `binary` is `true`, also print the binary machine code for each instruction preceded by an abbreviated address.
 * If `dump_module` is `false`, do not print metadata such as rodata or directives.
 * If `raw` is `false` (default), CFI directives are elided.
+
+The code shown is that of a standalone version of the method, as it is called from other
+functions. It includes prologue and epilogue code, such as the safepoint at the entry of the
+function. Where the method is inlined into its caller, as is typical for small operations
+like `+(1, 1)`, the code that runs is different.
 
 See also: [`@code_native`](@ref), [`code_warntype`](@ref), [`code_typed`](@ref), [`code_lowered`](@ref), [`code_llvm`](@ref).
 """
