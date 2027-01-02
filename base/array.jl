@@ -3034,19 +3034,19 @@ function _sortedfindin(v::Union{AbstractArray, Tuple}, w)
     return out
 end
 
-function _findin(x::AbstractArray, pred)
-    # issorted fails for some element types so the issorted checks
-    # have to be restricted collections with ordereable elements
-    if OrderStyle(eltype(x)) === OrderStyle(eltype(pred)) === Ordered() && issorted(x) && issorted(pred)
-        return _sortedfindin(x, pred)
+# issorted fails for some element types, or for elements of different types, so
+# this method has to be restricted to collections with elements that can be compared.
+function _findin(a::AbstractArray{<:Real}, b::Union{AbstractArray{<:Real}, Real})
+    if issorted(a) && issorted(b)
+        return _sortedfindin(a, b)
     else
-        return _findin(x, pred)
+        return _findin(a, Set(b))
     end
 end
 
-# the following definitions are separate from eachother to avoid method ambiguity
+# the following definitions are separate from each other to avoid method ambiguity
 findall(pred::Fix2{typeof(in)}, x::AbstractArray) = _findin(x, pred.x)
-findall(pred::Fix2{typeof(in)}, x::Tuple        ) = _findin(x, pred.x)
+findall(pred::Fix2{typeof(in)}, x::Tuple) = _findin(x, pred.x)
 
 # Copying subregions
 function indcopy(sz::Dims, I::Vector)

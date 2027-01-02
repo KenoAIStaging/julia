@@ -392,14 +392,6 @@ function ==(a::M, b::M) where {M <: BitIntegerMemory}
     end
 end
 
-function findall(pred::Fix2{typeof(in),<:Union{Memory{<:Real},Real}}, x::Memory{<:Real})
-    if issorted(x, Sort.Forward) && issorted(pred.x, Sort.Forward)
-        return _sortedfindin(x, pred.x)
-    else
-        return _findin(x, pred.x)
-    end
-end
-
 # Copying subregions
 function indcopy(sz::Dims, I::GenericMemory)
     n = length(I)
