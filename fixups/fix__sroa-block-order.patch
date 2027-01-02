@@ -1,8 +1,8 @@
 diff --git a/Compiler/test/irpasses.jl b/Compiler/test/irpasses.jl
-index 2d131ed162..0df974bd84 100644
+index 04b3ef76d9..cfe28e21fc 100644
 --- a/Compiler/test/irpasses.jl
 +++ b/Compiler/test/irpasses.jl
-@@ -1175,7 +1175,8 @@ for code in (Any[
+@@ -1132,7 +1132,8 @@ for code in (Any[
              # Block 6
              ReturnNode(2),
          ]), T in (Bool, Any, Union{Nothing,Bool}, Nothing)
@@ -12,3 +12,27 @@ index 2d131ed162..0df974bd84 100644
      ir = Compiler.cfg_simplify!(ir)
      Compiler.verify_ir(ir)
      @test !any(stmt -> isa(stmt, GotoIfNot) && stmt.cond === Argument(2), ir.stmts.stmt)
+@@ -2679,12 +2680,12 @@ let code = Any[
+         Expr(:gc_preserve_end, SSAValue(100)), # compaction can leave an out-of-range value here
+         ReturnNode(1),
+         # block 3
+-        GotoIfNot(Argument(1), 2),
++        EnterNode(2),
+         # block 4
+         Expr(:call, throw, 1), # no successor, once the edge to the next block is gone
+         # block 5
+         Expr(:gc_preserve_begin, Argument(1)), # unreachable, but used in block 2
+-        GotoNode(2),
++        GotoNode(9),
+         # block 6
+         GotoNode(7),
+     ]
+@@ -2692,7 +2693,7 @@ let code = Any[
+     Compiler.kill_edge!(ir, 4, 5)
+     # new nodes go away with their (unreachable) block
+     dropped = Compiler.insert_node!(ir, 8, Compiler.NewInstruction(UpsilonNode(1), Int))
+-    kept = Compiler.insert_node!(ir, 5, Compiler.NewInstruction(UpsilonNode(2), Int))
++    kept = Compiler.insert_node!(ir, 6, Compiler.NewInstruction(UpsilonNode(2), Int))
+     phic = Compiler.insert_node!(ir, 2, Compiler.NewInstruction(PhiCNode(Any[dropped, kept]), Int))
+     ir[SSAValue(4)][:stmt] = ReturnNode(phic)
+     ir = Compiler.domsort_ssa!(ir, Compiler.construct_domtree(ir))

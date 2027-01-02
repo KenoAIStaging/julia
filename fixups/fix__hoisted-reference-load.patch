@@ -229,24 +229,3 @@ index d8da4e5ed5..b70b0080fb 100644
      ctx.PhiNodes.push_back(std::make_tuple(slot, BB, dest, value_phi, roots, r));
      ctx.SAvalues[idx] = slot;
      ctx.ssavalue_assigned[idx] = true;
-diff --git a/src/llvm-alloc-opt.cpp b/src/llvm-alloc-opt.cpp
-index 3e30b21829..25cf4f97c4 100644
---- a/src/llvm-alloc-opt.cpp
-+++ b/src/llvm-alloc-opt.cpp
-@@ -1339,7 +1339,6 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
-                         IRBuilder<> builder(call);
-                         auto val_arg = cast<ConstantInt>(call->getArgOperand(1));
-                         auto size_arg = cast<ConstantInt>(call->getArgOperand(2));
--                        uint8_t val = val_arg->getLimitedValue();
-                         uint32_t size = size_arg->getLimitedValue();
-                         for (unsigned idx = find_slot(offset); idx < nslots; idx++) {
-                             auto &slot = slots[idx];
-@@ -1349,7 +1348,7 @@ void Optimizer::splitOnStack(CallInst *orig_inst)
-                             if (slot.offset >= offset + size)
-                                 break;
-                             if (slot.isref) {
--                                assert(val == 0);
-+                                assert(val_arg->isZero());
-                                 StoreInst *store = builder.CreateAlignedStore(Constant::getNullValue(pass.T_prjlvalue), slot.slot, Align(sizeof(void*)));
-                                 store->setOrdering(AtomicOrdering::NotAtomic);
-                                 continue;

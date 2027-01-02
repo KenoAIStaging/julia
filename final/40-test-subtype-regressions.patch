@@ -1,4 +1,4 @@
-From 94008294d5e90dd46217682d460438f8f1bc56f3 Mon Sep 17 00:00:00 2001
+From d4bfdaf8ffb16f0cce6dab4b3ac898c3afd4992e Mon Sep 17 00:00:00 2001
 From: Keno <Keno@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 02:14:00 +0000
 Subject: [PATCH] tests: Add subtype queries that work on master
@@ -16,14 +16,13 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  1 file changed, 49 insertions(+)
 
 diff --git a/test/subtype.jl b/test/subtype.jl
-index ea83e55976..d914dd5b3f 100644
+index f549886c59..ec3f148819 100644
 --- a/test/subtype.jl
 +++ b/test/subtype.jl
-@@ -4662,3 +4662,52 @@ end
- # `T` isn't 1 if there are no elements
- @test Tuple{Tuple{},Val{2}} <:
-     typeintersect(Tuple{Tuple{Vararg{Val{1}}},Any}, Tuple{Tuple{Vararg{Val{T}}},Val{T}} where {N,T>:N})
-+
+@@ -1384,6 +1384,55 @@ let T = TypeVar(:T), S = TypeVar(:S)
+     @test !Base.has_free_typevars(UnionAll(T, U))
+ end
+ 
 +# Right answers and calls that a change of `subtype` could lose. Hidden from inference, which takes `<:` for nothrow.
 +const subtype_hidden = Ref{Any}(<:)
 +f_lb_union(::Ref{Tuple{Union{Ref{T},T,S}} where T<:Real}) where {S>:Int} = 1
@@ -72,6 +71,10 @@ index ea83e55976..d914dd5b3f 100644
 +    @test issub_(Ref{Tuple{Ref{Tuple{Union{Number,V}}},Ref{Tuple{Union{Int8,T},Union{Number,V}}}} where V<:Union{Int16,T}} where T<:Number,
 +                 Ref{Tuple{Ref{Tuple{Union{S,V}}},Ref{Tuple{Union{Int8,T},Union{S,V}}}} where V<:Union{Int16,T}} where {S>:Int16,T<:S})
 +end
++
+ # issue #20121
+ @test NTuple{170,Matrix{Int}} <: (Tuple{Vararg{Union{Vector{T},Matrix{T},Array{T,3}}}} where T)
+ 
 -- 
 2.56.0
 

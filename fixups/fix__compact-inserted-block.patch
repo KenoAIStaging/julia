@@ -1,0 +1,34 @@
+diff --git a/Compiler/test/ssair.jl b/Compiler/test/ssair.jl
+index 59185ab955..d31177e3ee 100644
+--- a/Compiler/test/ssair.jl
++++ b/Compiler/test/ssair.jl
+@@ -1136,15 +1136,17 @@ let ir = make_ircode(Any[
+         nothing,
+         ReturnNode(1),
+         # block 3
+-        EnterNode(7),
++        EnterNode(8),
+         # block 4
+         UpsilonNode(1),
+         Expr(:leave, SSAValue(4)),
+         # block 5
++        ReturnNode(2),
++        # block 6
+         PhiCNode(Any[SSAValue(5)]),
+-        ReturnNode(SSAValue(7)),
++        ReturnNode(SSAValue(8)),
+     ])
+-    values = ir[SSAValue(7)][:stmt].values
++    values = ir[SSAValue(8)][:stmt].values
+     upsilon(i) = NewInstruction(UpsilonNode(i), Any)
+     push!(values, insert_node!(ir, SSAValue(6), upsilon(2)))
+     compact = Compiler.IncrementalCompact(ir, #=allow_cfg_transforms=#true)
+@@ -1153,7 +1155,7 @@ let ir = make_ircode(Any[
+     for ((_, idx), stmt) in compact
+         if stmt === UpsilonNode(1)
+             # `idx` is 3, the old number of a statement in block 2
+-            insert_node!(compact, SSAValue(7), NewInstruction(PhiCNode(Any[SSAValue(idx)]), Any))
++            insert_node!(compact, SSAValue(8), NewInstruction(PhiCNode(Any[SSAValue(idx)]), Any))
+         elseif isa(stmt, PhiCNode)
+             push!(stored, [compact[value][:stmt].val for value in stmt.values])
+         end

@@ -4,6 +4,7 @@ fix/allocopt-setjmp-lifetime	#5: `inlined-try-corrections` replaces it, and fixe
 fix/bitcast-bool	master has it (JuliaLang/julia 66202)
 fix/bounded-min-set	master has the fix (JuliaLang/julia 66130)
 fix/ccall-splat-error	#5: **Duplicate:** [#65186] fixes the same, and also `cglobal` and keyword arguments
+fix/cycle-noreturn-unreachable	master has it (JuliaLang/julia 66116)
 fix/empty-phi-midblock	master has it (JuliaLang/julia 66197)
 fix/gc-disabled-safepoint	master has it (JuliaLang/julia 66192)
 fix/gc-enable-conservative-full-sweep	master has it (JuliaLang/julia 66189)
@@ -21,6 +22,7 @@ fix/isect-repeated-pass	#5: **Please wait:** correct, but a better fix was found
 fix/isect-undone-innervars	#5: **Please open no PR yet:** the second commit makes a compiled `isa` return `false` that is right on master. Found on 2026-12-26 when all branches were tested together. It is right on top of another fi
 fix/isect-vararg-in-bound	#5: **On hold, please open no PR yet:** it uncovers another 1.14 regression, so a type gets lost in one argument order. That has to be fixed first. **Unreachable reached** or a wrong MethodError for a cal
 fix/issue-38198-completions-wrapped-prompt	#7: use `issue-50787-repl-completion-empty-line` instead: it covers this case too, and the two conflict. Its PR should then also say that it fixes [#38198]
+fix/issue-42332-asyncmap-ntasks-integer	master has the fix (JuliaLang/julia 66188 converts `ntasks` with `Int(ntasks::Integer)`, for a number and for the result of a function)
 fix/issue-43204-local-docs-analytics	#7: already contained in `issue-19354-bundle-doc-assets`; only needed if the analytics removal should go in alone
 fix/issue-47812-broadcast-scale-range	in new-ranges-combined
 fix/issue-51180-field-access-help	#7: replaced by `issue-51180-field-access-help-v2`: this version ignores a package's own `Docs.Binding(x, ::Symbol)` method, so GAP.jl and LazyModules.jl would lose help
@@ -68,8 +70,11 @@ fix/simplify-union-outer-variable	contains type-hash-of-unions, which waits for 
 fix/sparam-empty-vararg-lift	master has it (JuliaLang/julia 66195)
 fix/sroa-catch-pred	#5: `inlined-try-corrections` replaces it. The draft [#64961] contains the same check
 fix/subtype-bounded-by-variable	#5: **Please open no PR:** the third commit makes some calls that are right today throw a `MethodError`, and one of them can only be right with the new `<:`. A new version comes after that. Its first comm
+fix/subtype-diagonal-rules	only its first two commits are in, as final/45-subtype-diagonal-rules-first-two.patch. Alone on master, the other ones lose a right `true`, `(Tuple{Tuple{A,B},Tuple{A,B}} where {A<:Union{Int8,Int}, A<:B<:A}) <: (Tuple{Tuple{A,B},Tuple{A,B}} where {A, A<:B<:A})` (commit 3), abort with assertions for `(Tuple{Vector{A},Vector{A}} where A) <: (Tuple{Vararg{B}} where B)` (commit 4: the answer is right now, but not that of `obvious_subtype`), and make about 40 of 1.1 million saved queries slower than 1 s or endless (commits 4 and 6). Wait for the new version of subtype-search
 fix/subtype-equal-var-lunions	master has the fix (JuliaLang/julia 66147, at the same place)
 fix/subtype-outer-var-lower-bound	#5: A compiled call that is right on all versions throws a `MethodError` with it. Will be repaired as part of a series
+fix/subtype-search	its row in #5 says "DO NOT OPEN: this version has a wrong `true` and can crash; a new one follows". It contains A, B, D and E of the type series; A and B are in as isect-reopened-where and value-bounded-var-intersection
+fix/subtype-union-positions	comparisons that take microseconds on master don't end with it, also alone on master: `(Ref{Tuple{U,U,U}} where V<:Union{Int8,String}) <: Union{Missing, Ref{Tuple{U,U,U}} where V<:Union{Int8,String}}` with `U = Union{Int,V}`. At least 107 of the 1.1 million saved queries of subcmp take more than 1 s. Wait for the new version of subtype-search
 fix/subtype-union-state	master has the fix (JuliaLang/julia 66147 saves the position in `local_forall_exists_subtype` itself)
 fix/toplevel-load-overlap	#5: **Do not merge:** fixed in Distributed.jl instead ([create PR], after `require-cancel-leak`). Packages missing on Distributed workers if two tasks load packages at the same time
 fix/typegroup-layout	#5: Not needed any more: [#66100] repairs the same layouts, and all tests of this branch pass with it. Can be closed

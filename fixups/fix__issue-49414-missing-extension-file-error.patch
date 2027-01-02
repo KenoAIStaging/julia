@@ -1,0 +1,24 @@
+diff --git a/base/loading.jl b/base/loading.jl
+index 16d48e507a..3719c035a7 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -2059,15 +2059,16 @@ disable_parallel_precompile::Bool = false
+ # `parent` is the package that `pkg` is an extension of, if it is one.
+ function package_not_found_message(pkg::PkgId, stopenv::Union{String, Nothing}, parent::Union{PkgId, Nothing})
+     pkgstr = repr(MIME"text/plain"(), pkg)
+-    specenv = @lock require_lock locate_package_env(pkg, stopenv, false)
+-    if specenv === nothing
++    # unlike `_locate_package`, this finds the package also if the file does not exist
++    found = @lock require_lock _search_package(loading_env_stack(), pkg, search_stopenv(stopenv))
++    if found === nothing
+         return """
+             Package $pkgstr is required but does not seem to be installed:
+              - Run `Pkg.instantiate()` to install all recorded dependencies.
+             """
+     end
+     # An environment says where the file should be, and `Pkg.instantiate()` would not add it.
+-    path = specenv[1].path
++    path = found.spec.path
+     paths = String[path]
+     if parent === nothing
+         what = "Package $pkgstr"

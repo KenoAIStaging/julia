@@ -1,4 +1,4 @@
-From beedec06feb7a92455abfd1d4db97b042185493d Mon Sep 17 00:00:00 2001
+From 10d02a7a6923f24f8b36749288e43769e06809bd Mon Sep 17 00:00:00 2001
 From: Keno <Keno@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 02:41:57 +0000
 Subject: [PATCH 1/2] subtype: Apply the diagonal rule after a variable's scope
@@ -52,7 +52,7 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  2 files changed, 65 insertions(+), 4 deletions(-)
 
 diff --git a/src/subtype.c b/src/subtype.c
-index 30f70caa5b..d64b228560 100644
+index 6a6ceb5e0a..7cc1bad53f 100644
 --- a/src/subtype.c
 +++ b/src/subtype.c
 @@ -105,6 +105,9 @@ typedef struct jl_varbinding_t {
@@ -65,7 +65,7 @@ index 30f70caa5b..d64b228560 100644
      int8_t max_offset;  // record the maximum positive offset of the variable (up to 32)
                          // max_offset < 0 if this variable occurs outside VarargNum.
      // constraintkind: in covariant position, we try three different ways to compute var ∩ type:
-@@ -449,8 +452,8 @@ static int current_env_length(jl_stenv_t *e)
+@@ -457,8 +460,8 @@ static int current_env_length(jl_stenv_t *e) JL_NOTSAFEPOINT
  
  // Per-var saved env layout:
  // [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned, concrete,
@@ -76,7 +76,7 @@ index 30f70caa5b..d64b228560 100644
  
  // Combined covariance count used for diagonal-rule decisions: the max of the
  // counter for the current consistency-check scope and the largest count
-@@ -464,7 +467,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
+@@ -472,7 +475,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
  typedef struct {
      int8_t *buf;
      int rdepth;
@@ -85,7 +85,7 @@ index 30f70caa5b..d64b228560 100644
      jl_gcframe_t gcframe;
      jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
  } jl_savedenv_t;
-@@ -525,6 +528,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
+@@ -540,6 +543,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
          se->buf[j++] = v->pinned;
          se->buf[j++] = v->concrete;
          se->buf[j++] = v->inv_certainty;
@@ -93,7 +93,7 @@ index 30f70caa5b..d64b228560 100644
          v = v->prev;
      }
      assert(i == nroots); (void)nroots;
-@@ -632,6 +636,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
+@@ -635,6 +639,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
          v->pinned = se->buf[j++];
          v->concrete = se->buf[j++];
          v->inv_certainty = se->buf[j++];
@@ -101,8 +101,8 @@ index 30f70caa5b..d64b228560 100644
          v = v->prev;
      }
      assert(i == nroots); (void)nroots;
-@@ -2404,6 +2409,13 @@ static jl_value_t *substitute_bound(jl_value_t *t, jl_tvar_t *var, jl_value_t **
-     return res;
+@@ -2447,6 +2452,13 @@ static jl_value_t *without_members(jl_value_t *t, jl_tvar_t *var) JL_CANSAFEPOIN
+     return t;
  }
  
 +// Whether `t` is a single concrete type for given values of its variables, like `Int` or `Vector{T}`.
@@ -115,7 +115,7 @@ index 30f70caa5b..d64b228560 100644
  static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8_t R, jl_param_pos_t param) JL_CANSAFEPOINT
  {
      u = unalias_unionall(u, e);
-@@ -2472,6 +2484,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
+@@ -2515,6 +2527,8 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
                  ans = 0;
              else if (vlb)
                  vlb->concrete = 1;
@@ -124,7 +124,7 @@ index 30f70caa5b..d64b228560 100644
          }
          else if (!is_leaf_bound(concrete_lb)) {
              ans = 0;
-@@ -2547,8 +2561,14 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
+@@ -2599,8 +2613,14 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
              }
              if (ub_has_var)
                  btemp->ub = substitute_bound(btemp->ub, old_tvar, &new_tvar, outermost);
@@ -140,7 +140,7 @@ index 30f70caa5b..d64b228560 100644
          }
  
          if (new_tvar && btemp->innervars != NULL) {
-@@ -7589,6 +7609,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
+@@ -7874,6 +7894,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
              me->buf[m+8] = 0;
          if (!v->concrete)
              me->buf[m+9] = 0;
@@ -150,7 +150,7 @@ index 30f70caa5b..d64b228560 100644
          n = n + 3;
          v = v->prev;
 diff --git a/test/subtype.jl b/test/subtype.jl
-index d914dd5b3f..bf5a81dab2 100644
+index 839eecb206..46419458b0 100644
 --- a/test/subtype.jl
 +++ b/test/subtype.jl
 @@ -150,6 +150,34 @@ function test_diagonal()
@@ -210,7 +210,7 @@ index d914dd5b3f..bf5a81dab2 100644
 2.56.0
 
 
-From a06e9c0859707113abd24e6b19d1379f91e5db80 Mon Sep 17 00:00:00 2001
+From 67eaa8fc84af5ccc055eabb4efe143701ffa0f1d Mon Sep 17 00:00:00 2001
 From: Keno <Keno@users.noreply.github.com>
 Date: Mon, 28 Dec 2026 02:41:58 +0000
 Subject: [PATCH 2/2] types: Don't make a variable diagonal when flattening a
@@ -268,7 +268,7 @@ Assisted-by: Claude Code (Claude Opus 5.6)
  4 files changed, 128 insertions(+), 2 deletions(-)
 
 diff --git a/src/jltypes.c b/src/jltypes.c
-index 259a694be7..0daee4d6ff 100644
+index 5a13869259..984b8b4adb 100644
 --- a/src/jltypes.c
 +++ b/src/jltypes.c
 @@ -986,6 +986,14 @@ JL_DLLEXPORT int jl_param_has_spellings(jl_value_t *t) JL_NOTSAFEPOINT
@@ -305,10 +305,10 @@ index 259a694be7..0daee4d6ff 100644
              jl_uniontype_t *u = (jl_uniontype_t*)jl_unwrap_unionall(e);
              size_t old_idx = *idx;
 diff --git a/src/julia_internal.h b/src/julia_internal.h
-index 8ca229064d..06d2e3c9d8 100644
+index 2f14276c50..a774c55593 100644
 --- a/src/julia_internal.h
 +++ b/src/julia_internal.h
-@@ -1022,6 +1022,7 @@ JL_DLLEXPORT jl_value_t *jl_rewrap_unionall(jl_value_t *t, jl_value_t *u) JL_CAN
+@@ -1036,6 +1036,7 @@ JL_DLLEXPORT jl_value_t *jl_rewrap_unionall(jl_value_t *t, jl_value_t *u) JL_CAN
  JL_DLLEXPORT jl_value_t *jl_rewrap_unionall_(jl_value_t *t, jl_value_t *u) JL_CANSAFEPOINT;
  jl_value_t* jl_substitute_datatype(jl_value_t *t, jl_datatype_t * x, jl_datatype_t * y) JL_CANSAFEPOINT;
  int jl_count_union_components(jl_value_t *v) JL_NOTSAFEPOINT;
@@ -317,10 +317,10 @@ index 8ca229064d..06d2e3c9d8 100644
  int jl_find_union_component(jl_value_t *haystack, jl_value_t *needle, unsigned *nth) JL_NOTSAFEPOINT;
  jl_datatype_t *jl_new_abstracttype(jl_value_t *name, jl_module_t *module,
 diff --git a/src/subtype.c b/src/subtype.c
-index d64b228560..1d6f37fd8b 100644
+index 7cc1bad53f..03d5a52135 100644
 --- a/src/subtype.c
 +++ b/src/subtype.c
-@@ -5576,6 +5576,81 @@ static int var_occurs_inside(jl_value_t *v, jl_tvar_t *var, int want_inv) JL_NOT
+@@ -5778,6 +5778,81 @@ static int var_occurs_inside(jl_value_t *v, jl_tvar_t *var, int want_inv) JL_NOT
      return var_occurs_inside_walk(v, 0, NULL, &ctx);
  }
  
@@ -403,10 +403,10 @@ index d64b228560..1d6f37fd8b 100644
  {
      if (!jl_has_typevar(u, t))
 diff --git a/test/core.jl b/test/core.jl
-index 3c53b2b66d..34bc5ae01e 100644
+index 0ff3cdbcc0..9e45930b18 100644
 --- a/test/core.jl
 +++ b/test/core.jl
-@@ -10371,6 +10371,48 @@ let T = TypeVar(:T)
+@@ -10374,6 +10374,48 @@ let T = TypeVar(:T)
      @test Union{T, a} == Union{a, T} == Union{T, Int64, Vector}
  end
  

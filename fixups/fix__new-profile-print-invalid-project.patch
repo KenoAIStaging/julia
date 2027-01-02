@@ -1,0 +1,13 @@
+diff --git a/stdlib/Profile/test/runtests.jl b/stdlib/Profile/test/runtests.jl
+index 6ea52b3b62..e860f5cd47 100644
+--- a/stdlib/Profile/test/runtests.jl
++++ b/stdlib/Profile/test/runtests.jl
+@@ -468,7 +468,7 @@ end
+         "name = \"Foo\"" => true,
+         "version = \"1.0.0\"" => false,             # no name
+         "name = \"Foo\"\n<<<<<<< HEAD" => false,    # not TOML
+-        "name = \"Foo\"\nuuid = \"123\"" => false,  # malformed uuid
++        "name = \"Foo\"\nuuid = \"123\"" => true,   # malformed uuid, which isn't used here
+         "name = 3" => false]                        # not a string
+     mktempdir() do dir
+         write(joinpath(dir, "Project.toml"), project)

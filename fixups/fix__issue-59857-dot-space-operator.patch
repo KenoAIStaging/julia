@@ -1,0 +1,26 @@
+diff --git a/JuliaSyntax/src/julia/parser.jl b/JuliaSyntax/src/julia/parser.jl
+index 6ae468b6be..5e11678ded 100644
+--- a/JuliaSyntax/src/julia/parser.jl
++++ b/JuliaSyntax/src/julia/parser.jl
+@@ -1688,7 +1688,8 @@ function parse_call_chain(ps::ParseState, mark, is_macrocall=false)
+             # operator there's no whitespace after the dot.
+             t2 = peek_token(ps, 2)
+             k2 = kind(t2)
+-            if !preceding_whitespace(t2) && is_operator(k2) && !is_word_operator(k2) &&
++            if (!preceding_whitespace(t2) || (k2 == K"." && peek(ps, 3) == K".")) && # x. .. is an error
++                    is_operator(k2) && !is_word_operator(k2) &&
+                     k2 != K":" && k2 != K"$" && k2 != K"'" && k2 != K"?"
+                 # This is a dotted operator like .=, .+, etc., not field access
+                 # Let the appropriate parser handle it
+diff --git a/JuliaSyntax/test/parser.jl b/JuliaSyntax/test/parser.jl
+index 2443f50e3d..2cb391ab5d 100644
+--- a/JuliaSyntax/test/parser.jl
++++ b/JuliaSyntax/test/parser.jl
+@@ -605,7 +605,6 @@ tests = [
+         "A. *(x)"    =>  "(call (. A *) x)"
+         "A. ==(x)"   =>  "(call (. A ==) x)"
+         "A. .*(x)"   =>  "(call (. A (. *)) x)"
+-        "A. .."      =>  "(. A (DotsIdentifier-2))"
+         "A.#=c=#*"   =>  "(. A *)"
+         "A.\n*(x)"   =>  "(call (. A *) x)"
+         "(A.\n*(x))" =>  "(parens (call (. A *) x))"

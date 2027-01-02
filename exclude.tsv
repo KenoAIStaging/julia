@@ -18,3 +18,8 @@ isdefined-datatype-types	master has it (JuliaLang/julia 66128)
 ifelse-equal-unions	master has it (JuliaLang/julia 66196)
 printf-pointer-zero-flag	master has it (JuliaLang/julia 66198)
 gc-enable-conservative-full-sweep	master has it (JuliaLang/julia 66189)
+cycle-noreturn-unreachable	master has it (JuliaLang/julia 66116)
+issue-42332-asyncmap-ntasks-integer	master has the fix (JuliaLang/julia 66188 converts `ntasks` with `Int(ntasks::Integer)`, for a number and for the result of a function)
+subtype-search	its row in #5 says "DO NOT OPEN: this version has a wrong `true` and can crash; a new one follows". It contains A, B, D and E of the type series; A and B are in as isect-reopened-where and value-bounded-var-intersection
+subtype-union-positions	comparisons that take microseconds on master don't end with it, also alone on master: `(Ref{Tuple{U,U,U}} where V<:Union{Int8,String}) <: Union{Missing, Ref{Tuple{U,U,U}} where V<:Union{Int8,String}}` with `U = Union{Int,V}`. At least 107 of the 1.1 million saved queries of subcmp take more than 1 s. Wait for the new version of subtype-search
+subtype-diagonal-rules	only its first two commits are in, as final/45-subtype-diagonal-rules-first-two.patch. Alone on master, the other ones lose a right `true`, `(Tuple{Tuple{A,B},Tuple{A,B}} where {A<:Union{Int8,Int}, A<:B<:A}) <: (Tuple{Tuple{A,B},Tuple{A,B}} where {A, A<:B<:A})` (commit 3), abort with assertions for `(Tuple{Vector{A},Vector{A}} where A) <: (Tuple{Vararg{B}} where B)` (commit 4: the answer is right now, but not that of `obvious_subtype`), and make about 40 of 1.1 million saved queries slower than 1 s or endless (commits 4 and 6). Wait for the new version of subtype-search

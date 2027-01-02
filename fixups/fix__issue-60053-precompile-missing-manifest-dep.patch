@@ -1,0 +1,28 @@
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 3e29194000..25cece7c18 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -3905,7 +3905,7 @@ end
+         rootdir = write_env("Root", "name = \"Root\"\nuuid = \"$root\"\n" * deps)
+         rootfile = joinpath(mkpath(joinpath(rootdir, "src")), "Root.jl")
+         write(rootfile, "module Root\nusing Dates, Other\nend")
+-        env = Base.Precompilation.ExplicitEnv(joinpath(rootdir, "Project.toml"))
++        env = Base.Precompilation.precompile_env(joinpath(rootdir, "Project.toml"))
+         @test issetequal(env.deps[Base.UUID(root)], Base.UUID.((dates, other)))
+         @test env.lookup_strategy[Base.UUID(dates)] === nothing
+         @test env.lookup_strategy[Base.UUID(notinstalled)] === missing
+@@ -3924,11 +3924,9 @@ end
+         @test ok && out == "2" # Dates and Other
+         @test !occursin("OtherExt", err)
+ 
+-        # The manifest itself can list a dependency that has no entry
+-        for (name, extra) in ("names" => "deps = [\"Foo\"]", "uuids" => "deps = {Foo = \"$root\"}")
+-            ok, out, err = run_env(write_env(name, deps, extra), "using Other; print(length(Base.Precompilation.precompilepkgs()))")
+-            @test ok && out == "2"
+-        end
++        # The manifest itself can list a dependency that has no entry. If it does so by name, loading reports it.
++        ok, out, err = run_env(write_env("uuids", deps, "deps = {Foo = \"$root\"}"), "using Other; print(length(Base.Precompilation.precompilepkgs()))")
++        @test ok && out == "2"
+     end
+ end
+ 

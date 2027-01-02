@@ -1,0 +1,296 @@
+From eb82cc9facae59fd9901e90f1976c729b3085ab1 Mon Sep 17 00:00:00 2001
+From: Keno Fischer <keno@chroniton.ai>
+Date: Wed, 30 Dec 2026 14:14:43 +0000
+Subject: [PATCH 1/2] subtype: Don't report a static parameter of an empty
+ Vararg as defined
+
+Here, a compiled call returns an internal object, since 1.14:
+
+```julia
+struct A; x::(Tuple{T,Vararg{T}} where T); end
+f(::Tuple{S,Vararg{R}}) where {S,R} = @isdefined(R) ? R : "undefined"
+g(a) = f(a.x)
+f((1,))    # "undefined"
+g(A((1,))) # was svec(R, false), is now "undefined", as on 1.13
+```
+
+`(1,)` has no element for `R`. But for the type of `x`, `<:` reported that `R` is
+always defined, since `Vararg{T}` was compared with `Vararg{R}`. The length can be 0
+there. So such an occurrence doesn't count for that anymore.
+
+If the type of the elements is known, `R` is still reported as defined, as in all
+versions since at least 1.10, e.g. with `x::Tuple{Int,Vararg{Int}}`. JuliaLang/julia#64829
+repairs that, too. This commit isn't needed anymore when it is merged.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/subtype.c   | 31 ++++++++++++++++++++++++-------
+ test/subtype.jl | 17 +++++++++++++++++
+ 2 files changed, 41 insertions(+), 7 deletions(-)
+
+diff --git a/src/subtype.c b/src/subtype.c
+index 03d5a52135..ce872d08c6 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -133,6 +133,8 @@ typedef struct jl_varbinding_t {
+     int8_t lb_required;  // a lower-bound contribution came from a covariant tuple
+                          // element that is present in every concrete member of
+                          // the current left-side branch
++    int8_t occurs_always; // 1 if an occurrence isn't only in the element type of a Vararg that can
++                         // be empty, so every value of the left type binds this var
+     int8_t lb_spell;     // spelling authority (see `spell_authority`) of the
+                          // contribution that supplied the current `lb` OBJECT.
+                          // Among `==`-equal spellings, the binding takes the first one
+@@ -251,6 +253,7 @@ typedef struct JL_GC_TRACKED_TYPE jl_stenv_t {
+                               // e.g. `Vector{W} where W<:Vector{Int}` may become `Vector{Union{}}`.
+                               // A var with a larger `depth0` is part of a type parameter that is the
+                               // same in every call (see `enter_upper_bound`)
++    int maybe_empty;          // is this within a Vararg on the left that can be empty?
+     int closed_inputs;        // true iff the top-level inputs have no free typevars, so a
+                               // UnionAll var can only alias one already in `vars`;
+                               // -1 until computed from `inputs` (see `may_capture_free_var`)
+@@ -460,8 +463,8 @@ static int current_env_length(jl_stenv_t *e) JL_NOTSAFEPOINT
+ 
+ // Per-var saved env layout:
+ // [occurs, occurs_inv, occurs_cov, cov_diag, max_offset, lb_certainty, lb_required, lb_spell, pinned, concrete,
+-//  inv_certainty, lb_not_concrete].
+-#define JL_SAVEDENV_BYTES_PER_VAR 12
++//  inv_certainty, lb_not_concrete, occurs_always].
++#define JL_SAVEDENV_BYTES_PER_VAR 13
+ 
+ // Combined covariance count used for diagonal-rule decisions: the max of the
+ // counter for the current consistency-check scope and the largest count
+@@ -475,7 +478,7 @@ static inline int8_t cov_count(const jl_varbinding_t *vb) JL_NOTSAFEPOINT
+ typedef struct {
+     int8_t *buf;
+     int rdepth;
+-    int8_t _space[96]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
++    int8_t _space[104]; // == 8 * JL_SAVEDENV_BYTES_PER_VAR
+     jl_gcframe_t gcframe;
+     jl_value_t *roots[24]; // == 8 * 3 (lb, ub, innervars)
+ } jl_savedenv_t;
+@@ -544,6 +547,7 @@ static void re_save_env(jl_stenv_t *e, jl_savedenv_t *se, int root)
+         se->buf[j++] = v->concrete;
+         se->buf[j++] = v->inv_certainty;
+         se->buf[j++] = v->lb_not_concrete;
++        se->buf[j++] = v->occurs_always;
+         v = v->prev;
+     }
+     assert(i == nroots); (void)nroots;
+@@ -640,6 +644,7 @@ static void restore_env(jl_stenv_t *e, jl_savedenv_t *se, int root) JL_NOTSAFEPO
+         v->concrete = se->buf[j++];
+         v->inv_certainty = se->buf[j++];
+         v->lb_not_concrete = se->buf[j++];
++        v->occurs_always = se->buf[j++];
+         v = v->prev;
+     }
+     assert(i == nroots); (void)nroots;
+@@ -1472,6 +1477,8 @@ static void record_var_occurrence(jl_varbinding_t *vb, jl_stenv_t *e, jl_param_p
+         // saturate counters at 2; we don't need values bigger than that
+         if (vb->occurs < 2)
+             vb->occurs++;
++        if (!e->maybe_empty)
++            vb->occurs_always = 1;
+         if (param == PARAM_INVARIANT && e->invdepth > vb->depth0) {
+             if (vb->occurs_inv < 2)
+                 vb->occurs_inv++;
+@@ -2326,7 +2333,7 @@ static jl_value_t *eq_pinned_envout_marker(jl_unionall_t *u, jl_varbinding_t *vb
+     if (jl_is_type(lb) && lb != jl_bottom_type && vb->lb_certainty < BOUND_EGAL &&
+         !jl_has_free_typevars(lb)) {
+         *new_tvar = (jl_value_t*)jl_new_typevar(u->var->name, lb, lb);
+-        return wrap_tvar_env(*new_tvar, constrained || vb->lb_certainty == BOUND_EQ);
++        return wrap_tvar_env(*new_tvar, constrained || (vb->lb_certainty == BOUND_EQ && vb->occurs_always));
+     }
+     return NULL;
+ }
+@@ -2679,8 +2686,9 @@ static int subtype_unionall(jl_value_t *t, jl_unionall_t *u, jl_stenv_t *e, int8
+         // length is free, so a statically constraining right-side element at that
+         // position records `lb_required` while matching that tuple element.
+         // An invariant occurrence that some calls skip (BOUND_SKIP) doesn't pin the var either.
++        // An element of a Vararg isn't in every member, either, if the length isn't known.
+         int inv_skipped = vb.inv_certainty == BOUND_SKIP;
+-        int eff_constrained = (vb.inv_certainty > BOUND_SKIP ||
++        int eff_constrained = vb.occurs_always && (vb.inv_certainty > BOUND_SKIP ||
+             (cov_count(&vb) && u->var->lb == jl_bottom_type &&
+              (vb.lb_certainty > BOUND_PROXY || vb.lb_required)));
+         jl_value_t *val;
+@@ -2830,8 +2838,13 @@ static int subtype_tuple_varargs(
+             // in Vararg{T1} <: Vararg{T2}, need to check subtype twice to
+             // simulate the possibility of multiple arguments, which is needed
+             // to implement the diagonal rule correctly.
+-            if (!subtype(xp0, yp0, e, param)) return 0;
+-            if (x_reps < 2 && !subtype(xp0, yp0, e, PARAM_COVARIANT)) return 0;
++            int maybe_empty = e->maybe_empty;
++            if (xp1 ? !jl_is_long(xl) : e->invdepth == 0)
++                e->maybe_empty = 1;
++            int sub = subtype(xp0, yp0, e, param) && (x_reps >= 2 || subtype(xp0, yp0, e, PARAM_COVARIANT));
++            e->maybe_empty = maybe_empty;
++            if (!sub)
++                return 0;
+         }
+     }
+ constrain_length:
+@@ -4385,6 +4398,7 @@ static void init_stenv(jl_stenv_t *e, jl_value_t *x, jl_value_t *y, jl_value_t *
+     e->in_bound = 0;
+     e->optional = 0;
+     e->ignore_lb_required = 0;
++    e->maybe_empty = 0;
+     e->open_depth = 0;
+     e->closed_inputs = -1;
+     e->inputs[0] = x;
+@@ -4886,6 +4900,7 @@ static int subtype_in_env_(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int all_
+     e2.envout = e->envout;
+     e2.envidx = e->envidx;
+     e2.ignore_lb_required = e->ignore_lb_required;
++    e2.maybe_empty = e->maybe_empty;
+     e2.closed_inputs = e->closed_inputs;
+     e2.inputs[0] = e->inputs[0];
+     e2.inputs[1] = e->inputs[1];
+@@ -7961,6 +7976,8 @@ static int merge_env(jl_stenv_t *e, jl_savedenv_t *me, jl_savedenv_t *se, int co
+         // required lower-bound evidence must hold for every merged branch
+         if (!v->lb_required)
+             me->buf[m+6] = 0;
++        if (!v->occurs_always)
++            me->buf[m+12] = 0;
+         // the merged binding's spelling is only as authoritative as its
+         // weakest contributor
+         if (v->lb_spell < me->buf[m+7])
+diff --git a/test/subtype.jl b/test/subtype.jl
+index ebc725fcbd..148132317d 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -1472,6 +1472,23 @@ f_no_sparam(x::AnyNTuple) = f_no_sparam(x.t)
+                  Ref{Tuple{Ref{Tuple{Union{S,V}}},Ref{Tuple{Union{Int8,T},Union{S,V}}}} where V<:Union{Int16,T}} where {S>:Int16,T<:S})
+ end
+ 
++# The elements of a Vararg that can be empty don't define a static parameter
++const VarargOfFirst = Tuple{T,Vararg{T}} where T
++const RefNTuple = Ref{NTuple{N,T}} where {N,T}
++let f(::Tuple{S,Vararg{R}}) where {R,S} = @isdefined(R), g(r) = f(r[]::VarargOfFirst)
++    @test f((1,)) == g(Ref{Any}((1,))) == false
++    @test f((1, 2)) == g(Ref{Any}((1, 2))) == true
++end
++let f(::Ref{NTuple{N,T}}) where {N,T} = @isdefined(T), g(r) = f(r[]::RefNTuple)
++    @test f(Ref{Tuple{}}()) == g(Ref{Any}(Ref{Tuple{}}())) == false
++end
++let f(::Tuple{S,S,S,Vararg{R}}) where {R,S>:R} = @isdefined(R), g(r) = f(r[]::(NTuple{N,T} where {N,T}))
++    @test f((1, 1, 1)) == g(Ref{Any}((1, 1, 1))) == false
++end
++let f(::Tuple{T,Vararg{T}}) where {T} = Val(@isdefined(T)), g(r) = f(r[]::VarargOfFirst)
++    @test Base.infer_return_type(g, (Ref{Any},)) == Val{true}
++end
++
+ # issue #20121
+ @test NTuple{170,Matrix{Int}} <: (Tuple{Vararg{Union{Vector{T},Matrix{T},Array{T,3}}}} where T)
+ 
+-- 
+2.56.0
+
+
+From 7055156a320ae70496689c5b80efc687e20f3ece Mon Sep 17 00:00:00 2001
+From: Keno Fischer <keno@chroniton.ai>
+Date: Wed, 30 Dec 2026 14:14:43 +0000
+Subject: [PATCH 2/2] jltypes: Don't let the value of another variable make a
+ variable diagonal
+
+On 1.10 to master, a compiled call gives another answer here than a direct one:
+
+```julia
+struct S{V}
+    x::Ref{Tuple{A,A} where A>:V}
+end
+isany(x) = x isa Ref{Tuple{Any,Any}}
+g(r) = isany((r[]::S).x)
+s = S{Int}(Ref{Tuple{A,A} where A>:Int}((1, 1)))
+isany(s.x), g(Ref{Any}(s)) # (false, true)
+```
+
+`A` isn't diagonal in `Tuple{A,A} where A>:V`, since its lower bound is a variable (see
+the tests for issue JuliaLang/julia#26453). So this type is `Tuple{Any,Any}`, and that's
+what inference uses for the field of `S`. But `S{Int}` had `A>:Int` there, with `A`
+diagonal, which is a smaller type. The type of a field of `S{Int}` has to be a subtype
+of the one of `S`.
+
+Now `A` is replaced by its upper bound if it would only become diagonal because `V` gets
+a value. The field of `S{Int}` is a `Ref{Tuple{Any,Any}}`, so this `s` can't be created
+anymore. Also, for `T = Ref{Tuple{A,A} where A>:V} where V`, `T{Int}` is
+`Ref{Tuple{Any,Any}}` now, and `T{Int} <: T` holds.
+
+If the upper bound of `A` has a variable, too, as in `V<:A<:W`, nothing changes, since `W`
+could become diagonal by that.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/jltypes.c   | 27 +++++++++++++++++++++++++--
+ test/subtype.jl | 10 ++++++++++
+ 2 files changed, 35 insertions(+), 2 deletions(-)
+
+diff --git a/src/jltypes.c b/src/jltypes.c
+index 984b8b4adb..efc61e713c 100644
+--- a/src/jltypes.c
++++ b/src/jltypes.c
+@@ -4607,6 +4607,29 @@ static int inst_bounds(jl_value_t **lb, jl_value_t **ub, jl_typeenv_t *env, jl_t
+     return 1;
+ }
+ 
++// Does the value of `v` matter in `t` outside of the elements of tuples?
++static int typevar_beyond_elements_visit(jl_value_t *t, int pos, jl_typeenv_t *binders, void *v) JL_NOTSAFEPOINT
++{
++    if (t == (jl_value_t*)v)
++        return (pos & (JL_WALK_INVARIANT | JL_WALK_LB)) != 0;
++    if (jl_is_unionall(t) && ((jl_unionall_t*)t)->var == (jl_tvar_t*)v)
++        return -1; // shadowed
++    return jl_is_datatype(t) && !((jl_datatype_t*)t)->hasfreetypevars ? -1 : 0;
++}
++
++JL_TYPE_WALKER(typevar_beyond_elements, typevar_beyond_elements_visit)
++
++// The var of `ua` gets the bounds `lb` and `ub`. Would only this make it diagonal? `Tuple{A,A}
++// where A>:V` is `Tuple{Any,Any}`, whatever `V` is (issue #26453), but `Tuple{A,A} where A>:Int`
++// isn't. So with `Int` for `V`, `A` has to be replaced by its upper bound, which gives an equal
++// type if it only occurs in elements. Vars in the upper bound could become diagonal by that, so
++// then, `A` stays.
++static int becomes_diagonal(jl_unionall_t *ua, jl_value_t *lb, jl_value_t *ub) JL_NOTSAFEPOINT
++{
++    return lb != ua->var->lb && is_leaf_bound(lb) && !is_leaf_bound(ua->var->lb) && !jl_has_free_typevars(ub) &&
++        jl_has_typevar(ua->body, ua->var) && !typevar_beyond_elements(ua->body, 0, NULL, ua->var);
++}
++
+ // `nothrow` means that when type checking fails, the type instantiation should
+ // return `NULL` instead of immediately throwing an error. If `nothrow` == 2 then
+ // we further assume that the imprecise instantiation for non invariant parameters
+@@ -4648,8 +4671,8 @@ static jl_value_t *inst_type_w_(jl_value_t *t, jl_typeenv_t *env, jl_typestack_t
+             // If the upper bound was invalid, `Union{}` itself takes the place of the variable, and
+             // the `where` is dropped below. But an unused `where` is kept there, so it needs a
+             // variable. A valid bound can be `Union{}`, too, but `Tuple{T} where T<:Union{}` is a
+-            // type.
+-            else if (nothrow != 2 || valid != 2 || !jl_has_typevar(ua->body, ua->var))
++            // type. The same goes for the upper bound of a variable that must not become diagonal.
++            else if ((nothrow != 2 || valid != 2 || !jl_has_typevar(ua->body, ua->var)) && !becomes_diagonal(ua, lb, var))
+                 var = (jl_value_t*)jl_new_typevar(ua->var->name, lb, var);
+             jl_typeenv_t newenv = { ua->var, var, env };
+             newbody = inst_type_w_(ua->body, &newenv, stack, check, nothrow);
+diff --git a/test/subtype.jl b/test/subtype.jl
+index 148132317d..4aa3318c05 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -1489,6 +1489,16 @@ let f(::Tuple{T,Vararg{T}}) where {T} = Val(@isdefined(T)), g(r) = f(r[]::Vararg
+     @test Base.infer_return_type(g, (Ref{Any},)) == Val{true}
+ end
+ 
++# `V` isn't diagonal in `Tuple{V,V} where V>:T` (#26453), and must not become so when `T` gets a value
++struct NonDiagonalField{T}
++    x::Ref{Tuple{V,V} where V>:T}
++end
++let V2(T) = Tuple{V,V} where V>:T, N = Ref{Tuple{Any,Any}}
++    @test (Ref{V2(T)} where T){Int} == fieldtype(NonDiagonalField{Int}, :x) == N != Ref{V2(Int)}
++    @test (Tuple{Ref{>:V2(T)},T} where T){Int} == Tuple{Ref{>:Tuple{Any,Any}},Int}
++    @test (Tuple{Type{V2(T)},T} where T){Int} == Tuple{Type{Tuple{Any,Any}},Int}
++end
++
+ # issue #20121
+ @test NTuple{170,Matrix{Int}} <: (Tuple{Vararg{Union{Vector{T},Matrix{T},Array{T,3}}}} where T)
+ 
+-- 
+2.56.0
+

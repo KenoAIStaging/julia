@@ -7,22 +7,16 @@ isect	new-finish-unionall-sort-count-assertion	Tuple{Type{C},Vector{B}} where {A
 isect	new-finish-unionall-sort-count-assertion	Tuple{Val{B},Val{A}} where {A, B>:Type{A}, C<:Bx{B}}	Tuple{Val{A},Val{B}} where {A, B<:Ref{A}, C<:Vector{Vector{Any}}}
 isect	new-finish-unionall-sort-count-assertion	Vector{Tuple{Ref{Tuple{B,Vararg{A}}}}} where {A, B<:Union{A,Vector{A}}}	Vector{Tuple{Ref{Tuple{A,Vararg{B}}}}} where {A, B>:Type{A}}
 isect	isect-bottom-var-lower-bound	Tuple{Val{B},Vector{A}} where {A, B<:Vector{<:A}, C<:Vector{>:A}}	Tuple{Val{C},Vector{A}} where {A<:Vector{Int}, A<:B<:Tuple{A,A}, C<:Union{A,Vector{B}}}
-isect	isect-self-containing-bounds	Tuple{Vector{Vector{B}},Vector{Vector{C}},Vararg{Ref{A}}} where {A, B<:Animal{A}, C<:Animal{<:B}}	Tuple{Vector{Vector{A}},Vector{Vector{B}},Vararg{Ref{A}}} where {A, B<:A, C<:Bx{A}}
 isect	new-finish-unionall-sort-count-assertion	Ref{Tuple{Pair{D,A}}} where {A, B<:Type{A}, C<:Ref{A}, D>:Animal{<:B}}	Ref{Tuple{Pair{A,C}}} where {A, B<:NTuple{2,A}, C<:Vector{>:B}}
 isect	new-finish-unionall-sort-count-assertion	Tuple{Vector{Vector{A}},Ref{Union{Vector{D},Vector{B}}}} where {A, B<:Union{Int,A}, C<:Tuple{B,A}, D>:Type{C}}	Tuple{Vector{Vector{C}},Ref{Union{Vector{A},Vector{C}}}} where {A, B<:Tuple{A}, C<:Vector{>:B}}
 isect	intersect-typevar-error	Tuple{Pair{B,B},Val{A}} where {A, A<:B<:Type{A}}	Tuple{Pair{B,A},Val{A}} where {A, B<:A}
 isect	intersect-typevar-error	Tuple{N,NTuple{N,Ref{NTuple{M,Integer}}}} where {N, M, T<:M}	Tuple{M,Tuple{Vararg{Integer}}} where {N, M>:Int, T}
-isect	intersect-typevar-error	Tuple{Vector{Tuple{Any,Vararg{Tuple{Ref{NTuple{0,String}}},1}}},M,Vararg{M,M}} where {N, M<:N}	Tuple{Any,M,T} where {N<:Union{}, M>:Int, T<:M}
 isect	isect-invariant-equal	Ref{Tuple{Vector{<:C},Vector{<:A}}} where {A, B<:Animal{A}, C<:Union{B,Vector{B}}}	Ref{Tuple{Vector{<:B},Vector{<:B}}} where {A, A<:B<:Animal{<:Int}}
-isect	subtype-chained-lower-bound	Tuple{Ref{Union{Vector{A},Vector{B}}}} where {A, B<:Animal{A}, C<:Ref{A}}	Tuple{Ref{Union{C,Vector{B}}}} where {A, B<:Vector{>:A}, C<:Vector{Vector{B}}}
-isect	subtype-chained-lower-bound	Tuple{Bx{B},Vararg{Ref{B}}} where {A<:Animal, B>:A}	Tuple{Bx{A},Vararg{Ref{B}}} where {A, B<:Animal{A}}
-isect	subtype-chained-lower-bound	Tuple{Type{B},Vararg{Ref{B}}} where {A<:Int, B>:A}	Tuple{Type{B},Vararg{Ref{C}}} where {A, B, C<:Pair{B,A}}
 isect	isect-known-variable-bound	Tuple{Vector{<:(Pair{Z,Real} where Z<:B)},Vector{B},Vector{<:Ref{<:Pair{Real,A}}}} where {A, B<:A}	Tuple{Vector{<:A},Vector{A},Vector{Ref{A}}} where {A}
 isect	isect-known-variable-bound	Tuple{Ref{<:Vector{<:Vector{<:A}}},Ref{Vector{<:(Ref{Y} where Y<:A)}}} where {A, B<:A}	Tuple{Ref{Vector{<:Vector{B}}},Ref{Vector{<:Ref{A}}}} where {A, B<:A}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Vector{B}}} where {A<:Dog, A<:B<:Tuple{A}, C, A<:D<:Bx{C}}	Tuple{Vararg{Vector{D}}} where {A, B<:(Vector{X} where X<:Vector{A}), B<:C<:Vector{Vector{A}}, A<:D<:Animal{<:B}}
 isect	intersect-typevar-error	Tuple{M,Vararg{Vector{Tuple{Integer}}}} where {N<:Real, M>:Int}	Tuple{N,Vararg{Ref{NTuple{2,Tuple{Vararg{Integer}}}},N}} where {N, M}
 isect	subtype-chained-lower-bound	Tuple{Ref{Union{Vector{A},Vector{B}}}} where {A, B<:Animal{<:A}, C}	Tuple{Ref{Union{Vector{B},Vector{Dog}}}} where {A, A<:B<:Animal{Any}}
-isect	subtype-chained-lower-bound	Tuple{Val{A},Vararg{Vector{A}}} where {A, A<:B<:NTuple{2,A}, C<:Vector{<:A}}	Tuple{Val{C},Vararg{Vector{D}}} where {A, B, B<:C<:A, D<:Bx{C}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Vector{C}}} where {A, B<:Vector{<:A}, A<:C<:Ref{Dog}, D<:Tuple{C}}	Tuple{Vararg{Vector{B}}} where {A, A<:B<:Tuple{}, A<:C<:Bx{B}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Ref{B}}} where {A<:Dog, A<:B<:Animal{<:A}, C<:Union{Int,A}}	Tuple{Vararg{Ref{B}}} where {A<:Int, A<:B<:Bx{A}, C>:Type{B}, D<:Type{A}}
 isect	isect-tvar-union-bound	Tuple{Ref{Union{D,Vector{B}}}} where {A, B<:Vector{<:A}, C<:Type{A}, D}	Tuple{Ref{Union{D,Vector{D}}}} where {A, B<:(Vector{X} where X<:Int), C<:(Vector{X} where X<:B), A<:D<:Pair{Tuple{},Dog}}
@@ -30,19 +24,15 @@ isect	new-finish-unionall-sort-count-assertion	Tuple{Vector{<:A},Vector{D},Vecto
 isect	subtype-chained-lower-bound	Tuple{Vector{C},Vector{<:C},Vararg{Ref{B}}} where {A<:Int, A<:B<:Vector{Vector{Tuple{}}}, C}	Tuple{Vector{B},Vector{<:B},Vararg{Ref{C}}} where {A<:Animal, B<:Tuple{Vararg{A}}, A<:C<:Ref{A}, B<:D<:Union{Int,B}}
 isect	subtype-chained-lower-bound	Tuple{Val{Int},Vararg{Ref{D}}} where {A, B<:Animal{<:Tuple{}}, B<:C<:Vector{Vector{B}}, B<:D<:(Vector{X} where X<:Vector{A})}	Tuple{Val{Int},Vararg{Ref{D}}} where {A, B<:Tuple{A}, C<:Union{Int,B}, C<:D<:Tuple{Vararg{A}}}
 isect	subtype-chained-lower-bound	Tuple{Pair{B,A},Vector{<:A}} where {A, B<:Vector{>:A}, C>:Vector{Vector{B}}, D<:(Vector{X} where X<:C)}	Tuple{Pair{D,D},Vector{<:D}} where {A, B<:Tuple{Int,Dog}, C<:Union{Int,A}, B<:D<:Vector{>:C}}
-isect	subtype-chained-lower-bound	Tuple{Type{A},Vararg{Vector{B}}} where {A, A<:B<:Tuple{A,A}}	Tuple{Type{B},Vararg{Vector{B}}} where {A, B>:A}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Ref{B}}} where {A<:Tuple{}, A<:B<:Animal{Any}}	Tuple{Vararg{Ref{B}}} where {A<:Dog, A<:B<:Vector{>:A}}
 isect	subtype-chained-lower-bound	Tuple{Vector{<:B},Vector{Vector{A}}} where {A, B<:Vector{<:A}}	Tuple{Vector{<:B},Vector{Vector{B}}} where {A, A<:B<:Vector{>:Dog}}
 isect	new-finish-unionall-sort-count-assertion	Tuple{Type{A},Ref{B},Vararg{Vector{A}}} where {A, B>:Type{A}}	Tuple{Type{B},Ref{A},Vararg{Vector{B}}} where {A, B<:Union{A,Vector{A}}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Ref{C}}} where {A, B<:Vector{Vector{A}}, A<:C<:Animal{B}}	Tuple{Vararg{Ref{B}}} where {A<:Tuple{}, A<:B<:NTuple{2,A}, C<:Vector{<:A}}
-isect	subtype-chained-lower-bound	Tuple{Vector{<:B},Vararg{Ref{B}}} where {A, A<:B<:Union{Int,Int}}	Tuple{Vector{<:B},Vararg{Ref{B}}} where {A<:Animal{Dog}, A<:B<:Tuple{Vararg{A}}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Ref{C}}} where {A, B<:Vector{>:A}, A<:C<:Vector{A}}	Tuple{Vararg{Ref{C}}} where {A<:Animal{Dog}, B>:(Vector{X} where X<:A), A<:C<:Ref{Dog}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Ref{B}}} where {A<:Dog, A<:B<:Vector{<:A}, C<:Vector{B}, D<:Vector{Vector{C}}}	Tuple{Vararg{Ref{B}}} where {A, A<:B<:Ref{A}, C>:Vector{>:B}}
 isect	subtype-chained-lower-bound	Tuple{Vararg{Vector{B}}} where {A, A<:B<:Pair{Any,Int}, C>:(Vector{X} where X<:Any)}	Tuple{Vararg{Vector{B}}} where {A, A<:B<:Vector{A}, C<:Bx{A}, D<:Animal{B}}
 isect	isect-known-variable-bound	Ref{Tuple{C,Ref{Union{B,Vector{A}}}}} where {A<:Int, B<:A, A<:C<:Union{B,Vector{B}}}	Ref{Tuple{Vector{C},Ref{Union{B,Vector{A}}}}} where {A, B<:Union{Int,A}, C<:A}
-isect	subtype-chained-lower-bound	Tuple{Ref{Union{B,Vector{A}}},Vararg{Vector{D}}} where {A<:Dog, B<:Union{A,Vector{A}}, C<:Union{B,Vector{B}}, C<:D<:Animal{B}}	Tuple{Ref{Union{Vector{B},Vector{A}}},Vararg{Vector{B}}} where {A, A<:B<:Union{Vector{A},Animal{A}}, C<:Pair{B,B}}
 isect	subtype-chained-lower-bound	Tuple{Ref{Union{Vector{C},Vector{A}}},Vector{<:B}} where {A<:Dog, A<:B<:Union{Vector{Tuple{}},Animal{A}}, C<:Ref{A}}	Tuple{Ref{Union{Vector{C},Vector{B}}},Vector{<:B}} where {A, B<:Vector{>:A}, B<:C<:Tuple{Vararg{Tuple{}}}, A<:D<:Vector{>:B}}
-isect	subtype-chained-lower-bound	Tuple{Ref{Union{Vector{C},Vector{B}}},Vector{C}} where {A, B<:Union{Dog,Vector{Any}}, C>:Union{B,Vector{Tuple{}}}}	Tuple{Ref{Union{Vector{D},Vector{A}}},Vector{A}} where {A, B<:Union{Vector{Dog},Animal{A}}, C<:Tuple{Tuple{},B}, D<:Vector{>:C}}
 isect	isect-known-variable-bound	Tuple{B,Ref{B},Ref{A}} where {A, B<:(Vector{X} where X<:Vector{A})}	Tuple{Vector{Vector{C}},Ref{B},Ref{C}} where {A, B<:Vector{Vector{A}}, C<:B}
 isect	new-finish-unionall-sort-count-assertion	Tuple{Vector{Vector{B}},Vararg{Ref{A}}} where {A, B>:Type{A}, C}	Tuple{Vector{Vector{A}},Vararg{Ref{C}}} where {A, A<:B<:Ref{A}, C<:Vector{<:B}}
 isect	new-finish-unionall-sort-count-assertion	Tuple{Vector{Vector{A}},Pair{B,B}} where {A, B<:NTuple{2,A}, C}	Tuple{Vector{Vector{C}},Pair{A,B}} where {A, B<:Union{A,Vector{Int}}, C>:Type{A}, D<:NTuple{2,A}}
@@ -58,3 +48,7 @@ isect	not looked for	Tuple{Type{A},Ref{Union{Vector{B},Vector{B}}}} where {A, B<
 isect	not looked for	Tuple{Type{A},Vararg{Ref{C}}} where {A, B, B<:C<:Union{Vector{B},Animal{A}}}	Tuple{Type{C},Vararg{Ref{A}}} where {A, B<:Vector{Dog}, C>:Type{A}}
 isect	not looked for	Tuple{Ref{A},Vector{Bx{Union{A,Vector{Union{A,A}}}}}} where {A}	Tuple{Ref{Union{B,B,Int}},Vector{<:Bx{Union{B,Vector{Union{B,Vector{Int}}}}}}} where {A, B}
 isect	not looked for	Tuple{Any,Ref{A},Vector{Vector{Union{Vector{A},A}}}} where {A}	Tuple{Vector{Ref{Union{Vector{Int},A,A}}},Ref{Union{Int,A}},Vector{<:Vector{Union{A,Vector{Int}}}}} where {A}
+isect	isect-empty-vararg-bounds, in one direction; the other one is right now for more types	Tuple{Vector{<:B},Ref{Union{B,Vector{Dog}}},Vararg{Vector{B}}} where {A, B<:Vector{>:A}, C>:Vector{B}}	Tuple{Vector{<:B},Ref{Union{C,Vector{A}}},Vararg{Vector{C}}} where {A, B<:Union{A,Vector{A}}, C}
+isect	not known, also in version fourteen: doesn't end	Tuple{Ref{Union{Vector{C},Vector{A}}},Ref{Tuple{A,Vararg{A}}}} where {A, B<:Tuple{Vararg{A}}, A<:C<:Union{A,Vector{B}}}	Tuple{Ref{Union{Vector{C},Vector{C}}},Ref{Tuple{A,Vararg{C}}}} where {A, B<:(Vector{X} where X<:Vector{A}), A<:C<:Vector{>:B}, D}
+isect	not known, also in version fourteen, in one direction	Ref{Tuple{Vector{B},Tuple{B,A}}} where {A, B<:Tuple{Vararg{A}}, C<:(Vector{X} where X<:Tuple{})}	Ref{Tuple{Vector{C},Tuple{A,B}}} where {A, B>:Type{A}, C<:B}
+isect	not known, also in version fourteen, in one direction	Tuple{Ref{A},Vector{Bx{Union{A,Vector{Union{A,A,A}}}}}} where {A}	Tuple{Ref{Union{Real,A}},Vector{<:Bx{Union{A,Vector{Union{Dog,Real,Tuple{}}}}}}} where {A}

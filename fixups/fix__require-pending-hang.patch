@@ -1,0 +1,86 @@
+diff --git a/base/loading.jl b/base/loading.jl
+index fdb3018b9b..3c9b313a42 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -2059,10 +2059,7 @@ function __require_prelocked(pkg::PkgId, env)
+             # If a background precompile task is working on this package,
+             # temporarily monitor it until done, then retry from cache.
+             if Precompilation.is_package_pending(pkg)
+-                # Temporarily _unlock_, as the background task needs the lock to finish. It may have
+-                # been started in another environment, so don't leave it the cache for this one.
+-                cache = LOADING_CACHE[]
+-                LOADING_CACHE[] = nothing
++                # Temporarily _unlock_, as the background task needs the lock to finish.
+                 unlock(require_lock)
+                 try
+                     # the monitor needs a clean line and the terminal in its normal mode
+@@ -2070,7 +2067,6 @@ function __require_prelocked(pkg::PkgId, env)
+                     Precompilation.wait_for_pending_package(pkg)
+                 finally
+                     lock(require_lock; cancel=nothing)
+-                    LOADING_CACHE[] = cache
+                 end
+                 @goto load_from_cache
+             end
+@@ -3507,23 +3503,15 @@ function maybe_cachefile_lock(f, pkg::PkgId, srcpath::String; stale_age=compilec
+             end
+             # `require` holds `require_lock` here, SparseArrays doesn't. Release it, since the other
+             # process may in turn wait for a package that this process is precompiling in the
+-            # background, which needs the lock. That may be for another environment than the one
+-            # that `LOADING_CACHE` describes, so remove the cache meanwhile.
++            # background, which needs the lock.
+             havelock = require_lock.locked_by === current_task()
+-            if havelock
+-                cache = LOADING_CACHE[]
+-                LOADING_CACHE[] = nothing
+-                unlock(require_lock)
+-            end
++            havelock && unlock(require_lock)
+             try
+                 # wait until the lock is available, but don't actually acquire it
+                 # returning nothing indicates a process waited for another
+                 return @invokelatest mkpidlock_hook(Returns(nothing), pidfile; stale_age)
+             finally
+-                if havelock
+-                    lock(require_lock; cancel=nothing)
+-                    LOADING_CACHE[] = cache
+-                end
++                havelock && lock(require_lock; cancel=nothing)
+             end
+         end
+         return cachefile
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 6dff32396f..01f28308aa 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -4273,8 +4273,6 @@ end
+             run = @async Base.Precompilation.precompilepkgs(; io=IOBuffer(), fancyprint=false)
+             wait_until(() -> isfile($(repr(started))) && isfile($(repr(waited_started))))
+             Base.set_active_project($(repr(other_project_path)))
+-            # stands for the cache of another task that is loading; `require` must not put it back after the wait
+-            Base.LOADING_CACHE[] = Base.LoadingCache()
+             t = @async Base.require(waited)
+             # `require` has the lock until it waits for the run
+             wait_until(() -> @lock Base.require_lock haskey(Base.package_locks, waited))
+@@ -4283,7 +4281,6 @@ end
+             @assert !istaskdone(t)
+             touch($(repr(waited_signal)))
+             @assert Base.PkgId(fetch(t)) == waited
+-            @assert Base.LOADING_CACHE[] === nothing
+             @assert length(fetch(run)) == 3
+             """
+         cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
+@@ -4306,11 +4303,11 @@ end
+             module OuterPkg
+             Base.require(Base.PkgId(Base))
+             Base.set_active_project(nothing) # as another task can do at any time
+-            const other = Base.identify_package(Main, "OtherPkg")
++            const other = Base.require(Main, :OtherPkg)
+             end
+             """)
+         with_precompile_env(depot, project_path) do
+-            @test invokelatest(getglobal, Base.require(Main, :OuterPkg), :other) !== nothing
++            @test nameof(invokelatest(getglobal, Base.require(Main, :OuterPkg), :other)) === :OtherPkg
+         end
+     end
+ end

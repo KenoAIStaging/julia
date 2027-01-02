@@ -1,0 +1,54 @@
+diff --git a/JuliaSyntax/src/julia/julia_parse_stream.jl b/JuliaSyntax/src/julia/julia_parse_stream.jl
+index 8a50a26b9d..d42f1ac0a2 100644
+--- a/JuliaSyntax/src/julia/julia_parse_stream.jl
++++ b/JuliaSyntax/src/julia/julia_parse_stream.jl
+@@ -254,12 +254,17 @@ end
+ 
+ # Whether the next three tokens form `...`. The lexer emits every dot as a token
+ # of its own, so whitespace is what tells `...` from the `..` and `.+` in `.. .+`.
+-function peek_ellipsis(ps)
++# With `allow_space`, `. ..` and `.. .` also count, which are errors, unless the
++# last dot belongs to an operator after it.
++function peek_ellipsis(ps; allow_space::Bool=false)
+     peek(ps) == K"." || return false
+     t2 = peek_token(ps, 2)
+     t3 = peek_token(ps, 3)
+-    return kind(t2) == K"." && !preceding_whitespace(t2) &&
+-           kind(t3) == K"." && !preceding_whitespace(t3)
++    (kind(t2) == K"." && kind(t3) == K".") || return false
++    (preceding_whitespace(t2) || preceding_whitespace(t3)) || return true
++    allow_space || return false
++    t4 = peek_token(ps, 4)
++    return preceding_whitespace(t4) || !is_operator(t4)
+ end
+ 
+ function peek_dotted_op_token(ps)
+diff --git a/JuliaSyntax/src/julia/parser.jl b/JuliaSyntax/src/julia/parser.jl
+index 43a1bd1466..3a8fd368f3 100644
+--- a/JuliaSyntax/src/julia/parser.jl
++++ b/JuliaSyntax/src/julia/parser.jl
+@@ -958,7 +958,8 @@ function parse_range(ps::ParseState)
+     # here; such forms are rejected in `parse_assignment_with_initial_ex`.
+     (initial_dot, _, initial_tok) = peek_dotted_op_token(ps)
+     initial_kind = kind(initial_tok)
+-    if initial_kind != K":" && (is_prec_colon(initial_tok) || (initial_dot && initial_kind == K"."))
++    if initial_kind != K":" && (is_prec_colon(initial_tok) || (initial_dot && initial_kind == K"." &&
++                                                              !peek_ellipsis(ps, allow_space=true)))
+         # a..b     ==>   (call-i a (DotsIdentifier-2) b)
+         # a … b    ==>   (call-i a … b)
+         # a .… b    ==>  (dotcall-i a … b)
+diff --git a/JuliaSyntax/test/parser.jl b/JuliaSyntax/test/parser.jl
+index 8b5c1af3a4..e59fc022b6 100644
+--- a/JuliaSyntax/test/parser.jl
++++ b/JuliaSyntax/test/parser.jl
+@@ -193,8 +193,8 @@ tests = [
+         "x:y..."   => "(... (call-i x : y))"
+         "x..y..."  => "(... (call-i x (DotsIdentifier-2) y))"
+         ":.. ..."  => "(... (quote-: (DotsIdentifier-2)))"
+-        # No whitespace allowed inside `...`
+-        "x.. ."    => "(call-i x (DotsIdentifier-2) (error .))"
++        "x. . ."   => "(... x (error-t) (error-t))"
++        ":.. ."    => "(. (quote-: (DotsIdentifier-2)) (error-t) (error))"
+     ],
+     JuliaSyntax.parse_invalid_ops => [
+         "a--b"  =>  "(call-i a (ErrorInvalidOperator) b)"

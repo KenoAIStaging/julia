@@ -1,0 +1,10 @@
+diff --git a/test/subtype.jl b/test/subtype.jl
+index ecb9af1fb5..3ee3253894 100644
+--- a/test/subtype.jl
++++ b/test/subtype.jl
+@@ -4814,4 +4814,4 @@ end
+ # Two lengths with other variables as bounds: this failed an assertion
+ let A = Tuple{Int,NTuple{M,Int}} where {L,M<:L}, B = Tuple{Any,Tuple{Int,Int,Vararg{Int,N}}} where {L,N<:L}
+-    @test_broken Tuple{Int,Tuple{Int,Int}} <: typeintersect(A, B)
++    @test Tuple{Int,Tuple{Int,Int}} <: typeintersect(A, B)
+ end

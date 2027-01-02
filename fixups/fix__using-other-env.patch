@@ -1,29 +1,215 @@
+diff --git a/base/environments.jl b/base/environments.jl
+index 802a4fe8ea..05500baecd 100644
+--- a/base/environments.jl
++++ b/base/environments.jl
+@@ -829,7 +829,17 @@ IteratorSize(::Type{EnvironmentStack}) = SizeUnknown()
+ # `require` resolves packages against one stack from when a top-level load starts until it
+ # is done, and a precompile process against one stack throughout, as what code does to the
+ # environment while it is loaded cannot be redone when it is loaded from a cache file.
+-const ENV_STACK = Ref{Union{Nothing, EnvironmentStack}}(nothing) # protected by require_lock
++# The stack of a load is in the storage of its task. Another task can load a package from another
++# environment at the same time, because `require` releases `require_lock` while it waits. It is not
++# a scoped value, which the tasks that a package starts in `__init__` would inherit.
++# n.b.: `require_lock` protects what the stacks contain, except for `load_path` and `active_project`,
++# which don't change
++const ENV_STACK = Ref{Union{Nothing, EnvironmentStack}}(nothing) # that of a precompile process
++function pinned_env_stack()
++    stack = ENV_STACK[]
++    stack === nothing || return stack
++    return get(task_local_storage(), :env_stack, nothing)::Union{Nothing, EnvironmentStack}
++end
+ # A stack for the lookups of some tasks, such as those for one request to a precompile session.
+ # It takes precedence, as the request can be for another environment than the load in progress.
+ const SESSION_ENV_STACK = ScopedValues.ScopedValue{Union{Nothing, EnvironmentStack}}(nothing)
+@@ -839,7 +849,7 @@ const SESSION_ENV_STACK = ScopedValues.ScopedValue{Union{Nothing, EnvironmentSta
+ function cached_env_stack()
+     stack = SESSION_ENV_STACK[]
+     stack === nothing || return stack
+-    stack = ENV_STACK[]
++    stack = pinned_env_stack()
+     stack !== nothing && is_current(stack) && return stack
+     return nothing
+ end
+@@ -848,16 +858,16 @@ end
+ current_env_stack() = @something cached_env_stack() EnvironmentStack()
+ 
+ # What `require` resolves against.
+-loading_env_stack() = @something SESSION_ENV_STACK[] ENV_STACK[] EnvironmentStack()
++loading_env_stack() = @something SESSION_ENV_STACK[] pinned_env_stack() EnvironmentStack()
+ 
+-# Pins the stack that `require` resolves against to the environment as it is now. Returns
+-# whether this call pinned it, and so whether the caller is the one to unpin it.
++# Pins the stack that `require` resolves against in this task to the environment as it is now.
++# Returns whether this call pinned it, and so whether the caller is the one to unpin it.
+ function pin_env_stack()
+-    ENV_STACK[] === nothing || return false
+-    ENV_STACK[] = current_env_stack()
++    pinned_env_stack() === nothing || return false
++    task_local_storage(:env_stack, current_env_stack())
+     return true
+ end
+-unpin_env_stack() = (ENV_STACK[] = nothing; nothing)
++unpin_env_stack() = (delete!(task_local_storage(), :env_stack); nothing)
+ 
+ # Forget what was read, so that none of it is stored in a system image.
+ function uninit_environments()
+diff --git a/base/loading.jl b/base/loading.jl
+index 3c9b313a42..d4a1a63ac8 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -1092,7 +1092,7 @@ function _tryrequire_from_serialized(modkey::PkgId, build_id::UInt128)
+     loaded = start_loading(modkey, build_id, false)
+     if loaded === nothing
+         try
+-            modspec = locate_package_load_spec(modkey)
++            modspec = ScopedValues.@with SESSION_ENV_STACK => loading_env_stack() locate_package_load_spec(modkey)
+             isnothing(modspec) && error("Cannot locate source for $(repr(MIME"text/plain"(), modkey))")
+             set_pkgorigin_version_path(modkey, modspec.path)
+             loaded = _require_search_from_serialized(modkey, modspec, build_id, true)
+@@ -1773,7 +1773,7 @@ end
+ function find_unsuitable_manifests_versions()
+     unsuitable_manifests = String[]
+     dev_manifests = String[]
+-    for (env, _) in current_env_stack()
++    for (env, _) in loading_env_stack()
+         env isa ExplicitEnv || continue # no project file
+         manifest_file = env.manifest_path
+         manifest_file isa String || continue # no manifest file
+@@ -2502,7 +2502,7 @@ function include_package_for_output(pkg::PkgId, input::String, edition::Tuple{In
+     append!(empty!(Base.LOAD_PATH), load_path)
+     ENV["JULIA_LOAD_PATH"] = join(load_path, Filesystem.path_list_separator)
+     set_active_project(nothing)
+-    pin_env_stack()
++    ENV_STACK[] = EnvironmentStack()
+     Base._track_dependencies[] = true
+     get!(Base.PkgOrigin, Base.pkgorigins, pkg).path = input
+     isempty(preresolved) || (PRERESOLVED[] = PreresolvedTable(preresolved))
+@@ -2611,13 +2611,13 @@ function create_expr_cache(pkg::PkgId, input::PkgLoadSpec, output::String, outpu
+     @nospecialize internal_stderr internal_stdout
+     depot_path = String[abspath(x) for x in DEPOT_PATH]
+     dl_load_path = String[abspath(x) for x in DL_LOAD_PATH]
+-    load_path = String[abspath(x) for x in Base.load_path()]
++    stack = loading_env_stack()
++    load_path = String[abspath(x) for x in stack.load_path]
+     # if pkg is a stdlib, append its parent Project.toml to the load path
+     triggers = get(EXT_PRIMED, pkg, nothing)
+     if triggers !== nothing
+         parentid = triggers[1]
+         @lock require_lock begin
+-            stack = current_env_stack()
+             for i in eachindex(stack.load_path)
+                 env = env_or_project_file(stack, i)
+                 env isa ImplicitEnv || continue
+@@ -2764,7 +2764,7 @@ function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectab
+     cachepath = compilecache_dir(pkg)
+     # The name of that file contains a hash of the project. Another one can be activated while the package
+     # is compiled, and `prune_cachefiles` would then delete the files of that one.
+-    project = something((@lock require_lock current_env_stack()).active_project, "")
++    project = something(loading_env_stack().active_project, "")
+ 
+     # the modules that we want the precompile process to preserve
+     preresolved = pin_loaded_modules(preresolved, keep_loaded_modules)
+@@ -3768,6 +3768,8 @@ end
+         @debug "Rejecting cache file $cachefile for $modkey because it could not be opened" isfile(cachefile)
+         return true
+     end
++    # a load goes on in the environment in which it started, also if another one is active now
++    ScopedValues.@with SESSION_ENV_STACK => loading_env_stack() begin
+     try
+         header = read_cache_header(io)
+         if header === nothing
+@@ -3981,6 +3983,7 @@ end
+     finally
+         close(io)
+     end
++    end
+ end
+ 
+ function prepare_compiler_stub_image!()
+diff --git a/base/loading_cache.jl b/base/loading_cache.jl
+index 9d4817e5b8..914d5bf758 100644
+--- a/base/loading_cache.jl
++++ b/base/loading_cache.jl
+@@ -204,7 +204,7 @@ function built_against_other_sources(required_modules::Vector{Pair{PkgId,UInt128
+         origin = get(pkgorigins, dep, nothing)
+         # the system image's copy is used whatever the environment says
+         (origin === nothing || origin.path === nothing || origin.cachepath === nothing) && continue
+-        path = locate_package(dep)
++        path = ScopedValues.@with SESSION_ENV_STACK => loading_env_stack() locate_package(dep)
+         path === nothing || samefile(path, origin.path) || return true
+         loaded_build_sources_changed(origin.cachepath) && return true
+     end
+diff --git a/base/precompilation.jl b/base/precompilation.jl
+index 001d021e97..8fb17d1737 100644
+--- a/base/precompilation.jl
++++ b/base/precompilation.jl
+@@ -1232,7 +1232,8 @@ function precompile_for_loading(into::Module, names::Vector{Symbol})
+     Base.generating_output() && return
+     Base.disable_parallel_precompile && return
+     try
+-        _precompile_for_loading(into, names)
++        # one environment stack for all the lookups, the one that `require` resolves against
++        in_environment(() -> _precompile_for_loading(into, names), Base.loading_env_stack())
+     catch err
+         err isa Union{InterruptException, Base.CancellationRequest} && rethrow()
+         @debug "Look-ahead precompilation failed, leaving it to `require`" exception=(err, catch_backtrace())
+@@ -1253,7 +1254,7 @@ function _precompile_for_loading(into::Module, names::Vector{Symbol})
+     # Extensions the statement makes loadable: the parent is reachable from what is
+     # being loaded or already loaded, at least one trigger is being loaded, and every
+     # trigger is reachable, already loaded, or in the sysimage.
+-    env = precompile_env()
++    env = precompile_env(Base.loading_env_stack().active_project)
+     reachable = Set{UUID}()
+     for pkg in pkgs
+         pkg.uuid === nothing && continue
+@@ -1280,8 +1281,7 @@ function _precompile_for_loading(into::Module, names::Vector{Symbol})
+     reasons = Dict{Symbol,Int}()
+     stale_cache = Dict{Base.StaleCacheKey,Bool}()
+     cachepath_cache = Dict{PkgId, Vector{String}}()
+-    # one environment stack for all packages, so that each one is only located once
+-    @lock Base.require_lock Base.ScopedValues.@with Base.SESSION_ENV_STACK => Base.current_env_stack() begin
++    @lock Base.require_lock begin
+         for pkg in pkgs
+             fresh = try
+                 Base.compilecache_freshest_path(pkg; ignore_loaded=false, stale_cache, cachepath_cache,
 diff --git a/test/precompile.jl b/test/precompile.jl
-index 40d194d861..1ad2edbbad 100644
+index 74c2a7b539..e05c300fb1 100644
 --- a/test/precompile.jl
 +++ b/test/precompile.jl
-@@ -4201,9 +4201,13 @@ end
+@@ -4273,7 +4273,14 @@ end
              run = @async Base.Precompilation.precompilepkgs(; io=IOBuffer(), fancyprint=false)
              wait_until(() -> isfile($(repr(started))) && isfile($(repr(waited_started))))
              Base.set_active_project($(repr(other_project_path)))
--            # stands for the cache of another task that is loading; `require` must not put it back after the wait
--            Base.LOADING_CACHE[] = Base.LoadingCache()
 -            t = @async Base.require(waited)
 +            t = @async begin
-+                # stands for the cache of a `using` in this task; `require` must put it back after the wait
-+                cache = Base.LOADING_CACHE[] = Base.LoadingCache()
++                # stands for a `using` in this task; `require` must keep its environment
++                @assert Base.pin_env_stack()
++                stack = Base.pinned_env_stack()
 +                m = Base.require(waited)
-+                @assert Base.LOADING_CACHE[] === cache
++                @assert Base.pinned_env_stack() === stack
 +                m
 +            end
              # `require` has the lock until it waits for the run
              wait_until(() -> @lock Base.require_lock haskey(Base.package_locks, waited))
              touch($(repr(signal)))
-@@ -4211,7 +4215,6 @@ end
-             @assert !istaskdone(t)
-             touch($(repr(waited_signal)))
-             @assert Base.PkgId(fetch(t)) == waited
--            @assert Base.LOADING_CACHE[] === nothing
-             @assert length(fetch(run)) == 3
-             """
-         cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$project_path -e $script`, "JULIA_DEPOT_PATH" => depot)
+@@ -5052,7 +5059,9 @@ end
+         signal = joinpath(depot, "signal")
+         project_path = write_precompile_env(depot, [
+             ("BlockingPkg", "c2500000-0000-0000-0000-000000000001", String[]),
+-            ("SecondPkg", "c2500000-0000-0000-0000-000000000002", String[]),
++            ("FourthPkg", "c2500000-0000-0000-0000-000000000006", String[]),
++            ("ThirdPkg", "c2500000-0000-0000-0000-000000000005", ["FourthPkg"]),
++            ("SecondPkg", "c2500000-0000-0000-0000-000000000002", ["ThirdPkg"]),
+             ("DependentPkg", "c2500000-0000-0000-0000-000000000003", ["BlockingPkg", "SecondPkg"])])
+         write_blocking_pkg(depot, "BlockingPkg", String[], started, signal)
+         # its code runs in the task of the `using`, and so do the `using` in it
+@@ -5075,6 +5084,9 @@ end
+                 touch(signal)
+             end
+             @test nameof(fetch(t)) === :DependentPkg
++            # also where the dependencies of a cache file are looked up
++            Base.set_active_project(project_path)
++            @test all(name -> haskey(Base.loaded_precompiles, Base.identify_package(name)), ["SecondPkg", "ThirdPkg", "FourthPkg"])
+         end
+     end
+ end

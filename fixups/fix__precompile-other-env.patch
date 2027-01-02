@@ -1,8 +1,174 @@
+diff --git a/base/environments.jl b/base/environments.jl
+index 796f254481..802a4fe8ea 100644
+--- a/base/environments.jl
++++ b/base/environments.jl
+@@ -770,6 +770,7 @@ end
+ # The environments of the load path. Each one is read when a search first gets to it.
+ struct EnvironmentStack
+     load_path::Vector{String}
++    active_project::Union{Nothing, String}
+     # For each load path entry: `missing` until it is looked at, `nothing` if it is not an
+     # environment, and the project file of an explicit environment until its manifest is read.
+     envs::Vector{Union{Missing, Nothing, String, ExplicitEnv, ImplicitEnv}}
+@@ -785,10 +786,10 @@ struct EnvironmentStack
+ end
+ 
+ function EnvironmentStack()
+-    paths = load_path()
++    paths = load_path(nothing)
+     envs = Union{Missing, Nothing, String, ExplicitEnv, ImplicitEnv}[missing for _ in paths]
+     located = Dict{Tuple{PkgId, Union{Nothing, String}}, LocatedPackage}()
+-    return EnvironmentStack(paths, envs, located, Set{String}(), Dict{String, Union{Nothing, String}}(),
++    return EnvironmentStack(paths, active_project(), envs, located, Set{String}(), Dict{String, Union{Nothing, String}}(),
+                             copy(LOAD_PATH), ACTIVE_PROJECT[], copy(DEPOT_PATH))
+ end
+ 
+@@ -829,14 +830,16 @@ IteratorSize(::Type{EnvironmentStack}) = SizeUnknown()
+ # is done, and a precompile process against one stack throughout, as what code does to the
+ # environment while it is loaded cannot be redone when it is loaded from a cache file.
+ const ENV_STACK = Ref{Union{Nothing, EnvironmentStack}}(nothing) # protected by require_lock
+-# a stack for the lookups of one task, such as those of a precompile session
++# A stack for the lookups of some tasks, such as those for one request to a precompile session.
++# It takes precedence, as the request can be for another environment than the load in progress.
+ const SESSION_ENV_STACK = ScopedValues.ScopedValue{Union{Nothing, EnvironmentStack}}(nothing)
+ 
+-# The stack of the load or precompile session in progress, unless the environment has changed since.
++# The stack of the request to a precompile session, or that of the load in progress, unless the
++# environment has changed since. A request keeps its environment if another one is activated.
+ function cached_env_stack()
+-    stack = ENV_STACK[]
+-    stack !== nothing && is_current(stack) && return stack
+     stack = SESSION_ENV_STACK[]
++    stack === nothing || return stack
++    stack = ENV_STACK[]
+     stack !== nothing && is_current(stack) && return stack
+     return nothing
+ end
+@@ -845,7 +848,7 @@ end
+ current_env_stack() = @something cached_env_stack() EnvironmentStack()
+ 
+ # What `require` resolves against.
+-loading_env_stack() = @something ENV_STACK[] current_env_stack()
++loading_env_stack() = @something SESSION_ENV_STACK[] ENV_STACK[] EnvironmentStack()
+ 
+ # Pins the stack that `require` resolves against to the environment as it is now. Returns
+ # whether this call pinned it, and so whether the caller is the one to unpin it.
+diff --git a/base/loading.jl b/base/loading.jl
+index eab7a576f2..7851294e27 100644
+--- a/base/loading.jl
++++ b/base/loading.jl
+@@ -2755,10 +2755,7 @@ function compilecache(pkg::PkgId, spec::PkgLoadSpec, internal_stderr::Redirectab
+     cachepath = compilecache_dir(pkg)
+     # The name of that file contains a hash of the project. Another one can be activated while the package
+     # is compiled, and `prune_cachefiles` would then delete the files of that one.
+-    project = @lock require_lock begin
+-        cache = loading_cache()
+-        something(cache === nothing ? active_project() : cache.active_project, "")
+-    end
++    project = something((@lock require_lock current_env_stack()).active_project, "")
+ 
+     # the modules that we want the precompile process to preserve
+     preresolved = pin_loaded_modules(preresolved, keep_loaded_modules)
 diff --git a/base/precompilation.jl b/base/precompilation.jl
-index 9a4db55633..0ca6a0f3bd 100644
+index 3943caabbd..c5a24affc6 100644
 --- a/base/precompilation.jl
 +++ b/base/precompilation.jl
-@@ -3183,7 +3183,8 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+@@ -265,10 +265,10 @@ struct PrecompileRequest
+     result::Channel{Any}
+     # The load path and project of the environment that the request is for, and what is looked up
+     # there. Another one can be active when the session takes the request and while it compiles.
+-    loading_cache::Base.LoadingCache
++    env_stack::Base.EnvironmentStack
+ end
+-in_environment(f, loading_cache::Base.LoadingCache) =
+-    Base.ScopedValues.with(f, Base.SESSION_LOADING_CACHE => loading_cache)
++in_environment(f, env_stack::Base.EnvironmentStack) =
++    Base.ScopedValues.with(f, Base.SESSION_ENV_STACK => env_stack)
+ 
+ # Shared mutable state for a precompilation session.
+ Base.@kwdef mutable struct PrecompileSession
+@@ -1716,7 +1716,7 @@ end
+ # Returns the task of the new run. The task returns the result of the run, and the exception that the
+ # call which started the run has to throw, or `nothing`.
+ function launch_background_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
+-                                       loading_cache::Base.LoadingCache,
++                                       env_stack::Base.EnvironmentStack,
+                                        internal_call::Bool,
+                                        strict::Bool,
+                                        warn_loaded::Bool,
+@@ -1772,8 +1772,8 @@ function launch_background_precompile(pkgs::Union{Vector{String}, Vector{PkgId}}
+         BG.task = Threads.@spawn :samepool begin
+             try
+                 # pass the ids through: an extension has no name resolvable from `Main`
+-                ret = in_environment(loading_cache) do
+-                    do_precompile(pkgs, loading_cache.active_project, internal_call, strict, warn_loaded, timing,
++                ret = in_environment(env_stack) do
++                    do_precompile(pkgs, env_stack.active_project, internal_call, strict, warn_loaded, timing,
+                                   _from_loading, _reasons, configs, io, fancyprint, manifest, ignore_loaded, detachable,
+                                   skip_dependents, force, force_stdlibs, wc)
+                 end
+@@ -1846,9 +1846,9 @@ function _precompilepkgs(pkgs::Union{Vector{String}, Vector{PkgId}},
+     # launch_lock so concurrent callers cannot spawn competing background tasks.
+     local req = nothing
+     # A request from loading is for the environment in which `require` looks the package up: that of
+-    # the cache that it installed, or the active one if there is none. Other requests are for the
+-    # active one, although they also see the cache that `require` installed in another task.
+-    loading_cache = @lock Base.require_lock _from_loading ? Base.LoadingCache() : Base.LoadingCache(nothing)
++    # the stack that it pinned, or the active one if there is none. Other requests are for the
++    # active one, although they also see the stack that `require` pinned in another task.
++    env_stack = @lock Base.require_lock _from_loading ? Base.loading_env_stack() : Base.EnvironmentStack()
+     live_display = false
+     local run_task
+     injected = @lock launch_lock begin
+@@ -1857,7 +1857,7 @@ function _precompilepkgs(pkgs::Union{Vector{String}, Vector{PkgId}},
+                     isopen(BG.work_channel)
+                 req = PrecompileRequest(copy(pkgs), internal_call, strict, warn_loaded, timing, _from_loading, _reasons,
+                                         configs, io, fancyprint′, manifest, ignore_loaded, detachable,
+-                                        skip_dependents, force, force_stdlibs, Channel{Any}(1), loading_cache)
++                                        skip_dependents, force, force_stdlibs, Channel{Any}(1), env_stack)
+                 try
+                     # Enable verbose before enqueueing, and only ever turn it on so a
+                     # non-verbose merge doesn't disable an already-verbose run.
+@@ -1875,7 +1875,7 @@ function _precompilepkgs(pkgs::Union{Vector{String}, Vector{PkgId}},
+             end
+         end
+         if !did_inject
+-            run_task = launch_background_precompile(pkgs, loading_cache, internal_call, strict, warn_loaded, timing, verbose, _from_loading, _reasons,
++            run_task = launch_background_precompile(pkgs, env_stack, internal_call, strict, warn_loaded, timing, verbose, _from_loading, _reasons,
+                                                     configs, io, fancyprint′, manifest, ignore_loaded, detachable,
+                                                     skip_dependents, force, force_stdlibs)
+         end
+@@ -2843,7 +2843,7 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+                     append!(req_pkgids, request.pkgs)
+                 else
+                     for name in request.pkgs
+-                        pkgid = in_environment(() -> Base.identify_package(name), request.loading_cache)
++                        pkgid = in_environment(() -> Base.identify_package(name), request.env_stack)
+                         if pkgid !== nothing
+                             push!(req_pkgids, pkgid)
+                         elseif !request._from_loading
+@@ -2866,17 +2866,17 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+                     if request._from_loading && s.header_printed && BG.monitoring
+                         # the cursor is at the top of the progress display, which is redrawn below
+                         s.fancyprint && print(s.logio, ansi_cleartoend)
+-                        in_environment(() -> explain_reasons!(s, request.reasons), request.loading_cache)
++                        in_environment(() -> explain_reasons!(s, request.reasons), request.env_stack)
+                     end
+                 end
+                 new_pkg_names = String[pkg isa PkgId ? pkg.name : pkg for pkg in request.pkgs]
+                 new_dd = new_graph.direct_deps
+                 new_unforced = Set{PkgId}()
+-                in_environment(request.loading_cache) do
++                in_environment(request.env_stack) do
+                     filter_dep_graph!(new_dd, new_pkg_names, new_graph.ext_to_parent, req_pkgids, !request._from_loading, new_unforced)
+                 end
+                 @lock s.print_lock union!(s.unforced, new_unforced)
+-                packages = in_environment(() -> RequestedPackages(new_env.path, new_graph), request.loading_cache)
++                packages = in_environment(() -> RequestedPackages(new_env.path, new_graph), request.env_stack)
+                 # Use the jobs of earlier requests that are still running and compile the same version. The
+                 # finished ones can have been for another state of the source files, so the package is
+                 # checked again.
+@@ -2898,7 +2898,8 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                      jobs[pkg_config] = job
                  end
                  new_circular = detect_circular_deps!(new_dd, new_graph.serial_deps, new_jobs, s.io, s.ext_to_parent)
@@ -12,12 +178,65 @@ index 9a4db55633..0ca6a0f3bd 100644
                  # The job of another request may have accepted a cache file without reading it. If
                  # `checked_now!` drops that file below, the list is empty, and loading would take the
                  # package from source. So have loading search the caches again for such a package.
-@@ -3199,7 +3200,7 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+@@ -2914,7 +2915,7 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
                  end
-                 new_tasks = in_environment(request.loading_cache) do
+                 new_tasks = in_environment(request.env_stack) do
                      spawn_precompile_tasks!(s, packages;
 -                        direct_deps=new_dd, jobs, new_jobs, configs=request.configs,
 +                        direct_deps=compile_dd, jobs, new_jobs, configs=request.configs,
                          circular_deps=new_circular, requested_pkgids=effective_pkgids,
                          pkg_names=new_pkg_names, requested_pkgs=request.pkgs,
                          from_loading=request._from_loading)
+diff --git a/test/precompile.jl b/test/precompile.jl
+index 6cbe187942..e7a246d586 100644
+--- a/test/precompile.jl
++++ b/test/precompile.jl
+@@ -4072,7 +4072,7 @@ end
+     pid = Int32(getpid())
+     stats = PC.process_stats(pid)
+     @test PC.process_stats(Int32(-1)) == (cpu_ns=UInt64(0), rss_bytes=UInt64(0))
+-    packages = PC.RequestedPackages("", PC.build_dep_graph(PC.ExplicitEnv(nothing), false, false, Base.PkgId[]))
++    packages = PC.RequestedPackages("", PC.build_dep_graph(Base.ExplicitEnv(nothing), false, false, Base.PkgId[]))
+     job = PC.PrecompileJob(packages)
+     PC.set_pid!(job, pid)
+     jobs = Dict{PC.PkgConfig, PC.PrecompileJob}(
+@@ -4792,13 +4792,10 @@ end
+         for (path, key) in (project_path => true, preference_path => 1) # not the same, although `true == 1`
+             write(joinpath(path, "LocalPreferences.toml"), "[$(pkg.name)]\nkey = $key\n")
+         end
+-        # `require` installs a cache of its environment for all tasks while it loads a package
+-        install_cache() = @lock Base.require_lock begin
+-            Base.LOADING_CACHE[] = nothing
+-            Base.LOADING_CACHE[] = Base.LoadingCache()
+-        end
++        # `require` pins the environment for all tasks while it loads a package
++        pin_environment() = @lock Base.require_lock Base.ENV_STACK[] = Base.EnvironmentStack()
+         isprecompiled(name) = Base.Precompilation.in_environment(
+-            () -> Base.isprecompiled(Base.identify_package(name)), Base.LoadingCache(nothing))
++            () -> Base.isprecompiled(Base.identify_package(name)), Base.EnvironmentStack())
+         precompile(io=devnull) = Base.Precompilation.precompilepkgs(; io)
+         with_precompile_env(depot, project_path) do
+             t = @async precompile()
+@@ -4808,11 +4805,11 @@ end
+                 io = IOBuffer()
+                 same_version = @async precompile(io)
+                 wait_until(() -> position(io) > 0) # merged
+-                install_cache()
++                pin_environment()
+                 Base.set_active_project(other_project_path)
+                 other = @async precompile()
+                 @test timedwait(() -> isprecompiled(pkg.name), 300) === :ok
+-                install_cache()
++                pin_environment()
+                 touch(signal)
+                 foreach(wait, (t, other, same_version))
+                 @test occursin("6 dependencies successfully precompiled", Base.Precompilation.BG.result)
+@@ -4822,7 +4819,7 @@ end
+                 end
+             finally
+                 touch(signal)
+-                @lock Base.require_lock Base.LOADING_CACHE[] = nothing
++                @lock Base.require_lock Base.ENV_STACK[] = nothing
+             end
+         end
+     end

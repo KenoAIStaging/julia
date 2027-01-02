@@ -1,0 +1,24 @@
+diff --git a/base/precompilation.jl b/base/precompilation.jl
+index f69cf715d9..650dd02e34 100644
+--- a/base/precompilation.jl
++++ b/base/precompilation.jl
+@@ -2875,8 +2875,8 @@ function drain_work_channel!(s::PrecompileSession, work_channel::Channel{Precomp
+                     s.n_batches += 1
+                 end
+                 # as for the request that started the session, see `do_precompile`
+-                cache = request._from_loading ? nothing : Base.LoadingCache()
+-                new_tasks = Base.ScopedValues.@with Base.SESSION_LOADING_CACHE => cache spawn_precompile_tasks!(s;
++                stack = request._from_loading ? nothing : @lock Base.require_lock Base.EnvironmentStack()
++                new_tasks = Base.ScopedValues.@with Base.SESSION_ENV_STACK => stack spawn_precompile_tasks!(s;
+                     direct_deps=new_dd, jobs, new_jobs, configs=request.configs,
+                     circular_deps=new_circular, requested_pkgids=effective_pkgids,
+                     pkg_names=new_pkg_names, requested_pkgs=request.pkgs,
+@@ -3372,7 +3372,7 @@ function do_precompile(pkgs::Union{Vector{String}, Vector{PkgId}},
+             append!(s.tasks, initial_tasks)
+ 
+             # Concurrent drainer for injected requests, which can come from another environment
+-            drainer = Base.ScopedValues.@with Base.SESSION_LOADING_CACHE => nothing drain_work_channel!(s, work_channel)
++            drainer = Base.ScopedValues.@with Base.SESSION_ENV_STACK => nothing drain_work_channel!(s, work_channel)
+ 
+             waitall(initial_tasks; failfast=false, throw=false)
+             @lock BG close(work_channel)

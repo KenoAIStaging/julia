@@ -1,9 +1,8 @@
 diff --git a/src/subtype.c b/src/subtype.c
-index 5ec8d97..0dd1252 100644
+index 07bbc3eabc..a85ab516e6 100644
 --- a/src/subtype.c
 +++ b/src/subtype.c
-@@ -5592,8 +5592,13 @@ static int lb_allows_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_UNROOTED,
- static jl_value_t *set_var_to_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_UNROOTED, jl_stenv_t *e, int R, jl_param_pos_t param) JL_CANSAFEPOINT
+@@ -5257,6 +5257,11 @@ static jl_value_t *set_var_to_const(jl_varbinding_t *bb, jl_value_t *v JL_MAYBE_
  {
      int offset = R ? -e->Loffset : e->Loffset;
 -    if (offset == 0 && param != PARAM_NONE && !lb_allows_const(bb, v, e))
@@ -17,4 +16,3 @@ index 5ec8d97..0dd1252 100644
 +    }
      if (offset == 0 && (param == PARAM_NONE || (e->optional_element &&
              (jl_has_free_typevars(bb->var->ub) || jl_has_free_typevars(bb->ub) || jl_has_free_typevars(bb->lb))))) {
-         // Only check that `v` fits, but don't set the variable. With PARAM_NONE, `v` is only the bound

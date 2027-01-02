@@ -1,8 +1,8 @@
-diff --git b/src/intrinsics.cpp a/src/intrinsics.cpp
-index 809506d564..4ae1a4c7e8 100644
---- b/src/intrinsics.cpp
-+++ a/src/intrinsics.cpp
-@@ -1320,14 +1320,8 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
+diff --git a/src/intrinsics.cpp b/src/intrinsics.cpp
+index fab3878e24..b1fde0602d 100644
+--- a/src/intrinsics.cpp
++++ b/src/intrinsics.cpp
+@@ -1351,14 +1351,8 @@ static jl_cgval_t emit_ifelse(jl_codectx_t &ctx, jl_cgval_t c, jl_cgval_t x, jl_
      if (t2 == jl_bottom_type)
          return x;
      if (t1 != t2) {
@@ -20,15 +20,30 @@ index 809506d564..4ae1a4c7e8 100644
          t2 = y.typ;
          if (t1 == jl_bottom_type)
 diff --git a/test/llvmpasses/alloc-opt-pass.ll b/test/llvmpasses/alloc-opt-pass.ll
-index d8b4c255de..9bd7b06327 100644
+index b7cf37599c..9bd7b06327 100644
 --- a/test/llvmpasses/alloc-opt-pass.ll
 +++ b/test/llvmpasses/alloc-opt-pass.ll
-@@ -101,7 +101,7 @@ declare ptr addrspace(10) @julia.typeof(ptr addrspace(10))
- define ptr addrspace(10) @objref_slot(ptr %ptls, ptr addrspace(10) %ref) {
-   %obj = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %ptls, i64 16, ptr addrspace(10) @tag)
-   %data = addrspacecast ptr addrspace(10) %obj to ptr addrspace(11)
--  call void @llvm.memset.p11.i64(ptr addrspace(11) align 8 %data, i8 0, i64 12, i1 false)
-+  call void @llvm.memset.p11.i64(ptr addrspace(11) align 8 %data, i8 0, i64 16, i1 false)
-   %field = getelementptr inbounds i8, ptr addrspace(11) %data, i64 8
-   store ptr addrspace(10) %ref, ptr addrspace(11) %field, align 8
-   %slot = call ptr addrspace(11) @julia.objref_slot.p11(ptr addrspace(11) %field)
+@@ -149,23 +149,6 @@ exit:
+ 
+ declare ptr addrspace(11) @julia.objref_slot.p11(ptr addrspace(11))
+ 
+-; Only a load that relies on another type than the one of the allocation needs `julia.narrowed_objref`.
+-; CHECK-LABEL: @narrowed_objref(
+-; CHECK-NEXT: %obj = call
+-; CHECK-NEXT: %x = load i64, ptr addrspace(10) %obj
+-; CHECK-NEXT: %other = call ptr addrspace(10) @julia.narrowed_objref(ptr addrspace(10) %obj, ptr addrspace(10) %tag)
+-define i64 @narrowed_objref(ptr %ptls, ptr addrspace(10) %tag) {
+-  %obj = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %ptls, i64 8, ptr addrspace(10) @tag)
+-  %own = call ptr addrspace(10) @julia.narrowed_objref(ptr addrspace(10) %obj, ptr addrspace(10) @tag)
+-  %x = load i64, ptr addrspace(10) %own, align 8
+-  %other = call ptr addrspace(10) @julia.narrowed_objref(ptr addrspace(10) %obj, ptr addrspace(10) %tag)
+-  %y = load i64, ptr addrspace(10) %other, align 8
+-  %sum = add i64 %x, %y
+-  ret i64 %sum
+-}
+-
+-declare ptr addrspace(10) @julia.narrowed_objref(ptr addrspace(10), ptr addrspace(10))
+-
+ 
+ ; CHECK-LABEL: @legal_int_types
+ ; Test that allocations use i64 chunks (capped at 64 bits for backend compatibility)

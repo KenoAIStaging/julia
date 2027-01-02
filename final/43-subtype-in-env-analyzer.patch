@@ -1,0 +1,43 @@
+From 2153f5585b81d4112e462cb13841d8302b4e09f3 Mon Sep 17 00:00:00 2001
+From: Keno <Keno@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 06:11:07 +0000
+Subject: [PATCH] subtype: Don't save the env depending on a field that is read
+ twice
+
+`subtype_in_env` saved the environment only if `e->merge_choices` was set, and
+looked at it again after the check. Nothing changes it in between, but
+`make -C src analyze` can't know that, and reports that `free_env` gets an
+uninitialized `jl_savedenv_t`. This is the form that the function has in the
+branch `subtype-search`.
+
+Assisted-by: Claude Code (Claude Opus 5.6)
+---
+ src/subtype.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/subtype.c b/src/subtype.c
+index 6a6ceb5e0a..eb9c9fe9de 100644
+--- a/src/subtype.c
++++ b/src/subtype.c
+@@ -4887,14 +4887,14 @@ static int subtype_in_env_(jl_value_t *x, jl_value_t *y, jl_stenv_t *e, int all_
+ static int subtype_in_env(jl_value_t *x, jl_value_t *y, jl_stenv_t *e) JL_CANSAFEPOINT
+ {
+     int8_t other_choices = 0;
+-    jl_savedenv_t se;
+-    if (e->merge_choices)
+-        save_env(e, &se, 1);
+-    int sub = subtype_in_env_(x, y, e, 0, &other_choices);
+     if (!e->merge_choices) {
++        int sub = subtype_in_env_(x, y, e, 0, &other_choices);
+         e->other_choices |= !sub && other_choices;
+         return sub;
+     }
++    jl_savedenv_t se;
++    save_env(e, &se, 1);
++    int sub = subtype_in_env_(x, y, e, 0, &other_choices);
+     if (!sub && other_choices) {
+         restore_env(e, &se, 1);
+         sub = subtype_in_env_(x, y, e, 1, NULL);
+-- 
+2.56.0
+
