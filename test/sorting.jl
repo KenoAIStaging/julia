@@ -1199,6 +1199,9 @@ end
     @test sort(v; order = uint_order) == A60184.(sort([a.u for a in v]))
     v = map(A60184, rand(UInt, 401));
     @test sort(v; order = uint_order) == A60184.(sort([a.u for a in v]))
+    # long enough that `ConsiderRadixSort` chooses `RadixSort` for 64-bit keys, too
+    v = map(A60184, rand(UInt, 1001));
+    @test sort(v; order = uint_order) == A60184.(sort([a.u for a in v]))
 end
 
 # This testset is at the end of the file because it is slow.
