@@ -124,6 +124,29 @@ const HISTORY_SAMPLE_INCOMPLETE = """
                 end
             end
         end
+        @testset "Blank lines between entries" begin
+            # Empty lines that follow an entry are not part of its content.
+            sample = "# mode: julia\n\tx = 1\n\n\tx + 1\n\n\n# mode: julia\n\n# mode: help\n\tcos\n\n"
+            for eol in ("\n", "\r\n")
+                write(hpath, replace(sample, "\n" => eol))
+                hist = HistoryFile(hpath)
+                try
+                    @test_nowarn update!(hist)
+                    @test length(hist) == 2
+                    @test hist[1].content == chop(replace("x = 1\n\nx + 1\n", "\n" => eol))
+                    @test hist[2].mode == :help
+                    @test hist[2].content == chop("cos" * eol)
+                    push!(hist, HistEntry(:julia, now(UTC), "2 + 2", 0))
+                    close(hist)
+                    hist = HistoryFile(hpath)
+                    @test_nowarn update!(hist)
+                    @test length(hist) == 3
+                    @test hist[3].content == "2 + 2"
+                finally
+                    close(hist)
+                end
+            end
+        end
         @testset "Malformed" begin
             write(hpath, HISTORY_SAMPLE_MALFORMED)
             hist = HistoryFile(hpath)

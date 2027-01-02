@@ -170,19 +170,26 @@ function update!(hist::HistoryFile)
                         {error:$(sprint(show, Char(bytes[pos])))} instead" _id=:invalid_history_content maxlog=3 _file=nothing _line=nothing
                 continue
             end
-            contentstart = pos
+            contentstart = contentend = pos
             # Editors can strip the tab prefix from otherwise empty content lines.
+            # Empty lines after the last tab-prefixed line are not part of the content.
             ntabs = 0
             while true
-                ntabs += bytes[pos] == UInt8('\t')
+                hastab = bytes[pos] == UInt8('\t')
                 pos = findnext(bytes, pos, UInt8('\n'))
+                if hastab
+                    ntabs += 1
+                    contentend = pos
+                end
                 if pos < length(bytes) && (bytes[pos+1] == UInt8('\t') || isblankline(bytes, pos+1))
                     pos += 1
                 else
                     break
                 end
             end
-            contentend, pos = pos, contentstart
+            pos += 1
+            ntabs == 0 && continue # Only empty lines, so there is no content
+            nextentry, pos = pos, contentstart
             content = Vector{UInt8}(undef, contentend - contentstart - ntabs)
             bytescopied = 0
             while pos <= contentend
@@ -193,6 +200,7 @@ function update!(hist::HistoryFile)
                 bytescopied += nbytes
                 pos = lineend + 1
             end
+            pos = nextentry
             entry = HistEntry(mode, time, String(content), histindex += 1)
             push!(records, entry)
         end
